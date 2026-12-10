@@ -210,6 +210,7 @@ export function YouTubePinchEmbed({
   const resolvedId = extractYouTubeIdFromLink(videoLink || youtubeId);
 
   const [isPlaying, setIsPlaying] = useState(autoplay);
+  const [hasStartedPlayback, setHasStartedPlayback] = useState(false);
   const [isMuted, setIsMuted] = useState(muted);
   const [controlsVisible, setControlsVisible] = useState(true);
   const [currentTime, setCurrentTime] = useState(0);
@@ -222,6 +223,7 @@ export function YouTubePinchEmbed({
   const gestureLayerRef = useRef<HTMLDivElement | null>(null);
   const ytPlayerRef = useRef<YTPlayerInstance | null>(null);
   const hideTimerRef = useRef<number | null>(null);
+  const autoplayCheckTimerRef = useRef<number | null>(null);
 
   const pinchStartDistRef = useRef<number | null>(null);
   const pinchActiveDistRef = useRef<number | null>(null);
@@ -281,6 +283,7 @@ export function YouTubePinchEmbed({
     let cancelled = false;
     setCurrentTime(0);
     setDuration(0);
+    setHasStartedPlayback(false);
     setIsPlaying(autoplay);
     setControlsVisible(true);
 
@@ -289,14 +292,7 @@ export function YouTubePinchEmbed({
         const YT = await loadYouTubeIframeAPI();
         if (cancelled || !iframeRef.current) return;
 
-        if (ytPlayerRef.current) {
-          try {
-            ytPlayerRef.current.destroy();
-          } catch {
-            // Ignore cleanup error
-          }
-          ytPlayerRef.current = null;
-        }
+        ytPlayerRef.current = null;
 
         const player = new YT.Player(iframeRef.current, {
           events: {
@@ -310,7 +306,23 @@ export function YouTubePinchEmbed({
               }
               if (autoplay) {
                 event.target.playVideo();
-                scheduleAutoHide(2400);
+                // On live/shared mobile links where browsers block unmuted autoplay, fallback to muted autoplay so video starts immediately!
+                if (autoplayCheckTimerRef.current) {
+                  window.clearTimeout(autoplayCheckTimerRef.current);
+                }
+                autoplayCheckTimerRef.current = window.setTimeout(() => {
+                  if (cancelled) return;
+                  try {
+                    const st = event.target.getPlayerState?.();
+                    if (st !== 1 && st !== 3) {
+                      event.target.mute();
+                      setIsMuted(true);
+                      event.target.playVideo();
+                    }
+                  } catch {
+                    // Ignore state check error
+                  }
+                }, 700);
               }
             },
             onStateChange: (event) => {
@@ -318,6 +330,7 @@ export function YouTubePinchEmbed({
               const state = event.data;
               // 1 = PLAYING, 2 = PAUSED, 0 = ENDED, 3 = BUFFERING
               if (state === 1) {
+                setHasStartedPlayback(true);
                 setIsPlaying(true);
                 const dur = event.target.getDuration?.() ?? 0;
                 if (dur > 0) setDuration(dur);
@@ -335,7 +348,7 @@ export function YouTubePinchEmbed({
         });
         ytPlayerRef.current = player;
       } catch {
-        // Fallback postMessage still works
+        // Fallback: native iframe stays clickable while !hasStartedPlayback
       }
     };
 
@@ -347,14 +360,12 @@ export function YouTubePinchEmbed({
         window.clearTimeout(hideTimerRef.current);
         hideTimerRef.current = null;
       }
-      if (ytPlayerRef.current) {
-        try {
-          ytPlayerRef.current.destroy();
-        } catch {
-          // Ignore
-        }
-        ytPlayerRef.current = null;
+      if (autoplayCheckTimerRef.current) {
+        window.clearTimeout(autoplayCheckTimerRef.current);
+        autoplayCheckTimerRef.current = null;
       }
+      // Do not call player.destroy() on React-managed iframe node to avoid DOM removeChild mismatch when switching videos
+      ytPlayerRef.current = null;
     };
   }, [resolvedId, playKey, autoplay, muted, scheduleAutoHide]);
 
@@ -680,11 +691,13 @@ export function YouTubePinchEmbed({
     };
   }, [onPinchZoomChange, onPanChange, onFlashZoomToast, scheduleAutoHide]);
 
-  const originParam =
-    typeof window !== 'undefined' ? `&origin=${encodeURIComponent(window.location.origin)}` : '';
+  const validOrigin =
+    typeof window !== 'undefined' && /^https?:\/\//i.test(window.location.origin)
+      ? `&origin=${encodeURIComponent(window.location.origin)}`
+      : '';
   const embedUrl = `https://www.youtube.com/embed/${resolvedId}?enablejsapi=1&autoplay=${
     autoplay ? 1 : 0
-  }${muted ? '&mute=1' : ''}&controls=0&fs=0&rel=0&modestbranding=1&playsinline=1&iv_load_policy=3${originParam}`;
+  }${muted ? '&mute=1' : ''}&controls=0&fs=0&rel=0&modestbranding=1&playsinline=1&iv_load_policy=3${validOrigin}`;
 
   const transformStyle =
     pinchZoom > 1 || pan.x !== 0 || pan.y !== 0
@@ -723,30 +736,45 @@ export function YouTubePinchEmbed({
           ref={iframeRef}
           src={embedUrl}
           title={title}
-          className="w-full h-full border-0 block bg-black pointer-events-none"
+          referrerPolicy="strict-origin-when-cross-origin"
+          className={`w-full h-full border-0 block bg-black ${
+            hasStartedPlayback ? 'pointer-events-none' : 'pointer-events-auto'
+          }`}
           allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen; web-share"
           allowFullScreen
         />
       </div>
 
       {/* Full-surface touch layer:
-          - Portrait: touch-pan-y so normal page scrolling works smoothly!
-          - Full Screen: touch-none so 2-finger pull-to-fill & pan work cleanly!
-          - 1-tap shows/hides buttons (NEVER pauses!), 2-finger pull opens Full Screen / Zooms to fill (NEVER pauses!) */}
+          - Before playback starts: pointer-events-none so strict mobile/live links can ALWAYS start playback with 1 direct tap on YouTube!
+          - Once playing: active overlay — 1-tap shows/hides buttons (NEVER pauses!), 2-finger pull opens Full Screen / Zooms to fill (NEVER pauses!) */}
       <div
         ref={gestureLayerRef}
         data-interactive="true"
         onClick={handleDesktopSurfaceClick}
-        className={`absolute inset-0 z-10 pointer-events-auto ${
-          isFullscreen ? 'touch-none' : 'touch-pan-y'
-        }`}
+        className={`absolute inset-0 z-10 ${
+          hasStartedPlayback ? 'pointer-events-auto' : 'pointer-events-none'
+        } ${isFullscreen ? 'touch-none' : 'touch-pan-y'}`}
       />
 
-      {/* YouTube-style Controls Overlay (Auto-hides cleanly while playing; Play/Pause ONLY via button!) */}
+      {/* Quick Unmute button when mobile browser forced muted autoplay on a live/shared link */}
+      {hasStartedPlayback && isMuted && !muted && (
+        <button
+          type="button"
+          data-interactive="true"
+          onClick={handleToggleMute}
+          className="absolute top-3 left-3 z-30 px-3 py-1.5 rounded-lg bg-black/75 hover:bg-[#E11D48] text-white text-xs font-bold flex items-center gap-1.5 shadow-lg cursor-pointer"
+        >
+          <VolumeX className="w-4 h-4" />
+          <span>Sound On</span>
+        </button>
+      )}
+
+      {/* YouTube-style Controls Overlay (shown once playback starts; Play/Pause ONLY via button!) */}
       <div
-        aria-hidden={!controlsVisible}
+        aria-hidden={!controlsVisible || !hasStartedPlayback}
         className={`pointer-events-none absolute inset-0 z-20 flex flex-col justify-between transition-opacity duration-200 ${
-          controlsVisible ? 'opacity-100' : 'opacity-0'
+          controlsVisible && hasStartedPlayback ? 'opacity-100' : 'opacity-0'
         }`}
       >
         {/* Subtle scrim only when controls are visible */}
