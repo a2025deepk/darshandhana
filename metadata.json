@@ -1,0 +1,6 @@
+{
+  "name": "DarshanDhana",
+  "description": "YouTube-style video & shorts platform with 1-tap clean screen mode, 2-tap button restore, city-aware local ads, and manual weather settings.",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,117 @@
+export type TabId = 'home' | 'shorts' | 'create' | 'shop' | 'profile' | 'owner';
+
+export type VideoFormat = 'full' | 'short';
+
+export type VideoQuality = '360p' | '720p' | '1080p';
+
+export type ModerationStatus = 'approved' | 'warning' | 'rejected';
+
+export type WeatherCondition =
+  | 'Rain'
+  | 'Sunny'
+  | 'Cloudy'
+  | 'Storm'
+  | 'Mist'
+  | 'Windy'
+  | 'Clear Night';
+
+export interface WeatherState {
+  city: string;
+  tempC: number;
+  condition: WeatherCondition;
+  humidity: number;
+  windKmh: number;
+  updatedAt: string;
+}
+
+export interface CommentItem {
+  id: string;
+  author: string;
+  handle: string;
+  text: string;
+  timeAgo: string;
+  likes: number;
+}
+
+export interface CreatorChannel {
+  id: string;
+  name: string;
+  handle: string;
+  category: string;
+  bio: string;
+  avatarBg: string;
+  avatarInitials: string;
+  subscribers: number;
+  warnings: number;
+  suspended: boolean;
+  isUserOwned?: boolean;
+  email?: string;
+  phone?: string;
+}
+
+export interface VideoItem {
+  id: string;
+  format: VideoFormat;
+  title: string;
+  handle: string;
+  channelName: string;
+  subscribers: number;
+  caption: string;
+  hashtags: string[];
+  category: string;
+  durationSec: number;
+  durationLabel: string;
+  views: number;
+  likes: number;
+  comments: CommentItem[];
+  thumbnail: string;
+  avatarBg: string;
+  avatarInitials: string;
+  videoUrl?: string;
+  youtubeId?: string;
+  publishedAt: string;
+  sceneTone: 'sunset' | 'monsoon' | 'hearth' | 'river' | 'courtyard';
+  coinReward: number;
+  moderationStatus: ModerationStatus;
+  moderationReason?: string;
+  pinnedTop?: boolean;
+  creatorAge?: number;
+  city?: string;
+  state?: string;
+  country?: string;
+}
+
+export interface LocalAd {
+  id: string;
+  brand: string;
+  offerTemplate: string;
+  ctaLabel: string;
+  category: string;
+  image: string;
+  couponCode: string;
+  discountText: string;
+  coinCost: number;
+  accentFrom: string;
+  accentTo: string;
+}
+
+export interface ClaimedOffer {
+  id: string;
+  adId: string;
+  brand: string;
+  city: string;
+  couponCode: string;
+  claimedAt: string;
+}
+
+export interface GiveawayRecord {
+  monthLabel: string;
+  declaredAt: string;
+  winners: Array<{
+    rank: 1 | 2 | 3;
+    handle: string;
+    channelName: string;
+    views: number;
+    prize: string;
+  }>;
+}
