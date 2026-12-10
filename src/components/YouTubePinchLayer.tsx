@@ -1,4 +1,14 @@
-import { Pause, Play, RotateCw, Volume2, VolumeX } from 'lucide-react';
+import {
+  Gauge,
+  Pause,
+  Play,
+  RotateCw,
+  Settings,
+  Volume2,
+  VolumeX,
+  X,
+  ZoomIn,
+} from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   clampPanOffset,
@@ -13,10 +23,14 @@ interface YTPlayerInstance {
   mute: () => void;
   unMute: () => void;
   isMuted: () => boolean;
+  setVolume?: (volume: number) => void;
+  getVolume?: () => number;
   seekTo: (seconds: number, allowSeekAhead?: boolean) => void;
   getCurrentTime: () => number;
   getDuration: () => number;
   getPlayerState: () => number;
+  setPlaybackRate?: (suggestedRate: number) => void;
+  getPlaybackRate?: () => number;
   setPlaybackQuality?: (suggestedQuality: string) => void;
   getAvailableQualityLevels?: () => string[];
   destroy: () => void;
@@ -51,6 +65,16 @@ declare global {
   }
 }
 
+const PLAYBACK_SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
+const QUALITY_OPTIONS = [
+  { id: 'auto', label: 'Auto' },
+  { id: 'large', label: '480p' },
+  { id: 'hd720', label: '720p' },
+  { id: 'hd1080', label: '1080p' },
+] as const;
+
+type QualityPreference = (typeof QUALITY_OPTIONS)[number]['id'];
+
 let ytApiPromise: Promise<YTNamespace> | null = null;
 
 function loadYouTubeIframeAPI(): Promise<YTNamespace> {
@@ -81,7 +105,6 @@ function loadYouTubeIframeAPI(): Promise<YTNamespace> {
       document.head.appendChild(tag);
     }
 
-    // Fallback poll in case onYouTubeIframeAPIReady already fired
     const poll = window.setInterval(() => {
       if (window.YT && typeof window.YT.Player === 'function') {
         window.clearInterval(poll);
@@ -91,6 +114,25 @@ function loadYouTubeIframeAPI(): Promise<YTNamespace> {
   });
 
   return ytApiPromise;
+}
+
+/** Signals explicit user audio authorization to mobile browsers during Play/Unmute taps */
+function unlockMobileAudioContext() {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    if (ctx.state === 'suspended') {
+      void ctx.resume().catch(() => {});
+    }
+    window.setTimeout(() => {
+      void ctx.close().catch(() => {});
+    }, 150);
+  } catch {
+    // Ignore audio context errors
+  }
 }
 
 function formatSeconds(sec: number): string {
@@ -187,10 +229,12 @@ export function extractYouTubeIdFromLink(linkOrId?: string): string {
 
 /**
  * Real YouTube-Style Link Player:
- * 1. Touch anywhere on the video -> Video NEVER pauses and NEVER zooms! Only shows/hides the overlay controls (auto-hides in 2.6s).
- * 2. Play / Pause works ONLY when tapping the Play/Pause button (real YouTube IFrame API + postMessage fallback).
- * 3. Pull 2 fingers apart/together (>12px pull threshold) -> Smooth real-time zoom (1x-3x) right from the center, BOTH in Portrait & Rotated Full Screen!
- * 4. Rotate / 4-corner Fullscreen button rotates video to Landscape EVEN WHEN Phone Auto-Rotate is OFF!
+ * 1. Reliable mobile & live-link playback + audio sync (auto-recovers from browser autoplay pause/mute,
+ *    never pauses when toggling sound, always restores sound at 100% volume on Play/Unmute!).
+ * 2. Settings (gear) button right on the player with Video Zoom Ratio (Original / Fit / Fill / 1.0x-3.0x),
+ *    Playback Speed (0.5x - 2x), and Auto Quality (480p slow / 1080p fast).
+ * 3. Touch anywhere -> NEVER pauses & NEVER zooms; only toggles controls overlay.
+ * 4. Pull 2 fingers apart/together (>12px) -> Opens Full Screen / Smooth 60fps Zoom to Fill.
  */
 export function YouTubePinchEmbed({
   videoLink,
@@ -211,12 +255,15 @@ export function YouTubePinchEmbed({
   playKey,
 }: YouTubePinchEmbedProps) {
   const resolvedId = extractYouTubeIdFromLink(videoLink || youtubeId);
-  const { youtubeQuality, reportBuffering } = useAutoNetworkQuality();
+  const { autoQuality, youtubeQuality, reportBuffering } = useAutoNetworkQuality();
 
   const [isPlaying, setIsPlaying] = useState(autoplay);
   const [hasStartedPlayback, setHasStartedPlayback] = useState(false);
   const [isMuted, setIsMuted] = useState(muted);
   const [controlsVisible, setControlsVisible] = useState(true);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [playbackSpeed, setPlaybackSpeed] = useState<number>(1);
+  const [qualityPref, setQualityPref] = useState<QualityPreference>('auto');
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [isInteracting, setIsInteracting] = useState(false);
@@ -227,10 +274,22 @@ export function YouTubePinchEmbed({
   const gestureLayerRef = useRef<HTMLDivElement | null>(null);
   const ytPlayerRef = useRef<YTPlayerInstance | null>(null);
   const hideTimerRef = useRef<number | null>(null);
-  const autoplayCheckTimerRef = useRef<number | null>(null);
+  const autoplayCheckTimersRef = useRef<number[]>([]);
   const bufferingTimerRef = useRef<number | null>(null);
-  const youtubeQualityRef = useRef(youtubeQuality);
-  youtubeQualityRef.current = youtubeQuality;
+  const mountedAtRef = useRef<number>(Date.now());
+  const userPausedRef = useRef<boolean>(false);
+  const userExplicitlyMutedRef = useRef<boolean>(muted);
+  const autoMutedByBrowserRef = useRef<boolean>(false);
+
+  const effectiveYouTubeQuality = qualityPref === 'auto' ? youtubeQuality : qualityPref;
+  const effectiveYouTubeQualityRef = useRef(effectiveYouTubeQuality);
+  effectiveYouTubeQualityRef.current = effectiveYouTubeQuality;
+
+  const qualityPrefRef = useRef<QualityPreference>(qualityPref);
+  qualityPrefRef.current = qualityPref;
+
+  const playbackSpeedRef = useRef(playbackSpeed);
+  playbackSpeedRef.current = playbackSpeed;
 
   const pinchStartDistRef = useRef<number | null>(null);
   const pinchActiveDistRef = useRef<number | null>(null);
@@ -241,6 +300,7 @@ export function YouTubePinchEmbed({
   const dragStartRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
   const isPlayingRef = useRef<boolean>(isPlaying);
   const isFullscreenRef = useRef<boolean>(isFullscreen);
+  const settingsOpenRef = useRef<boolean>(settingsOpen);
   const onEnterFullscreenRef = useRef(onEnterFullscreen);
   const onExitFullscreenRef = useRef(onExitFullscreen);
 
@@ -248,16 +308,25 @@ export function YouTubePinchEmbed({
   panRef.current = pan;
   isPlayingRef.current = isPlaying;
   isFullscreenRef.current = isFullscreen;
+  settingsOpenRef.current = settingsOpen;
   onEnterFullscreenRef.current = onEnterFullscreen;
   onExitFullscreenRef.current = onExitFullscreen;
+
+  const clearAutoplayTimers = useCallback(() => {
+    for (const id of autoplayCheckTimersRef.current) {
+      window.clearTimeout(id);
+    }
+    autoplayCheckTimersRef.current = [];
+  }, []);
 
   const scheduleAutoHide = useCallback((ms = 2600) => {
     if (hideTimerRef.current) {
       window.clearTimeout(hideTimerRef.current);
       hideTimerRef.current = null;
     }
+    if (settingsOpenRef.current) return;
     hideTimerRef.current = window.setTimeout(() => {
-      if (isPlayingRef.current) {
+      if (isPlayingRef.current && !settingsOpenRef.current) {
         setControlsVisible(false);
       }
     }, ms);
@@ -274,37 +343,110 @@ export function YouTubePinchEmbed({
     }
   }, []);
 
+  // Force unmute + 100% volume + keep playing (fixes Chrome Mobile silent audio on live/shared links!)
+  const forceUnmuteAndPlay = useCallback(
+    (ensurePlaying = true) => {
+      unlockMobileAudioContext();
+      userExplicitlyMutedRef.current = false;
+      autoMutedByBrowserRef.current = false;
+      setIsMuted(false);
+
+      const p = ytPlayerRef.current;
+      try {
+        p?.unMute?.();
+        p?.setVolume?.(100);
+      } catch {
+        // Ignore
+      }
+      sendPostMessageCommand('unMute');
+      sendPostMessageCommand('setVolume', [100]);
+
+      if (ensurePlaying) {
+        userPausedRef.current = false;
+        setIsPlaying(true);
+        try {
+          p?.playVideo?.();
+        } catch {
+          // Ignore
+        }
+        sendPostMessageCommand('playVideo');
+
+        // Re-verify 220ms later so mobile Chrome never silently pauses when unmuting!
+        window.setTimeout(() => {
+          const cur = ytPlayerRef.current;
+          if (!cur || userPausedRef.current) return;
+          try {
+            if (cur.isMuted?.()) {
+              cur.unMute();
+              cur.setVolume?.(100);
+            }
+            const st = cur.getPlayerState?.();
+            if (st !== 1 && st !== 3) {
+              cur.playVideo();
+            }
+          } catch {
+            // Ignore
+          }
+        }, 220);
+      }
+    },
+    [sendPostMessageCommand]
+  );
+
   // Sync external muted prop (e.g., during mid-roll ad)
   useEffect(() => {
     setIsMuted(muted);
-    if (ytPlayerRef.current) {
-      if (muted) ytPlayerRef.current.mute();
-      else ytPlayerRef.current.unMute();
-    } else {
-      sendPostMessageCommand(muted ? 'mute' : 'unMute');
+    if (muted) {
+      ytPlayerRef.current?.mute?.();
+      sendPostMessageCommand('mute');
+    } else if (!userExplicitlyMutedRef.current && !autoMutedByBrowserRef.current) {
+      ytPlayerRef.current?.unMute?.();
+      ytPlayerRef.current?.setVolume?.(100);
+      sendPostMessageCommand('unMute');
+      sendPostMessageCommand('setVolume', [100]);
     }
   }, [muted, sendPostMessageCommand]);
 
-  // Seamlessly apply adaptive Auto Quality (480p on slow network, 1080p Full HD on fast network) without stopping video
+  // Seamlessly apply adaptive Auto Quality (or user-selected quality) without stopping playback
   useEffect(() => {
     if (ytPlayerRef.current?.setPlaybackQuality) {
       try {
-        ytPlayerRef.current.setPlaybackQuality(youtubeQuality);
+        ytPlayerRef.current.setPlaybackQuality(effectiveYouTubeQuality);
       } catch {
         // Ignore player quality error
       }
     }
-    sendPostMessageCommand('setPlaybackQuality', [youtubeQuality]);
-  }, [youtubeQuality, sendPostMessageCommand]);
+    sendPostMessageCommand('setPlaybackQuality', [effectiveYouTubeQuality]);
+  }, [effectiveYouTubeQuality, sendPostMessageCommand]);
+
+  // Apply playback speed smoothly without pausing
+  useEffect(() => {
+    if (ytPlayerRef.current?.setPlaybackRate) {
+      try {
+        ytPlayerRef.current.setPlaybackRate(playbackSpeed);
+      } catch {
+        // Ignore
+      }
+    }
+    sendPostMessageCommand('setPlaybackRate', [playbackSpeed]);
+  }, [playbackSpeed, sendPostMessageCommand]);
 
   // Attach official YouTube IFrame Player API to the iframe whenever video link changes
   useEffect(() => {
     let cancelled = false;
+    mountedAtRef.current = Date.now();
+    userPausedRef.current = false;
+    userExplicitlyMutedRef.current = muted;
+    autoMutedByBrowserRef.current = false;
+
     setCurrentTime(0);
     setDuration(0);
     setHasStartedPlayback(false);
     setIsPlaying(autoplay);
+    setIsMuted(muted);
     setControlsVisible(true);
+    setSettingsOpen(false);
+    clearAutoplayTimers();
 
     const mountPlayer = async () => {
       try {
@@ -313,41 +455,59 @@ export function YouTubePinchEmbed({
 
         ytPlayerRef.current = null;
 
+        const fallbackToMutedAutoplay = (target: YTPlayerInstance) => {
+          if (cancelled || userPausedRef.current) return;
+          try {
+            const st = target.getPlayerState?.();
+            if (st !== 1) {
+              autoMutedByBrowserRef.current = true;
+              target.mute();
+              setIsMuted(true);
+              target.playVideo();
+            }
+          } catch {
+            // Ignore state check error
+          }
+        };
+
         const player = new YT.Player(iframeRef.current, {
           events: {
             onReady: (event) => {
               if (cancelled) return;
               ytPlayerRef.current = event.target;
-              // Set Auto Quality immediately: 480p ('large') on slow network, 1080p ('hd1080') on fast network
               try {
-                event.target.setPlaybackQuality?.(youtubeQualityRef.current);
+                event.target.setPlaybackQuality?.(effectiveYouTubeQualityRef.current);
+                event.target.setPlaybackRate?.(playbackSpeedRef.current);
+                event.target.setVolume?.(100);
               } catch {
                 // Ignore
               }
               const dur = event.target.getDuration?.() ?? 0;
               if (dur > 0) setDuration(dur);
+
               if (muted) {
                 event.target.mute();
+                setIsMuted(true);
+              } else {
+                event.target.unMute();
+                setIsMuted(false);
               }
+
               if (autoplay) {
                 event.target.playVideo();
-                // On live/shared mobile links where browsers block unmuted autoplay, fallback to muted autoplay so video starts immediately!
-                if (autoplayCheckTimerRef.current) {
-                  window.clearTimeout(autoplayCheckTimerRef.current);
-                }
-                autoplayCheckTimerRef.current = window.setTimeout(() => {
-                  if (cancelled) return;
-                  try {
-                    const st = event.target.getPlayerState?.();
-                    if (st !== 1 && st !== 3) {
-                      event.target.mute();
-                      setIsMuted(true);
-                      event.target.playVideo();
-                    }
-                  } catch {
-                    // Ignore state check error
+                // Check at 750ms and 1700ms: if mobile Chrome blocked unmuted autoplay on a shared link,
+                // start smoothly with muted autoplay + clear "Sound On" button so video NEVER freezes at 0:01!
+                clearAutoplayTimers();
+                const t1 = window.setTimeout(() => {
+                  const st = event.target.getPlayerState?.();
+                  if (st !== 1 && st !== 3) {
+                    fallbackToMutedAutoplay(event.target);
                   }
-                }, 700);
+                }, 750);
+                const t2 = window.setTimeout(() => {
+                  fallbackToMutedAutoplay(event.target);
+                }, 1700);
+                autoplayCheckTimersRef.current.push(t1, t2);
               }
             },
             onStateChange: (event) => {
@@ -361,21 +521,52 @@ export function YouTubePinchEmbed({
               if (state === 1) {
                 setHasStartedPlayback(true);
                 setIsPlaying(true);
+                try {
+                  const realMuted = event.target.isMuted?.();
+                  if (typeof realMuted === 'boolean') {
+                    setIsMuted(realMuted);
+                    if (realMuted && !userExplicitlyMutedRef.current) {
+                      autoMutedByBrowserRef.current = true;
+                    }
+                  }
+                } catch {
+                  // Ignore
+                }
                 const dur = event.target.getDuration?.() ?? 0;
                 if (dur > 0) setDuration(dur);
                 scheduleAutoHide(2200);
               } else if (state === 3) {
-                // If buffering lasts > 2.2s, drop silently to 480p ('large') so video keeps flowing without stopping!
                 bufferingTimerRef.current = window.setTimeout(() => {
                   if (cancelled) return;
                   reportBuffering();
-                  try {
-                    event.target.setPlaybackQuality?.('large');
-                  } catch {
-                    // Ignore
+                  if (qualityPrefRef.current === 'auto') {
+                    try {
+                      event.target.setPlaybackQuality?.('large');
+                    } catch {
+                      // Ignore
+                    }
                   }
                 }, 2200);
-              } else if (state === 2 || state === 0) {
+              } else if (state === 2) {
+                // If mobile Chrome involuntarily paused playback within 2.5s of starting (blocked sound autoplay),
+                // automatically resume via muted autoplay so video never sticks paused at 0:01!
+                const elapsedSinceMount = Date.now() - mountedAtRef.current;
+                if (
+                  autoplay &&
+                  !userPausedRef.current &&
+                  elapsedSinceMount < 2500 &&
+                  !autoMutedByBrowserRef.current
+                ) {
+                  fallbackToMutedAutoplay(event.target);
+                  return;
+                }
+                setIsPlaying(false);
+                setControlsVisible(true);
+                if (hideTimerRef.current) {
+                  window.clearTimeout(hideTimerRef.current);
+                  hideTimerRef.current = null;
+                }
+              } else if (state === 0) {
                 setIsPlaying(false);
                 setControlsVisible(true);
                 if (hideTimerRef.current) {
@@ -396,24 +587,20 @@ export function YouTubePinchEmbed({
 
     return () => {
       cancelled = true;
+      clearAutoplayTimers();
       if (hideTimerRef.current) {
         window.clearTimeout(hideTimerRef.current);
         hideTimerRef.current = null;
-      }
-      if (autoplayCheckTimerRef.current) {
-        window.clearTimeout(autoplayCheckTimerRef.current);
-        autoplayCheckTimerRef.current = null;
       }
       if (bufferingTimerRef.current) {
         window.clearTimeout(bufferingTimerRef.current);
         bufferingTimerRef.current = null;
       }
-      // Do not call player.destroy() on React-managed iframe node to avoid DOM removeChild mismatch when switching videos
       ytPlayerRef.current = null;
     };
-  }, [resolvedId, playKey, autoplay, muted, scheduleAutoHide, reportBuffering]);
+  }, [resolvedId, playKey, autoplay, muted, scheduleAutoHide, reportBuffering, clearAutoplayTimers]);
 
-  // Poll live playback progress for the YouTube red seek bar
+  // Continuously sync live playback progress, real Play/Pause state, AND real Mute state from YouTube!
   useEffect(() => {
     const id = window.setInterval(() => {
       const p = ytPlayerRef.current;
@@ -421,40 +608,74 @@ export function YouTubePinchEmbed({
       try {
         const cur = p.getCurrentTime?.();
         const dur = p.getDuration?.();
+        const realState = p.getPlayerState?.();
+        const realMuted = p.isMuted?.();
+
         if (typeof cur === 'number' && Number.isFinite(cur)) {
           setCurrentTime(cur);
         }
         if (typeof dur === 'number' && dur > 0) {
           setDuration(dur);
         }
+        if (realState === 1) {
+          setHasStartedPlayback(true);
+          setIsPlaying(true);
+        } else if (realState === 2 || realState === 0) {
+          setIsPlaying(false);
+        }
+        if (typeof realMuted === 'boolean') {
+          setIsMuted(realMuted);
+          if (realMuted && !userExplicitlyMutedRef.current) {
+            autoMutedByBrowserRef.current = true;
+          }
+        }
       } catch {
         // Ignore while player initializes
       }
-    }, 500);
+    }, 400);
     return () => window.clearInterval(id);
   }, [resolvedId, playKey]);
 
   // Play / Pause ONLY when user explicitly taps the Play/Pause button!
+  // On Play tap (real user gesture!): ALWAYS restores sound at 100% unless user explicitly muted!
   const handleTogglePlayPause = (e: React.MouseEvent | React.TouchEvent) => {
     e.stopPropagation();
-    const nextPlay = !isPlaying;
-    setIsPlaying(nextPlay);
+    const p = ytPlayerRef.current;
+    let actuallyPlaying = isPlaying;
+    try {
+      const st = p?.getPlayerState?.();
+      if (typeof st === 'number' && st !== -1) {
+        actuallyPlaying = st === 1 || st === 3;
+      }
+    } catch {
+      // Fallback to React state
+    }
+
+    const nextPlay = !actuallyPlaying;
 
     if (nextPlay) {
-      if (ytPlayerRef.current) {
-        if (!isMuted) ytPlayerRef.current.unMute();
-        ytPlayerRef.current.playVideo();
+      userPausedRef.current = false;
+      setIsPlaying(true);
+      if (!muted && !userExplicitlyMutedRef.current) {
+        forceUnmuteAndPlay(true);
       } else {
-        if (!isMuted) sendPostMessageCommand('unMute');
+        try {
+          p?.playVideo?.();
+        } catch {
+          // Ignore
+        }
         sendPostMessageCommand('playVideo');
       }
       scheduleAutoHide(2400);
     } else {
-      if (ytPlayerRef.current) {
-        ytPlayerRef.current.pauseVideo();
-      } else {
-        sendPostMessageCommand('pauseVideo');
+      userPausedRef.current = true;
+      setIsPlaying(false);
+      try {
+        p?.pauseVideo?.();
+      } catch {
+        // Ignore
       }
+      sendPostMessageCommand('pauseVideo');
       setControlsVisible(true);
       if (hideTimerRef.current) {
         window.clearTimeout(hideTimerRef.current);
@@ -463,15 +684,32 @@ export function YouTubePinchEmbed({
     }
   };
 
+  // Sound toggle: reads REAL YouTube mute state; turning Sound ON NEVER pauses video & sets 100% volume!
   const handleToggleMute = (e: React.MouseEvent) => {
     e.stopPropagation();
-    const nextMuted = !isMuted;
-    setIsMuted(nextMuted);
-    if (ytPlayerRef.current) {
-      if (nextMuted) ytPlayerRef.current.mute();
-      else ytPlayerRef.current.unMute();
+    const p = ytPlayerRef.current;
+    let currentlyMuted = isMuted;
+    try {
+      const realMuted = p?.isMuted?.();
+      if (typeof realMuted === 'boolean') {
+        currentlyMuted = realMuted;
+      }
+    } catch {
+      // Fallback to React state
+    }
+
+    if (currentlyMuted) {
+      forceUnmuteAndPlay(true);
     } else {
-      sendPostMessageCommand(nextMuted ? 'mute' : 'unMute');
+      userExplicitlyMutedRef.current = true;
+      autoMutedByBrowserRef.current = false;
+      setIsMuted(true);
+      try {
+        p?.mute?.();
+      } catch {
+        // Ignore
+      }
+      sendPostMessageCommand('mute');
     }
     scheduleAutoHide(2600);
   };
@@ -486,11 +724,44 @@ export function YouTubePinchEmbed({
     scheduleAutoHide(2600);
   };
 
-  // PULL-ONLY 2-Finger Gesture:
-  // - In Portrait: pulling 2 fingers apart immediately opens Landscape Full Screen (without pausing video!)
-  // - In Full Screen: pulling 2 fingers apart smoothly expands to fill the ENTIRE screen (60fps DOM transform + snap to fill!),
-  //   pinching in returns to Original (1.0x), and pinching in again at 1.0x cleanly returns to Portrait!
-  // - 1-finger tap NEVER pauses & NEVER zooms; 1-finger vertical scroll in Portrait works smoothly!
+  const handleSelectZoomRatio = (targetScale: number, label: string) => {
+    const clamped = Math.max(1, Math.min(3, Number(targetScale.toFixed(2))));
+    const nextPan = clamped <= 1.01 ? { x: 0, y: 0 } : panRef.current;
+    if (videoTransformRef.current) {
+      videoTransformRef.current.style.transform =
+        clamped <= 1.01
+          ? ''
+          : `translate3d(${nextPan.x}px, ${nextPan.y}px, 0) scale(${clamped})`;
+    }
+    onPinchZoomChange(clamped);
+    onPanChange(nextPan);
+    onFlashZoomToast(label);
+  };
+
+  const handleSelectSpeed = (speed: number) => {
+    setPlaybackSpeed(speed);
+    try {
+      ytPlayerRef.current?.setPlaybackRate?.(speed);
+    } catch {
+      // Ignore
+    }
+    sendPostMessageCommand('setPlaybackRate', [speed]);
+    onFlashZoomToast(`Speed ${speed}x`);
+  };
+
+  const handleSelectQuality = (q: QualityPreference) => {
+    setQualityPref(q);
+    const targetYtQ = q === 'auto' ? youtubeQuality : q;
+    try {
+      ytPlayerRef.current?.setPlaybackQuality?.(targetYtQ);
+    } catch {
+      // Ignore
+    }
+    sendPostMessageCommand('setPlaybackQuality', [targetYtQ]);
+    onFlashZoomToast(q === 'auto' ? `Auto · ${autoQuality}` : q === 'large' ? '480p' : q === 'hd720' ? '720p' : '1080p');
+  };
+
+  // PULL-ONLY 2-Finger Gesture (never pauses video; 1-finger tap toggles controls)
   useEffect(() => {
     const layer = gestureLayerRef.current;
     if (!layer) return;
@@ -517,9 +788,8 @@ export function YouTubePinchEmbed({
       const clampedScale = Math.max(1, Math.min(3, Number(nextScale.toFixed(2))));
       let resolvedPan = { x: 0, y: 0 };
       if (clampedScale > 1.01) {
-        const rect = stageRef.current?.getBoundingClientRect();
-        const w = rect?.width ?? window.innerWidth;
-        const h = rect?.height ?? window.innerHeight;
+        const w = stageRef.current?.offsetWidth || window.innerWidth;
+        const h = stageRef.current?.offsetHeight || window.innerHeight;
         const base = nextPan ?? livePan;
         resolvedPan = clampPanOffset(base.x, base.y, clampedScale, w, h);
       }
@@ -573,7 +843,6 @@ export function YouTubePinchEmbed({
         const dist = Math.hypot(dx, dy);
         const delta = dist - pinchStartDistRef.current;
 
-        // Require actual finger pulling (>12px) — touching alone NEVER zooms!
         if (!pinchActiveDistRef.current) {
           if (Math.abs(delta) < PINCH_PULL_THRESHOLD_PX) {
             return;
@@ -582,7 +851,6 @@ export function YouTubePinchEmbed({
           pinchStartScaleRef.current = pinchZoomRef.current;
         }
 
-        // In Portrait: pulling 2 fingers apart (>24px) immediately expands video into Landscape Full Screen!
         if (!isFullscreenRef.current && delta > 24 && onEnterFullscreenRef.current && !triggeredFsChange) {
           triggeredFsChange = true;
           onEnterFullscreenRef.current();
@@ -590,7 +858,6 @@ export function YouTubePinchEmbed({
           return;
         }
 
-        // In Full Screen at 1.0x Original: pinching 2 fingers strongly inward (<-44px) exits back to Portrait cleanly
         if (
           isFullscreenRef.current &&
           pinchStartScaleRef.current <= 1.04 &&
@@ -603,7 +870,6 @@ export function YouTubePinchEmbed({
           return;
         }
 
-        // Responsive 60fps direct-DOM zoom so a natural pull effortlessly fills the full screen!
         const rawRatio = dist / pinchActiveDistRef.current;
         const boostedRatio = 1 + (rawRatio - 1) * 1.45;
         const clamped = Math.max(
@@ -613,9 +879,8 @@ export function YouTubePinchEmbed({
 
         let nextPan = { x: 0, y: 0 };
         if (clamped > 1.01) {
-          const rect = stageRef.current?.getBoundingClientRect();
-          const w = rect?.width ?? window.innerWidth;
-          const h = rect?.height ?? window.innerHeight;
+          const w = stageRef.current?.offsetWidth || window.innerWidth;
+          const h = stageRef.current?.offsetHeight || window.innerHeight;
           nextPan = clampPanOffset(livePan.x, livePan.y, clamped, w, h);
         }
         writeLiveDomTransform(clamped, nextPan);
@@ -638,9 +903,8 @@ export function YouTubePinchEmbed({
           didDrag = true;
           tapStart = null;
           setIsInteracting(true);
-          const rect = stageRef.current?.getBoundingClientRect();
-          const w = rect?.width ?? window.innerWidth;
-          const h = rect?.height ?? window.innerHeight;
+          const w = stageRef.current?.offsetWidth || window.innerWidth;
+          const h = stageRef.current?.offsetHeight || window.innerHeight;
           const clampedPan = clampPanOffset(
             dragStartRef.current.panX + dx,
             dragStartRef.current.panY + dy,
@@ -678,7 +942,6 @@ export function YouTubePinchEmbed({
               commitScaleAndPan(1, { x: 0, y: 0 });
               onFlashZoomToast('Original');
             } else if (startScale <= 1.05 && liveScale >= 1.12 && liveScale < fillScale + 0.15) {
-              // Pulling outward from Original smoothly snaps edge-to-edge to Full Screen Fill!
               commitScaleAndPan(fillScale);
               onFlashZoomToast('Zoomed to fill');
             } else {
@@ -703,20 +966,24 @@ export function YouTubePinchEmbed({
         dragStartRef.current = null;
         setIsInteracting(false);
 
-        // Simple tap on video surface -> NEVER pauses & NEVER zooms; ONLY toggles Play/Pause/Rotate overlay!
         if (tapStart && !didDrag && Date.now() - tapStart.t < 300) {
           e.preventDefault();
           e.stopPropagation();
-          setControlsVisible((prev) => {
-            const next = !prev;
-            if (next) {
-              scheduleAutoHide(2800);
-            } else if (hideTimerRef.current) {
-              window.clearTimeout(hideTimerRef.current);
-              hideTimerRef.current = null;
-            }
-            return next;
-          });
+          if (settingsOpenRef.current) {
+            setSettingsOpen(false);
+            scheduleAutoHide(2400);
+          } else {
+            setControlsVisible((prev) => {
+              const next = !prev;
+              if (next) {
+                scheduleAutoHide(2800);
+              } else if (hideTimerRef.current) {
+                window.clearTimeout(hideTimerRef.current);
+                hideTimerRef.current = null;
+              }
+              return next;
+            });
+          }
         }
         tapStart = null;
       }
@@ -749,6 +1016,11 @@ export function YouTubePinchEmbed({
       : undefined;
 
   const handleDesktopSurfaceClick = () => {
+    if (settingsOpen) {
+      setSettingsOpen(false);
+      scheduleAutoHide(2400);
+      return;
+    }
     setControlsVisible((prev) => {
       const next = !prev;
       if (next) {
@@ -761,13 +1033,15 @@ export function YouTubePinchEmbed({
     });
   };
 
+  const fillScaleValue = computePinchFillScale();
+
   return (
     <div
       ref={stageRef}
       data-interactive="true"
       className="relative w-full h-full bg-black overflow-hidden flex items-center justify-center select-none"
     >
-      {/* Centered YouTube Video Frame — zooms smoothly from center ONLY when user pulls 2 fingers */}
+      {/* Centered YouTube Video Frame — zooms smoothly from center via 2-finger pull OR Settings Zoom Ratio */}
       <div
         ref={videoTransformRef}
         className={`w-full h-full flex items-center justify-center origin-center will-change-transform ${
@@ -789,9 +1063,7 @@ export function YouTubePinchEmbed({
         />
       </div>
 
-      {/* Full-surface touch layer:
-          - Before playback starts: pointer-events-none so strict mobile/live links can ALWAYS start playback with 1 direct tap on YouTube!
-          - Once playing: active overlay — 1-tap shows/hides buttons (NEVER pauses!), 2-finger pull opens Full Screen / Zooms to fill (NEVER pauses!) */}
+      {/* Full-surface touch layer (never pauses video!) */}
       <div
         ref={gestureLayerRef}
         data-interactive="true"
@@ -801,57 +1073,99 @@ export function YouTubePinchEmbed({
         } ${isFullscreen ? 'touch-none' : 'touch-pan-y'}`}
       />
 
-      {/* Quick Unmute button when mobile browser forced muted autoplay on a live/shared link */}
-      {hasStartedPlayback && isMuted && !muted && (
+      {/* Always-accessible Unmute pill when mobile browser forced muted autoplay on a live/shared link */}
+      {isMuted && !muted && (
         <button
           type="button"
           data-interactive="true"
-          onClick={handleToggleMute}
-          className="absolute top-3 left-3 z-30 px-3 py-1.5 rounded-lg bg-black/75 hover:bg-[#E11D48] text-white text-xs font-bold flex items-center gap-1.5 shadow-lg cursor-pointer"
+          onClick={(e) => {
+            e.stopPropagation();
+            forceUnmuteAndPlay(true);
+            scheduleAutoHide(2400);
+          }}
+          className="absolute top-2.5 left-2.5 z-30 px-3 py-1.5 rounded-lg bg-[#E11D48] hover:bg-[#BE123C] text-white text-xs font-extrabold flex items-center gap-1.5 shadow-lg cursor-pointer active:scale-95 transition-transform"
         >
           <VolumeX className="w-4 h-4" />
           <span>Sound On</span>
         </button>
       )}
 
-      {/* YouTube-style Controls Overlay (shown once playback starts; Play/Pause ONLY via button!) */}
+      {/* YouTube-style Controls Overlay */}
       <div
-        aria-hidden={!controlsVisible || !hasStartedPlayback}
+        aria-hidden={!controlsVisible && !settingsOpen}
         className={`pointer-events-none absolute inset-0 z-20 flex flex-col justify-between transition-opacity duration-200 ${
-          controlsVisible && hasStartedPlayback ? 'opacity-100' : 'opacity-0'
+          (controlsVisible || settingsOpen) && hasStartedPlayback ? 'opacity-100' : 'opacity-0'
         }`}
       >
-        {/* Subtle scrim only when controls are visible */}
-        <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-black/25 pointer-events-none" />
+        {/* Subtle scrim */}
+        <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-black/30 pointer-events-none" />
 
-        {/* Top Row: subtle spacing */}
-        <div className="relative h-6" />
-
-        {/* Center Play / Pause Button — ONLY this pauses or plays the video! */}
-        <div className="relative flex items-center justify-center">
+        {/* Top Bar: Settings Gear Button (Zooming Ratio + Speed + Quality) at Top-Right */}
+        <div className="relative flex items-center justify-end px-2.5 pt-2.5">
           <button
             type="button"
             data-interactive="true"
-            onClick={handleTogglePlayPause}
-            aria-label={isPlaying ? 'Pause video' : 'Play video'}
-            className={`w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-black/65 hover:bg-[#E11D48] text-white shadow-2xl backdrop-blur-sm flex items-center justify-center transition-transform active:scale-95 cursor-pointer ${
-              controlsVisible ? 'pointer-events-auto' : 'pointer-events-none'
+            onClick={(e) => {
+              e.stopPropagation();
+              setSettingsOpen((open) => {
+                const next = !open;
+                if (next && hideTimerRef.current) {
+                  window.clearTimeout(hideTimerRef.current);
+                  hideTimerRef.current = null;
+                } else if (!next) {
+                  scheduleAutoHide(2400);
+                }
+                return next;
+              });
+            }}
+            aria-label="Video Settings: Zoom Ratio & Speed"
+            title="Video Settings (Zoom Ratio, Speed, Quality)"
+            className={`px-2.5 py-1.5 rounded-lg text-white text-[11px] font-bold flex items-center gap-1.5 shadow-md backdrop-blur-sm cursor-pointer transition-colors ${
+              controlsVisible || settingsOpen ? 'pointer-events-auto' : 'pointer-events-none'
+            } ${
+              settingsOpen || playbackSpeed !== 1 || pinchZoom > 1.02
+                ? 'bg-[#E11D48] hover:bg-[#BE123C]'
+                : 'bg-black/65 hover:bg-black/85'
             }`}
           >
-            {isPlaying ? (
-              <Pause className="w-7 h-7 fill-white" />
-            ) : (
-              <Play className="w-7 h-7 fill-white ml-1" />
-            )}
+            <Settings className={`w-4 h-4 transition-transform duration-200 ${settingsOpen ? 'rotate-45' : ''}`} />
+            <span>
+              {playbackSpeed !== 1
+                ? `${playbackSpeed}x`
+                : pinchZoom > 1.02
+                  ? `${pinchZoom.toFixed(1)}x`
+                  : 'Settings'}
+            </span>
           </button>
         </div>
 
-        {/* Bottom YouTube-Style Control Bar: Red Seek Bar + Play/Pause + Mute + Rotate/Fullscreen */}
+        {/* Center Play / Pause Button */}
+        <div className="relative flex items-center justify-center">
+          {!settingsOpen && (
+            <button
+              type="button"
+              data-interactive="true"
+              onClick={handleTogglePlayPause}
+              aria-label={isPlaying ? 'Pause video' : 'Play video'}
+              className={`w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-black/65 hover:bg-[#E11D48] text-white shadow-2xl backdrop-blur-sm flex items-center justify-center transition-transform active:scale-95 cursor-pointer ${
+                controlsVisible ? 'pointer-events-auto' : 'pointer-events-none'
+              }`}
+            >
+              {isPlaying ? (
+                <Pause className="w-7 h-7 fill-white" />
+              ) : (
+                <Play className="w-7 h-7 fill-white ml-1" />
+              )}
+            </button>
+          )}
+        </div>
+
+        {/* Bottom YouTube-Style Control Bar: Red Seek Bar + Play/Pause + Sound + Rotate/Fullscreen */}
         <div
           data-interactive="true"
           onClick={(e) => e.stopPropagation()}
-          className={`relative px-3 pb-2.5 pt-2 ${
-            controlsVisible ? 'pointer-events-auto' : 'pointer-events-none'
+          className={`relative px-3 pb-2.5 pt-1 ${
+            controlsVisible && !settingsOpen ? 'pointer-events-auto' : 'pointer-events-none'
           }`}
         >
           {duration > 0 && (
@@ -867,8 +1181,9 @@ export function YouTubePinchEmbed({
             />
           )}
 
-          <div className="flex items-center justify-between gap-2 text-white">
-            <div className="flex items-center gap-1.5">
+          {/* Leave room on the right in Portrait mode so orange Full Screen button never overlaps */}
+          <div className={`flex items-center justify-between gap-2 text-white ${!isFullscreen ? 'pr-[118px]' : ''}`}>
+            <div className="flex items-center gap-1">
               <button
                 type="button"
                 onClick={handleTogglePlayPause}
@@ -888,18 +1203,18 @@ export function YouTubePinchEmbed({
                 aria-label={isMuted ? 'Unmute video' : 'Mute video'}
                 className="w-8 h-8 rounded-lg hover:bg-white/15 flex items-center justify-center cursor-pointer"
               >
-                {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                {isMuted ? <VolumeX className="w-4 h-4 text-rose-300" /> : <Volume2 className="w-4 h-4" />}
               </button>
 
               {duration > 0 && (
-                <span className="font-mono-num text-[11px] font-semibold text-white/95 ml-1">
+                <span className="font-mono-num text-[11px] font-semibold text-white/95 ml-1 whitespace-nowrap">
                   {formatSeconds(currentTime)} / {formatSeconds(duration)}
                 </span>
               )}
             </div>
 
-            {/* Bottom-Right Rotate + 4-Corner Full Screen Button (works even when Phone Auto-Rotate is OFF!) */}
-            {onToggleRotate && (
+            {/* Bottom-Right Rotate + 4-Corner Exit Fullscreen Button (visible cleanly in Fullscreen) */}
+            {onToggleRotate && isFullscreen && (
               <div className="flex items-center gap-1">
                 <button
                   type="button"
@@ -907,8 +1222,8 @@ export function YouTubePinchEmbed({
                     e.stopPropagation();
                     onToggleRotate();
                   }}
-                  aria-label={isFullscreen ? 'Rotate back to Portrait' : 'Rotate to Landscape'}
-                  title="Rotate video even if Phone Auto-Rotate is OFF"
+                  aria-label="Rotate back to Portrait"
+                  title="Rotate back to Portrait"
                   className="px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-[#E11D48] text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors"
                 >
                   <RotateCw className="w-3.5 h-3.5" />
@@ -920,11 +1235,11 @@ export function YouTubePinchEmbed({
                     e.stopPropagation();
                     onToggleRotate();
                   }}
-                  aria-label={isFullscreen ? 'Exit Full Screen' : 'Full Screen Landscape'}
-                  title={isFullscreen ? 'Exit Full Screen' : 'Full Screen Landscape'}
+                  aria-label="Exit Full Screen"
+                  title="Exit Full Screen"
                   className="w-9 h-9 rounded-lg hover:bg-white/15 text-white flex items-center justify-center cursor-pointer transition-transform active:scale-95"
                 >
-                  <FourCornerIcon isFullscreen={isFullscreen} />
+                  <FourCornerIcon isFullscreen={true} />
                 </button>
               </div>
             )}
@@ -932,9 +1247,142 @@ export function YouTubePinchEmbed({
         </div>
       </div>
 
-      {/* Pull-to-Zoom feedback toast (shows ONLY while pulling 2 fingers!) */}
+      {/* Video Settings Panel: Zooming Ratio + Playback Speed + Auto Quality */}
+      {settingsOpen && (
+        <div
+          data-interactive="true"
+          onClick={(e) => e.stopPropagation()}
+          className="absolute top-11 right-2.5 z-40 w-[268px] max-w-[calc(100%-20px)] max-h-[calc(100%-54px)] overflow-y-auto rounded-2xl bg-[#1C070E]/95 backdrop-blur-md border border-rose-300/35 p-3 text-white space-y-2.5 shadow-2xl"
+        >
+          <div className="flex items-center justify-between pb-1.5 border-b border-white/15">
+            <span className="text-xs font-extrabold tracking-tight text-rose-100">
+              Video Settings
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setSettingsOpen(false);
+                scheduleAutoHide(2400);
+              }}
+              aria-label="Close video settings"
+              className="w-6 h-6 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          {/* 1. Video Zooming Ratio */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-[11px] font-bold text-rose-200">
+              <span className="flex items-center gap-1">
+                <ZoomIn className="w-3.5 h-3.5" />
+                <span>Zoom Ratio</span>
+              </span>
+              <span className="font-mono-num text-white">{pinchZoom.toFixed(2)}x</span>
+            </div>
+            <div className="grid grid-cols-4 gap-1">
+              {[
+                { label: 'Original', val: 1 },
+                { label: '1.25x', val: 1.25 },
+                { label: 'Full Fill', val: fillScaleValue },
+                { label: '2.0x', val: 2 },
+              ].map((preset) => {
+                const active = Math.abs(pinchZoom - preset.val) < 0.06;
+                return (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => handleSelectZoomRatio(preset.val, preset.label)}
+                    className={`py-1.5 rounded-lg text-[10px] font-bold cursor-pointer transition-colors ${
+                      active
+                        ? 'bg-[#E11D48] text-white'
+                        : 'bg-white/10 hover:bg-white/20 text-rose-100'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+            <input
+              type="range"
+              min={1}
+              max={3}
+              step={0.05}
+              value={pinchZoom}
+              onChange={(e) => {
+                const val = Number(e.target.value);
+                handleSelectZoomRatio(val, val <= 1.02 ? 'Original' : `${val.toFixed(1)}x`);
+              }}
+              aria-label="Adjust video zoom ratio"
+              className="w-full h-1.5 accent-[#E11D48] cursor-pointer"
+            />
+          </div>
+
+          {/* 2. Playback Speed */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-[11px] font-bold text-rose-200">
+              <span className="flex items-center gap-1">
+                <Gauge className="w-3.5 h-3.5" />
+                <span>Playback Speed</span>
+              </span>
+              <span className="font-mono-num text-white">{playbackSpeed}x</span>
+            </div>
+            <div className="grid grid-cols-6 gap-1">
+              {PLAYBACK_SPEEDS.map((spd) => {
+                const active = playbackSpeed === spd;
+                return (
+                  <button
+                    key={spd}
+                    type="button"
+                    onClick={() => handleSelectSpeed(spd)}
+                    className={`py-1.5 rounded-lg font-mono-num text-[10px] font-bold cursor-pointer transition-colors ${
+                      active
+                        ? 'bg-[#E11D48] text-white'
+                        : 'bg-white/10 hover:bg-white/20 text-rose-100'
+                    }`}
+                  >
+                    {spd}x
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 3. Auto Quality */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-[11px] font-bold text-rose-200">
+              <span>Quality</span>
+              <span className="font-mono-num text-white">
+                {qualityPref === 'auto' ? `Auto · ${autoQuality}` : QUALITY_OPTIONS.find((q) => q.id === qualityPref)?.label}
+              </span>
+            </div>
+            <div className="grid grid-cols-4 gap-1">
+              {QUALITY_OPTIONS.map((q) => {
+                const active = qualityPref === q.id;
+                return (
+                  <button
+                    key={q.id}
+                    type="button"
+                    onClick={() => handleSelectQuality(q.id)}
+                    className={`py-1.5 rounded-lg font-mono-num text-[10px] font-bold cursor-pointer transition-colors ${
+                      active
+                        ? 'bg-[#E11D48] text-white'
+                        : 'bg-white/10 hover:bg-white/20 text-rose-100'
+                    }`}
+                  >
+                    {q.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Pull-to-Zoom / Settings feedback toast */}
       {zoomToast && (
-        <div className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 z-30 px-3.5 py-1.5 rounded-lg bg-black/75 text-white text-xs sm:text-sm font-semibold tracking-tight shadow-lg">
+        <div className="pointer-events-none absolute top-12 left-1/2 -translate-x-1/2 z-30 px-3.5 py-1.5 rounded-lg bg-black/75 text-white text-xs sm:text-sm font-semibold tracking-tight shadow-lg">
           {zoomToast}
         </div>
       )}
