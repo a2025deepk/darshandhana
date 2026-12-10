@@ -45,6 +45,7 @@ export interface CreatorChannel {
   warnings: number;
   suspended: boolean;
   isUserOwned?: boolean;
+  ownerUid?: string;
   email?: string;
   phone?: string;
 }
@@ -79,6 +80,7 @@ export interface VideoItem {
   city?: string;
   state?: string;
   country?: string;
+  ownerUid?: string;
 }
 
 export interface LocalAd {
@@ -105,6 +107,7 @@ export interface ClaimedOffer {
 }
 
 export interface GiveawayRecord {
+  id?: string;
   monthLabel: string;
   declaredAt: string;
   winners: Array<{

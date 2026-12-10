@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { onAuthStateChanged, User } from 'firebase/auth';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CommentsDrawer } from './components/CommentsDrawer';
 import { CreateView } from './components/CreateView';
 import { HomeFeed } from './components/HomeFeed';
@@ -17,9 +18,37 @@ import {
   INITIAL_VIDEOS,
   LOCAL_ADS,
 } from './data/initialData';
+import {
+  auth,
+  firestoreReadyPromise,
+  OWNER_EMAIL,
+  signInWithGoogle,
+  signOutUser,
+} from './firebase';
 import { useImmersiveTouch } from './hooks/useImmersiveTouch';
 import {
+  addCommentToCloud,
+  createChannelInCloud,
+  deleteVideoInCloud,
+  moderateVideoInCloud,
+  publishVideoToCloud,
+  saveClaimedOfferToCloud,
+  saveGiveawayInCloud,
+  saveUserProfileToCloud,
+  subscribeGiveaways,
+  subscribePublicChannels,
+  subscribePublicVideos,
+  subscribeUserChannelContacts,
+  subscribeUserClaimedOffers,
+  subscribeUserProfile,
+  subscribeVideoComments,
+  togglePinVideoInCloud,
+  updateChannelModerationInCloud,
+  updateVideoLikeInCloud,
+} from './services/firestoreService';
+import {
   ClaimedOffer,
+  CommentItem,
   CreatorChannel,
   GiveawayRecord,
   LocalAd,
@@ -57,10 +86,24 @@ export default function App() {
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState('');
 
-  const [videos, setVideos] = useState<VideoItem[]>(INITIAL_VIDEOS);
-  const [channels, setChannels] = useState<CreatorChannel[]>(() =>
+  // Firebase Auth & Firestore Reachability State
+  const [authReady, setAuthReady] = useState(false);
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [firestoreOnline, setFirestoreOnline] = useState(false);
+
+  // Local + Cloud State
+  const [localVideos, setLocalVideos] = useState<VideoItem[]>(INITIAL_VIDEOS);
+  const [cloudVideos, setCloudVideos] = useState<VideoItem[]>([]);
+  const [cloudCommentsMap, setCloudCommentsMap] = useState<Record<string, CommentItem[]>>({});
+
+  const [localChannels, setLocalChannels] = useState<CreatorChannel[]>(() =>
     readJson<CreatorChannel[]>(STORAGE_KEYS.channels, INITIAL_CHANNELS)
   );
+  const [cloudChannels, setCloudChannels] = useState<CreatorChannel[]>([]);
+  const [privateContacts, setPrivateContacts] = useState<
+    Record<string, { email: string; phone: string }>
+  >({});
+
   const [activeChannelId, setActiveChannelId] = useState<string>('ch-user-default');
   const [coins, setCoins] = useState<number>(() =>
     readJson<number>(STORAGE_KEYS.coins, 1250)
@@ -80,9 +123,15 @@ export default function App() {
   const [claimedOffers, setClaimedOffers] = useState<ClaimedOffer[]>(() =>
     readJson<ClaimedOffer[]>(STORAGE_KEYS.claimed, [])
   );
-  const [giveawayHistory, setGiveawayHistory] = useState<GiveawayRecord[]>(() =>
+  const [localGiveaways, setLocalGiveaways] = useState<GiveawayRecord[]>(() =>
     readJson<GiveawayRecord[]>(STORAGE_KEYS.giveaways, [])
   );
+  const [cloudGiveaways, setCloudGiveaways] = useState<GiveawayRecord[]>([]);
+
+  // Ephemeral session blob URLs so recorded/uploaded files stay playable while metadata syncs in Firestore
+  const localBlobUrlsRef = useRef<Map<string, string>>(new Map());
+  const skipNextProfileSyncRef = useRef<boolean>(false);
+  const profileHydratedRef = useRef<boolean>(false);
 
   // Modals / Drawers
   const [weatherModalOpen, setWeatherModalOpen] = useState(false);
@@ -101,10 +150,177 @@ export default function App() {
 
   useEffect(() => {
     if (!toastMessage) return;
-    const t = window.setTimeout(() => setToastMessage(null), 2600);
+    const t = window.setTimeout(() => setToastMessage(null), 2800);
     return () => window.clearTimeout(t);
   }, [toastMessage]);
 
+  const isOwnerAuthenticated = Boolean(
+    authUser?.emailVerified &&
+      authUser.email?.toLowerCase() === OWNER_EMAIL.toLowerCase()
+  );
+
+  // 1. Auth Readiness & Firestore Reachability Gate
+  useEffect(() => {
+    let active = true;
+    void firestoreReadyPromise.then((reachable) => {
+      if (active) setFirestoreOnline(reachable);
+    });
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      profileHydratedRef.current = false;
+      setAuthUser(user);
+      setAuthReady(true);
+      if (!user) {
+        setPrivateContacts({});
+      }
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
+
+  // 2. Real-time Public Collections (Videos, Channels, Giveaways) once auth & Firestore are ready
+  useEffect(() => {
+    if (!authReady || !firestoreOnline) return;
+    const uid = authUser?.uid ?? null;
+
+    const unsubVideos = subscribePublicVideos(
+      isOwnerAuthenticated,
+      (items) => setCloudVideos(items),
+      () => {
+        // Gracefully fall back to local curated catalog if Firestore rules aren't configured yet
+      }
+    );
+
+    const unsubChannels = subscribePublicChannels(
+      isOwnerAuthenticated,
+      uid,
+      (items) => setCloudChannels(items),
+      () => {}
+    );
+
+    const unsubGiveaways = subscribeGiveaways(
+      (items) => setCloudGiveaways(items),
+      () => {}
+    );
+
+    return () => {
+      unsubVideos();
+      unsubChannels();
+      unsubGiveaways();
+    };
+  }, [authReady, firestoreOnline, authUser?.uid, isOwnerAuthenticated]);
+
+  // 3. Authenticated User Private State Sync (Profile, Channel PII Contacts, Claimed Coupons)
+  useEffect(() => {
+    if (!authReady || !firestoreOnline || !authUser?.uid) return;
+    const uid = authUser.uid;
+
+    const unsubProfile = subscribeUserProfile(
+      uid,
+      (profile) => {
+        if (profile) {
+          skipNextProfileSyncRef.current = true;
+          setCoins(profile.coins);
+          if (profile.weather?.city) {
+            setWeather(profile.weather);
+          }
+          setLikedIds(new Set(profile.likedVideoIds));
+          setSavedIds(new Set(profile.savedVideoIds));
+          setSubscribedHandles(new Set(profile.subscribedHandles));
+        }
+        profileHydratedRef.current = true;
+      },
+      () => {
+        profileHydratedRef.current = true;
+      }
+    );
+
+    const unsubContacts = subscribeUserChannelContacts(
+      uid,
+      (map) => setPrivateContacts(map),
+      () => {}
+    );
+
+    const unsubOffers = subscribeUserClaimedOffers(
+      uid,
+      (offers) => {
+        if (offers.length > 0) {
+          setClaimedOffers(offers);
+        }
+      },
+      () => {}
+    );
+
+    return () => {
+      unsubProfile();
+      unsubContacts();
+      unsubOffers();
+    };
+  }, [authReady, firestoreOnline, authUser?.uid]);
+
+  // 4. Debounced User Profile Cloud Save (>= 1.2s, skips snapshot echo to avoid write loops)
+  useEffect(() => {
+    if (!authReady || !firestoreOnline || !authUser?.uid || !profileHydratedRef.current) return;
+    if (skipNextProfileSyncRef.current) {
+      skipNextProfileSyncRef.current = false;
+      return;
+    }
+
+    const uid = authUser.uid;
+    const timer = window.setTimeout(() => {
+      void saveUserProfileToCloud(uid, {
+        displayName: authUser.displayName,
+        photoURL: authUser.photoURL,
+        coins,
+        weather,
+        likedVideoIds: Array.from(likedIds),
+        savedVideoIds: Array.from(savedIds),
+        subscribedHandles: Array.from(subscribedHandles),
+      }).catch(() => {
+        // Error already logged with structured FirestoreErrorInfo
+      });
+    }, 1200);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    authReady,
+    firestoreOnline,
+    authUser,
+    coins,
+    weather,
+    likedIds,
+    savedIds,
+    subscribedHandles,
+  ]);
+
+  // 5. Subscribe to live comments for the currently open cloud video
+  const activeCommentVideoId = commentVideoId ?? watchingVideoId;
+  const cloudVideoIdSet = useMemo(
+    () => new Set(cloudVideos.map((v) => v.id)),
+    [cloudVideos]
+  );
+
+  useEffect(() => {
+    if (
+      !authReady ||
+      !firestoreOnline ||
+      !activeCommentVideoId ||
+      !cloudVideoIdSet.has(activeCommentVideoId)
+    ) {
+      return;
+    }
+    const unsub = subscribeVideoComments(
+      activeCommentVideoId,
+      (comments) => {
+        setCloudCommentsMap((prev) => ({ ...prev, [activeCommentVideoId]: comments }));
+      },
+      () => {}
+    );
+    return unsub;
+  }, [authReady, firestoreOnline, activeCommentVideoId, cloudVideoIdSet]);
+
+  // LocalStorage fallback persistence (always kept up to date for offline/guest use)
   useEffect(() => {
     try {
       window.localStorage.setItem(STORAGE_KEYS.weather, JSON.stringify(weather));
@@ -116,8 +332,8 @@ export default function App() {
       );
       window.localStorage.setItem(STORAGE_KEYS.saved, JSON.stringify(Array.from(savedIds)));
       window.localStorage.setItem(STORAGE_KEYS.claimed, JSON.stringify(claimedOffers));
-      window.localStorage.setItem(STORAGE_KEYS.channels, JSON.stringify(channels));
-      window.localStorage.setItem(STORAGE_KEYS.giveaways, JSON.stringify(giveawayHistory));
+      window.localStorage.setItem(STORAGE_KEYS.channels, JSON.stringify(localChannels));
+      window.localStorage.setItem(STORAGE_KEYS.giveaways, JSON.stringify(localGiveaways));
     } catch {
       // Ignore storage quota errors
     }
@@ -128,9 +344,60 @@ export default function App() {
     subscribedHandles,
     savedIds,
     claimedOffers,
-    channels,
-    giveawayHistory,
+    localChannels,
+    localGiveaways,
   ]);
+
+  // Merge Cloud + Local Videos (cloud takes precedence by ID; preserve session blob URLs & live comments)
+  const videos = useMemo(() => {
+    const mergedMap = new Map<string, VideoItem>();
+    for (const v of cloudVideos) {
+      mergedMap.set(v.id, {
+        ...v,
+        videoUrl: localBlobUrlsRef.current.get(v.id) ?? v.videoUrl,
+        comments: cloudCommentsMap[v.id] ?? v.comments,
+      });
+    }
+    for (const v of localVideos) {
+      if (!mergedMap.has(v.id)) {
+        mergedMap.set(v.id, v);
+      }
+    }
+    return Array.from(mergedMap.values());
+  }, [cloudVideos, localVideos, cloudCommentsMap]);
+
+  // Merge Cloud + Local Channels (attach private email/phone ONLY to current user's channels)
+  const channels = useMemo(() => {
+    const mergedMap = new Map<string, CreatorChannel>();
+    for (const ch of cloudChannels) {
+      const contact = privateContacts[ch.id];
+      mergedMap.set(ch.id, {
+        ...ch,
+        email: contact?.email ?? ch.email,
+        phone: contact?.phone ?? ch.phone,
+      });
+    }
+    for (const ch of localChannels) {
+      if (!mergedMap.has(ch.id)) {
+        mergedMap.set(ch.id, ch);
+      }
+    }
+    return Array.from(mergedMap.values());
+  }, [cloudChannels, localChannels, privateContacts]);
+
+  // Merge Cloud + Local Giveaways
+  const giveawayHistory = useMemo(() => {
+    const seen = new Set<string>();
+    const combined: GiveawayRecord[] = [];
+    for (const g of [...cloudGiveaways, ...localGiveaways]) {
+      const key = g.id ?? `${g.monthLabel}-${g.declaredAt}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        combined.push(g);
+      }
+    }
+    return combined;
+  }, [cloudGiveaways, localGiveaways]);
 
   const approvedVideos = useMemo(
     () => videos.filter((v) => v.moderationStatus !== 'rejected'),
@@ -141,7 +408,13 @@ export default function App() {
     const q = searchQuery.trim().toLowerCase();
     return approvedVideos.filter((v) => {
       if (v.format !== 'full') return false;
-      if (selectedCategory === 'My Uploads' && !v.id.startsWith('upload-')) return false;
+      if (
+        selectedCategory === 'My Uploads' &&
+        !v.id.startsWith('upload-') &&
+        (!authUser || v.ownerUid !== authUser.uid)
+      ) {
+        return false;
+      }
       if (
         selectedCategory !== 'All' &&
         selectedCategory !== 'My Uploads' &&
@@ -158,7 +431,7 @@ export default function App() {
         v.category.toLowerCase().includes(q)
       );
     });
-  }, [approvedVideos, selectedCategory, searchQuery]);
+  }, [approvedVideos, selectedCategory, searchQuery, authUser]);
 
   const shortVideos = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -188,14 +461,49 @@ export default function App() {
     [videos, commentVideoId]
   );
 
-  const handleToggleLike = useCallback((videoId: string) => {
-    setLikedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(videoId)) next.delete(videoId);
-      else next.add(videoId);
-      return next;
-    });
-  }, []);
+  const handleSignIn = useCallback(async () => {
+    try {
+      const result = await signInWithGoogle();
+      showToast(`Welcome, ${result.user.displayName ?? result.user.email ?? 'Creator'}!`);
+    } catch (err) {
+      const code = (err as { code?: string })?.code ?? '';
+      if (code === 'auth/popup-closed-by-user') return;
+      if (code === 'auth/operation-not-allowed') {
+        showToast('Firebase Console -> Authentication me Google Sign-In enable karein.');
+        return;
+      }
+      if (code === 'auth/unauthorized-domain') {
+        showToast('Firebase Console -> Auth -> Authorized domains me apna domain add karein.');
+        return;
+      }
+      showToast('Google Sign-In complete nahi ho paya. Dobara try karein.');
+    }
+  }, [showToast]);
+
+  const handleSignOut = useCallback(async () => {
+    try {
+      await signOutUser();
+      showToast('Signed out from Firebase');
+    } catch {
+      showToast('Sign out failed');
+    }
+  }, [showToast]);
+
+  const handleToggleLike = useCallback(
+    (videoId: string) => {
+      const wasLiked = likedIds.has(videoId);
+      setLikedIds((prev) => {
+        const next = new Set(prev);
+        if (next.has(videoId)) next.delete(videoId);
+        else next.add(videoId);
+        return next;
+      });
+      if (authUser && cloudVideoIdSet.has(videoId)) {
+        void updateVideoLikeInCloud(videoId, wasLiked ? -1 : 1);
+      }
+    },
+    [likedIds, authUser, cloudVideoIdSet]
+  );
 
   const handleToggleSubscribe = useCallback(
     (handle: string) => {
@@ -233,29 +541,33 @@ export default function App() {
 
   const handleAddComment = useCallback(
     (videoId: string, text: string) => {
-      setVideos((prev) =>
-        prev.map((v) =>
-          v.id === videoId
-            ? {
-                ...v,
-                comments: [
-                  {
-                    id: `c-${Date.now()}`,
-                    author: 'You',
-                    handle: '@darshandhana_you',
-                    text,
-                    timeAgo: 'Just now',
-                    likes: 1,
-                  },
-                  ...v.comments,
-                ],
-              }
-            : v
-        )
-      );
-      showToast('Comment posted');
+      const authorName = authUser?.displayName || 'You';
+      const authorHandle = authUser?.email
+        ? `@${authUser.email.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '_')}`
+        : '@darshandhana_you';
+      const newComment: CommentItem = {
+        id: `c-${Date.now()}`,
+        author: authorName,
+        handle: authorHandle,
+        text,
+        timeAgo: 'Just now',
+        likes: 1,
+      };
+
+      if (authUser && cloudVideoIdSet.has(videoId)) {
+        void addCommentToCloud(authUser.uid, videoId, newComment)
+          .then(() => showToast('Comment saved to Firebase'))
+          .catch(() => showToast('Comment posted locally'));
+      } else {
+        setLocalVideos((prev) =>
+          prev.map((v) =>
+            v.id === videoId ? { ...v, comments: [newComment, ...v.comments] } : v
+          )
+        );
+        showToast('Comment posted');
+      }
     },
-    [showToast]
+    [authUser, cloudVideoIdSet, showToast]
   );
 
   const handleCoinEarned = useCallback(
@@ -268,21 +580,43 @@ export default function App() {
 
   const handlePublishVideo = useCallback(
     (newVideo: VideoItem) => {
-      setVideos((prev) => [newVideo, ...prev]);
+      if (newVideo.videoUrl) {
+        localBlobUrlsRef.current.set(newVideo.id, newVideo.videoUrl);
+      }
+      const enriched: VideoItem = {
+        ...newVideo,
+        ownerUid: authUser?.uid,
+      };
+      setLocalVideos((prev) => [enriched, ...prev]);
       setCoins((c) => c + 50);
       setWatchingVideoId(null);
       setActiveTab(newVideo.format === 'short' ? 'shorts' : 'home');
       setSelectedCategory('All');
-      showToast(
-        `${newVideo.format === 'short' ? '9:16 Short' : '16:9 Full Video'} published! +50 Coins`
-      );
+
+      if (authUser) {
+        void publishVideoToCloud(authUser.uid, enriched)
+          .then(() =>
+            showToast(
+              `${newVideo.format === 'short' ? '9:16 Short' : '16:9 Full Video'} saved to Firebase! +50 Coins`
+            )
+          )
+          .catch(() =>
+            showToast(
+              `${newVideo.format === 'short' ? '9:16 Short' : '16:9 Full Video'} published locally (+50 Coins)`
+            )
+          );
+      } else {
+        showToast(
+          `${newVideo.format === 'short' ? '9:16 Short' : '16:9 Full Video'} published! Sign in with Google to sync to cloud.`
+        );
+      }
     },
-    [showToast]
+    [authUser, showToast]
   );
 
   const handlePolicyViolation = useCallback(
     (channelHandle: string, reason: string) => {
-      setChannels((prev) =>
+      setLocalChannels((prev) =>
         prev.map((ch) =>
           ch.handle === channelHandle
             ? { ...ch, warnings: ch.warnings + 1, suspended: ch.warnings + 1 >= 3 }
@@ -296,17 +630,29 @@ export default function App() {
 
   const handleCreateChannel = useCallback(
     (channel: CreatorChannel) => {
-      setChannels((prev) => [channel, ...prev]);
+      const enriched: CreatorChannel = {
+        ...channel,
+        ownerUid: authUser?.uid,
+        isUserOwned: true,
+      };
+      setLocalChannels((prev) => [enriched, ...prev]);
       setActiveChannelId(channel.id);
       setViewingChannelHandle(null);
-      showToast(`Separate channel "${channel.name}" created!`);
+
+      if (authUser) {
+        void createChannelInCloud(authUser.uid, enriched)
+          .then(() => showToast(`Channel "${channel.name}" saved to Firebase!`))
+          .catch(() => showToast(`Channel "${channel.name}" created locally!`));
+      } else {
+        showToast(`Separate channel "${channel.name}" created! Sign in to sync.`);
+      }
     },
-    [showToast]
+    [authUser, showToast]
   );
 
   const handleModerateVideo = useCallback(
     (videoId: string, status: ModerationStatus, reason?: string) => {
-      setVideos((prev) =>
+      setLocalVideos((prev) =>
         prev.map((v) =>
           v.id === videoId
             ? {
@@ -320,6 +666,9 @@ export default function App() {
       if (status === 'rejected' && watchingVideoId === videoId) {
         setWatchingVideoId(null);
       }
+      if (isOwnerAuthenticated && cloudVideoIdSet.has(videoId)) {
+        void moderateVideoInCloud(videoId, status, reason).catch(() => {});
+      }
       showToast(
         status === 'approved'
           ? 'Video approved & live'
@@ -328,46 +677,69 @@ export default function App() {
             : `Video rejected & removed (${reason ?? 'Policy'})`
       );
     },
-    [watchingVideoId, showToast]
+    [watchingVideoId, isOwnerAuthenticated, cloudVideoIdSet, showToast]
   );
 
-  const handleTogglePinVideo = useCallback((videoId: string) => {
-    setVideos((prev) =>
-      prev.map((v) => (v.id === videoId ? { ...v, pinnedTop: !v.pinnedTop } : v))
-    );
-  }, []);
+  const handleTogglePinVideo = useCallback(
+    (videoId: string) => {
+      const target = videos.find((v) => v.id === videoId);
+      const nextPinned = !target?.pinnedTop;
+      setLocalVideos((prev) =>
+        prev.map((v) => (v.id === videoId ? { ...v, pinnedTop: nextPinned } : v))
+      );
+      if (isOwnerAuthenticated && cloudVideoIdSet.has(videoId)) {
+        void togglePinVideoInCloud(videoId, nextPinned).catch(() => {});
+      }
+    },
+    [videos, isOwnerAuthenticated, cloudVideoIdSet]
+  );
 
   const handleDeleteVideo = useCallback(
     (videoId: string) => {
-      setVideos((prev) => prev.filter((v) => v.id !== videoId));
+      setLocalVideos((prev) => prev.filter((v) => v.id !== videoId));
       if (watchingVideoId === videoId) setWatchingVideoId(null);
+      if (cloudVideoIdSet.has(videoId)) {
+        void deleteVideoInCloud(videoId).catch(() => {});
+      }
       showToast('Video deleted permanently');
     },
-    [watchingVideoId, showToast]
+    [watchingVideoId, cloudVideoIdSet, showToast]
   );
 
   const handleWarnChannel = useCallback(
     (handle: string) => {
-      setChannels((prev) =>
+      const target = channels.find((ch) => ch.handle === handle);
+      setLocalChannels((prev) =>
         prev.map((ch) =>
           ch.handle === handle ? { ...ch, warnings: ch.warnings + 1 } : ch
         )
       );
+      if (isOwnerAuthenticated && target && cloudChannels.some((c) => c.id === target.id)) {
+        void updateChannelModerationInCloud(target.id, {
+          warnings: target.warnings + 1,
+        }).catch(() => {});
+      }
       showToast(`Warning added to ${handle}`);
     },
-    [showToast]
+    [channels, cloudChannels, isOwnerAuthenticated, showToast]
   );
 
   const handleToggleSuspendChannel = useCallback(
     (handle: string) => {
-      setChannels((prev) =>
+      const target = channels.find((ch) => ch.handle === handle);
+      setLocalChannels((prev) =>
         prev.map((ch) =>
           ch.handle === handle ? { ...ch, suspended: !ch.suspended } : ch
         )
       );
+      if (isOwnerAuthenticated && target && cloudChannels.some((c) => c.id === target.id)) {
+        void updateChannelModerationInCloud(target.id, {
+          suspended: !target.suspended,
+        }).catch(() => {});
+      }
       showToast(`Updated posting access for ${handle}`);
     },
-    [showToast]
+    [channels, cloudChannels, isOwnerAuthenticated, showToast]
   );
 
   const handleDeclareMonthlyGiveaway = useCallback(() => {
@@ -387,6 +759,7 @@ export default function App() {
     const now = new Date();
     const monthLabel = now.toLocaleString('en-IN', { month: 'long', year: 'numeric' });
     const record: GiveawayRecord = {
+      id: `giveaway-${Date.now()}`,
       monthLabel,
       declaredAt: now.toLocaleDateString('en-IN'),
       winners: top3.map((item, i) => ({
@@ -397,9 +770,16 @@ export default function App() {
         prize: prizes[i],
       })),
     };
-    setGiveawayHistory((prev) => [record, ...prev]);
-    showToast(`Monthly Giveaway winners declared for ${monthLabel}!`);
-  }, [approvedVideos, showToast]);
+    setLocalGiveaways((prev) => [record, ...prev]);
+
+    if (authUser && isOwnerAuthenticated) {
+      void saveGiveawayInCloud(authUser.uid, record)
+        .then(() => showToast(`Monthly Giveaway saved to Firebase for ${monthLabel}!`))
+        .catch(() => showToast(`Monthly Giveaway declared for ${monthLabel}!`));
+    } else {
+      showToast(`Monthly Giveaway winners declared for ${monthLabel}!`);
+    }
+  }, [approvedVideos, authUser, isOwnerAuthenticated, showToast]);
 
   const handleClaimOffer = useCallback(
     (ad: LocalAd) => {
@@ -417,9 +797,12 @@ export default function App() {
         claimedAt: 'Just now',
       };
       setClaimedOffers((prev) => [claim, ...prev]);
+      if (authUser) {
+        void saveClaimedOfferToCloud(authUser.uid, claim).catch(() => {});
+      }
       showToast(`Coupon ${ad.couponCode} unlocked for ${ad.brand} (${weather.city})!`);
     },
-    [coins, weather.city, showToast]
+    [coins, weather.city, authUser, showToast]
   );
 
   const handleAdAction = useCallback(
@@ -461,13 +844,24 @@ export default function App() {
       {...screenTouchProps}
       className="darshan-canvas-bg min-h-screen w-full text-[#4C0519] relative overflow-x-hidden"
     >
-      {/* Top Bar: DarshanDhana Brand, Search, Owner Panel, Coins, Manual City Weather */}
+      {/* Top Bar: DarshanDhana Brand, Search, Owner Panel, Coins, Manual City Weather, Google Login */}
       <TopBar
         uiVisible={uiVisible}
         coins={coins}
         weather={weather}
         searchQuery={searchQuery}
         isOwnerActive={activeTab === 'owner'}
+        authUser={
+          authUser
+            ? {
+                displayName: authUser.displayName,
+                email: authUser.email,
+                photoURL: authUser.photoURL,
+              }
+            : null
+        }
+        onSignIn={handleSignIn}
+        onOpenProfile={() => handleSelectTab('profile')}
         onSearchChange={(q) => {
           setSearchQuery(q);
           if (watchingVideoId) setWatchingVideoId(null);
@@ -575,6 +969,8 @@ export default function App() {
             videos={videos}
             channels={channels}
             giveawayHistory={giveawayHistory}
+            isOwnerAuthenticated={isOwnerAuthenticated}
+            onSignIn={handleSignIn}
             onModerateVideo={handleModerateVideo}
             onTogglePinVideo={handleTogglePinVideo}
             onDeleteVideo={handleDeleteVideo}
@@ -593,6 +989,18 @@ export default function App() {
             likedIds={likedIds}
             savedIds={savedIds}
             subscribedHandles={subscribedHandles}
+            authUser={
+              authUser
+                ? {
+                    uid: authUser.uid,
+                    displayName: authUser.displayName,
+                    email: authUser.email,
+                    photoURL: authUser.photoURL,
+                  }
+                : null
+            }
+            onSignIn={handleSignIn}
+            onSignOut={handleSignOut}
             onSelectActiveChannel={setActiveChannelId}
             onCreateChannel={handleCreateChannel}
             onClearViewingChannel={() => setViewingChannelHandle(null)}

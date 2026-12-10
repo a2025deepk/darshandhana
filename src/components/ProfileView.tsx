@@ -5,6 +5,8 @@ import {
   Film,
   Heart,
   IndianRupee,
+  LogIn,
+  LogOut,
   MapPin,
   Play,
   Plus,
@@ -20,6 +22,13 @@ import {
 import { CreatorChannel, VideoItem, WeatherState } from '../types';
 import { WeatherIcon } from './WeatherIcon';
 
+interface ProfileAuthUser {
+  uid: string;
+  displayName: string | null;
+  email: string | null;
+  photoURL: string | null;
+}
+
 interface ProfileViewProps {
   coins: number;
   weather: WeatherState;
@@ -30,6 +39,9 @@ interface ProfileViewProps {
   likedIds: Set<string>;
   savedIds: Set<string>;
   subscribedHandles: Set<string>;
+  authUser: ProfileAuthUser | null;
+  onSignIn: () => void;
+  onSignOut: () => void;
   onSelectActiveChannel: (id: string) => void;
   onCreateChannel: (channel: CreatorChannel) => void;
   onClearViewingChannel: () => void;
@@ -51,6 +63,9 @@ export function ProfileView({
   likedIds,
   savedIds,
   subscribedHandles,
+  authUser,
+  onSignIn,
+  onSignOut,
   onSelectActiveChannel,
   onCreateChannel,
   onClearViewingChannel,
@@ -62,7 +77,7 @@ export function ProfileView({
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [newName, setNewName] = useState('');
   const [newHandle, setNewHandle] = useState('');
-  const [newEmail, setNewEmail] = useState('');
+  const [newEmail, setNewEmail] = useState(authUser?.email ?? '');
   const [newPhone, setNewPhone] = useState('');
   const [newCategory, setNewCategory] = useState<string>('Village Life');
   const [newBio, setNewBio] = useState('');
@@ -152,6 +167,65 @@ export function ProfileView({
 
   return (
     <div className="space-y-5">
+      {/* Firebase Google Account Card */}
+      {!isViewingExternal && (
+        <div className="rounded-3xl bg-[#FFF5F7]/95 border border-[#FECDD3] p-4 sm:p-5 shadow-sm flex flex-wrap items-center justify-between gap-3">
+          {authUser ? (
+            <>
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-11 h-11 rounded-2xl overflow-hidden bg-[#E11D48] text-white font-display font-extrabold flex items-center justify-center shrink-0">
+                  {authUser.photoURL ? (
+                    <img
+                      src={authUser.photoURL}
+                      alt={authUser.displayName ?? 'User'}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <span>{(authUser.displayName || 'U').slice(0, 2).toUpperCase()}</span>
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <div className="font-display text-sm font-extrabold text-[#4C0519] truncate">
+                    {authUser.displayName ?? 'DarshanDhana Creator'}
+                  </div>
+                  <div className="text-xs text-[#881337] truncate">
+                    {authUser.email} · Cloud Sync Active
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onSignOut}
+                className="px-3.5 py-2 rounded-xl bg-[#FFE4E8] hover:bg-[#FECDD3] text-[#881337] text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Sign Out</span>
+              </button>
+            </>
+          ) : (
+            <>
+              <div>
+                <div className="font-display text-sm font-extrabold text-[#4C0519]">
+                  Sign in with Google to Sync Your Channels & Coins
+                </div>
+                <p className="text-xs text-[#881337] mt-0.5">
+                  Apne videos, channels, likes, coupons aur coins Firebase Cloud me save rakhne ke liye login karein.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onSignIn}
+                className="px-4 py-2.5 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] text-white text-xs font-extrabold flex items-center gap-1.5 shadow-sm cursor-pointer"
+              >
+                <LogIn className="w-4 h-4" />
+                <span>Continue with Google</span>
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
       {/* Switch back bar when inspecting another creator's channel */}
       {isViewingExternal && (
         <div className="flex items-center justify-between">

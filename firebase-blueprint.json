@@ -1,0 +1,440 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account state including DarshanDhana coins, manual city weather, likes, saved watchlist, and channel subscriptions.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "coins": {
+          "type": "number"
+        },
+        "weather": {
+          "type": "object"
+        },
+        "likedVideoIds": {
+          "type": "array"
+        },
+        "savedVideoIds": {
+          "type": "array"
+        },
+        "subscribedHandles": {
+          "type": "array"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "coins", "weather", "likedVideoIds", "savedVideoIds", "subscribedHandles", "updatedAt"]
+    },
+    "ChannelContact": {
+      "title": "ChannelContact",
+      "description": "Private PII contact details (Gmail & Phone Number) for a user-created channel, strictly isolated under the owner's user document.",
+      "type": "object",
+      "properties": {
+        "channelId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 120,
+          "pattern": "^[^\\s@]+@gmail\\.com$"
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 15,
+          "pattern": "^\\+?\\d{10,13}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["channelId", "ownerUid", "email", "phone", "createdAt"]
+    },
+    "ClaimedOffer": {
+      "title": "ClaimedOffer",
+      "description": "Local city ad coupon redeemed by a user with DarshanDhana coins.",
+      "type": "object",
+      "properties": {
+        "adId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "brand": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "city": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "couponCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "claimedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["adId", "ownerUid", "brand", "city", "couponCode", "claimedAt", "createdAt"]
+    },
+    "CreatorChannel": {
+      "title": "CreatorChannel",
+      "description": "Public creator channel profile without PII.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "handle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "pattern": "^@[a-zA-Z0-9_]+$"
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "bio": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "avatarBg": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "avatarInitials": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4
+        },
+        "subscribers": {
+          "type": "number"
+        },
+        "warnings": {
+          "type": "number"
+        },
+        "suspended": {
+          "type": "boolean"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["name", "handle", "category", "bio", "avatarBg", "avatarInitials", "subscribers", "warnings", "suspended", "ownerUid", "createdAt", "updatedAt"]
+    },
+    "VideoItem": {
+      "title": "VideoItem",
+      "description": "Published 16:9 Full Video or 9:16 Short Video metadata and moderation status.",
+      "type": "object",
+      "properties": {
+        "format": {
+          "type": "string",
+          "enum": ["full", "short"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "handle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "pattern": "^@[a-zA-Z0-9_]+$"
+        },
+        "channelName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "subscribers": {
+          "type": "number"
+        },
+        "caption": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "hashtags": {
+          "type": "array"
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "durationSec": {
+          "type": "number"
+        },
+        "durationLabel": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "views": {
+          "type": "number"
+        },
+        "likes": {
+          "type": "number"
+        },
+        "thumbnail": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "avatarBg": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "avatarInitials": {
+          "type": "string",
+          "maxLength": 4
+        },
+        "youtubeId": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "publishedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "sceneTone": {
+          "type": "string",
+          "enum": ["sunset", "monsoon", "hearth", "river", "courtyard"]
+        },
+        "coinReward": {
+          "type": "number"
+        },
+        "moderationStatus": {
+          "type": "string",
+          "enum": ["approved", "warning", "rejected"]
+        },
+        "moderationReason": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "pinnedTop": {
+          "type": "boolean"
+        },
+        "creatorAge": {
+          "type": "number"
+        },
+        "city": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "state": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "country": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "format",
+        "title",
+        "handle",
+        "channelName",
+        "subscribers",
+        "caption",
+        "hashtags",
+        "category",
+        "durationSec",
+        "durationLabel",
+        "views",
+        "likes",
+        "thumbnail",
+        "avatarBg",
+        "avatarInitials",
+        "publishedAt",
+        "sceneTone",
+        "coinReward",
+        "moderationStatus",
+        "pinnedTop",
+        "creatorAge",
+        "city",
+        "state",
+        "country",
+        "ownerUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "VideoComment": {
+      "title": "VideoComment",
+      "description": "Viewer comment stored in a video's comments subcollection.",
+      "type": "object",
+      "properties": {
+        "author": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "handle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "timeAgo": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "likes": {
+          "type": "number"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["author", "handle", "text", "timeAgo", "likes", "ownerUid", "createdAt"]
+    },
+    "GiveawayRecord": {
+      "title": "GiveawayRecord",
+      "description": "Monthly Top 1, 2, 3 giveaway winner record declared by the app owner.",
+      "type": "object",
+      "properties": {
+        "monthLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "declaredAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "winners": {
+          "type": "array"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["monthLabel", "declaredAt", "winners", "ownerUid", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private per-user preferences, coins, weather, likes, watchlist, and subscriptions."
+    },
+    "/users/{uid}/channelContacts/{channelId}": {
+      "schema": { "$ref": "#/entities/ChannelContact" },
+      "description": "Private PII (Gmail & Phone Number) for channels owned by the user."
+    },
+    "/users/{uid}/claimedOffers/{claimId}": {
+      "schema": { "$ref": "#/entities/ClaimedOffer" },
+      "description": "Coupons redeemed by the user from local city ads."
+    },
+    "/channels/{channelId}": {
+      "schema": { "$ref": "#/entities/CreatorChannel" },
+      "description": "Public creator channel directory without PII."
+    },
+    "/videos/{videoId}": {
+      "schema": { "$ref": "#/entities/VideoItem" },
+      "description": "Published 16:9 Full Videos and 9:16 Short Videos."
+    },
+    "/videos/{videoId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/VideoComment" },
+      "description": "Comments subcollection for a video."
+    },
+    "/giveaways/{giveawayId}": {
+      "schema": { "$ref": "#/entities/GiveawayRecord" },
+      "description": "Monthly Top 1, 2, 3 views giveaway winner history."
+    }
+  }
+}

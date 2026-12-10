@@ -1,0 +1,307 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1: Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core Reusable Security Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'dgope645@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidWeather(w) {
+      return w is map
+        && w.keys().hasAll(['city', 'tempC', 'condition', 'humidity', 'windKmh', 'updatedAt'])
+        && w.keys().hasOnly(['city', 'tempC', 'condition', 'humidity', 'windKmh', 'updatedAt'])
+        && w.city is string && w.city.size() >= 1 && w.city.size() <= 60
+        && w.tempC is number && w.tempC >= -40 && w.tempC <= 65
+        && w.condition in ['Rain', 'Sunny', 'Cloudy', 'Storm', 'Mist', 'Windy', 'Clear Night']
+        && w.humidity is number && w.humidity >= 0 && w.humidity <= 100
+        && w.windKmh is number && w.windKmh >= 0 && w.windKmh <= 250
+        && w.updatedAt is string && w.updatedAt.size() <= 40;
+    }
+
+    function isValidUserProfile(data, uid) {
+      return data.keys().hasAll(['uid', 'coins', 'weather', 'likedVideoIds', 'savedVideoIds', 'subscribedHandles', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'photoURL', 'coins', 'weather', 'likedVideoIds', 'savedVideoIds', 'subscribedHandles', 'updatedAt'])
+        && data.uid == uid
+        && isValidId(data.uid)
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 80))
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && data.coins is number && data.coins >= 0 && data.coins <= 10000000
+        && isValidWeather(data.weather)
+        && data.likedVideoIds is list && data.likedVideoIds.size() <= 500
+        && (data.likedVideoIds.size() == 0 || (data.likedVideoIds[0] is string && data.likedVideoIds[0].size() <= 128))
+        && data.savedVideoIds is list && data.savedVideoIds.size() <= 500
+        && (data.savedVideoIds.size() == 0 || (data.savedVideoIds[0] is string && data.savedVideoIds[0].size() <= 128))
+        && data.subscribedHandles is list && data.subscribedHandles.size() <= 200
+        && (data.subscribedHandles.size() == 0 || (data.subscribedHandles[0] is string && data.subscribedHandles[0].size() <= 40))
+        && data.updatedAt == request.time;
+    }
+
+    function isValidChannelContact(data, channelId, uid) {
+      return data.keys().hasAll(['channelId', 'ownerUid', 'email', 'phone', 'createdAt'])
+        && data.keys().hasOnly(['channelId', 'ownerUid', 'email', 'phone', 'createdAt'])
+        && data.channelId == channelId
+        && isValidId(data.channelId)
+        && data.ownerUid == uid
+        && data.email is string && data.email.size() >= 11 && data.email.size() <= 120 && data.email.matches('^[^\\s@]+@gmail\\.com$')
+        && data.phone is string && data.phone.size() >= 10 && data.phone.size() <= 15 && data.phone.matches('^\\+?\\d{10,13}$');
+    }
+
+    function isValidClaimedOffer(data, uid) {
+      return data.keys().hasAll(['adId', 'ownerUid', 'brand', 'city', 'couponCode', 'claimedAt', 'createdAt'])
+        && data.keys().hasOnly(['adId', 'ownerUid', 'brand', 'city', 'couponCode', 'claimedAt', 'createdAt'])
+        && isValidId(data.adId) && data.adId.size() <= 64
+        && data.ownerUid == uid
+        && data.brand is string && data.brand.size() >= 1 && data.brand.size() <= 80
+        && data.city is string && data.city.size() >= 1 && data.city.size() <= 60
+        && data.couponCode is string && data.couponCode.size() >= 1 && data.couponCode.size() <= 32
+        && data.claimedAt is string && data.claimedAt.size() <= 40;
+    }
+
+    function isValidChannel(data) {
+      return data.keys().hasAll(['name', 'handle', 'category', 'bio', 'avatarBg', 'avatarInitials', 'subscribers', 'warnings', 'suspended', 'ownerUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'handle', 'category', 'bio', 'avatarBg', 'avatarInitials', 'subscribers', 'warnings', 'suspended', 'ownerUid', 'createdAt', 'updatedAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.handle is string && data.handle.size() >= 2 && data.handle.size() <= 40 && data.handle.matches('^@[a-zA-Z0-9_]+$')
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 40
+        && data.bio is string && data.bio.size() <= 240
+        && data.avatarBg is string && data.avatarBg.size() <= 16
+        && data.avatarInitials is string && data.avatarInitials.size() >= 1 && data.avatarInitials.size() <= 4
+        && data.subscribers is number && data.subscribers >= 0 && data.subscribers <= 100000000
+        && data.warnings is number && data.warnings >= 0 && data.warnings <= 100
+        && data.suspended is bool
+        && isValidId(data.ownerUid);
+    }
+
+    function isValidVideo(data) {
+      return data.keys().hasAll([
+          'format', 'title', 'handle', 'channelName', 'subscribers', 'caption',
+          'hashtags', 'category', 'durationSec', 'durationLabel', 'views', 'likes',
+          'thumbnail', 'avatarBg', 'avatarInitials', 'publishedAt', 'sceneTone',
+          'coinReward', 'moderationStatus', 'pinnedTop', 'creatorAge', 'city',
+          'state', 'country', 'ownerUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'format', 'title', 'handle', 'channelName', 'subscribers', 'caption',
+          'hashtags', 'category', 'durationSec', 'durationLabel', 'views', 'likes',
+          'thumbnail', 'avatarBg', 'avatarInitials', 'youtubeId', 'publishedAt',
+          'sceneTone', 'coinReward', 'moderationStatus', 'moderationReason',
+          'pinnedTop', 'creatorAge', 'city', 'state', 'country', 'ownerUid',
+          'createdAt', 'updatedAt'
+        ])
+        && data.format in ['full', 'short']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.handle is string && data.handle.size() >= 2 && data.handle.size() <= 40 && data.handle.matches('^@[a-zA-Z0-9_]+$')
+        && data.channelName is string && data.channelName.size() >= 1 && data.channelName.size() <= 80
+        && data.subscribers is number && data.subscribers >= 0
+        && data.caption is string && data.caption.size() >= 1 && data.caption.size() <= 500
+        && data.hashtags is list && data.hashtags.size() <= 10
+        && (data.hashtags.size() == 0 || (data.hashtags[0] is string && data.hashtags[0].size() <= 40))
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 40
+        && data.durationSec is number && data.durationSec >= 1 && data.durationSec <= 43200
+        && data.durationLabel is string && data.durationLabel.size() >= 1 && data.durationLabel.size() <= 16
+        && data.views is number && data.views >= 0
+        && data.likes is number && data.likes >= 0
+        && data.thumbnail is string && data.thumbnail.size() >= 1 && data.thumbnail.size() <= 500
+        && data.avatarBg is string && data.avatarBg.size() <= 16
+        && data.avatarInitials is string && data.avatarInitials.size() >= 1 && data.avatarInitials.size() <= 4
+        && (!('youtubeId' in data) || (data.youtubeId is string && data.youtubeId.size() <= 20))
+        && data.publishedAt is string && data.publishedAt.size() <= 40
+        && data.sceneTone in ['sunset', 'monsoon', 'hearth', 'river', 'courtyard']
+        && data.coinReward is number && data.coinReward >= 0 && data.coinReward <= 100
+        && data.moderationStatus in ['approved', 'warning', 'rejected']
+        && (!('moderationReason' in data) || (data.moderationReason is string && data.moderationReason.size() <= 160))
+        && data.pinnedTop is bool
+        && data.creatorAge is number && data.creatorAge >= 13 && data.creatorAge <= 100
+        && data.city is string && data.city.size() >= 1 && data.city.size() <= 60
+        && data.state is string && data.state.size() >= 1 && data.state.size() <= 60
+        && data.country is string && data.country.size() >= 1 && data.country.size() <= 60
+        && isValidId(data.ownerUid);
+    }
+
+    function isValidComment(data) {
+      return data.keys().hasAll(['author', 'handle', 'text', 'timeAgo', 'likes', 'ownerUid', 'createdAt'])
+        && data.keys().hasOnly(['author', 'handle', 'text', 'timeAgo', 'likes', 'ownerUid', 'createdAt'])
+        && data.author is string && data.author.size() >= 1 && data.author.size() <= 60
+        && data.handle is string && data.handle.size() >= 2 && data.handle.size() <= 40
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 400
+        && data.timeAgo is string && data.timeAgo.size() <= 32
+        && data.likes is number && data.likes >= 0 && data.likes <= 1000000
+        && isValidId(data.ownerUid);
+    }
+
+    function isValidGiveaway(data) {
+      return data.keys().hasAll(['monthLabel', 'declaredAt', 'winners', 'ownerUid', 'createdAt'])
+        && data.keys().hasOnly(['monthLabel', 'declaredAt', 'winners', 'ownerUid', 'createdAt'])
+        && data.monthLabel is string && data.monthLabel.size() >= 1 && data.monthLabel.size() <= 40
+        && data.declaredAt is string && data.declaredAt.size() >= 1 && data.declaredAt.size() <= 40
+        && data.winners is list && data.winners.size() >= 1 && data.winners.size() <= 3
+        && data.winners[0] is map
+        && isValidId(data.ownerUid);
+    }
+
+    // Startup Connectivity Check Document (read-only)
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // Admin Registry (read own status only; managed in Firebase Console)
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && isOwner(adminUid);
+    }
+
+    // Private User Profile & Split PII Subcollections
+    match /users/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow create: if isVerified() && isValidId(uid) && isOwner(uid) && isValidUserProfile(incoming(), uid);
+      allow update: if isVerified() && isValidId(uid) && isOwner(uid)
+        && isValidUserProfile(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'coins', 'weather', 'likedVideoIds', 'savedVideoIds', 'subscribedHandles', 'updatedAt']);
+
+      // Private Channel Contacts (Gmail & Phone Number) — Strictly Owner or Admin Only
+      match /channelContacts/{channelId} {
+        allow get: if isValidId(uid) && isValidId(channelId) && (isOwner(uid) || isAdmin());
+        allow list: if isValidId(uid) && (isOwner(uid) || isAdmin()) && resource.data.ownerUid == uid;
+        allow create: if isVerified() && isValidId(uid) && isValidId(channelId) && isOwner(uid)
+          && isValidChannelContact(incoming(), channelId, uid)
+          && incoming().createdAt == request.time;
+        allow update: if isVerified() && isValidId(uid) && isValidId(channelId) && isOwner(uid)
+          && isValidChannelContact(incoming(), channelId, uid)
+          && incoming().createdAt == existing().createdAt
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'phone']);
+        allow delete: if isVerified() && isValidId(uid) && isValidId(channelId) && (isOwner(uid) || isAdmin());
+      }
+
+      // Redeemed Local City Coupons
+      match /claimedOffers/{claimId} {
+        allow get: if isValidId(uid) && isValidId(claimId) && (isOwner(uid) || isAdmin());
+        allow list: if isValidId(uid) && (isOwner(uid) || isAdmin()) && resource.data.ownerUid == uid;
+        allow create: if isVerified() && isValidId(uid) && isValidId(claimId) && isOwner(uid)
+          && isValidClaimedOffer(incoming(), uid)
+          && incoming().createdAt == request.time;
+        allow delete: if isVerified() && isValidId(uid) && isValidId(claimId) && (isOwner(uid) || isAdmin());
+      }
+    }
+
+    // Public Creator Channels (Zero PII)
+    match /channels/{channelId} {
+      allow get: if isValidId(channelId);
+      allow list: if resource.data.suspended == false || isAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isVerified() && isValidId(channelId)
+        && isValidChannel(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().warnings == 0
+        && incoming().suspended == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(channelId) && isValidChannel(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          // Action: Channel Owner edits profile info
+          (existing().ownerUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'bio', 'avatarBg', 'avatarInitials', 'updatedAt'])) ||
+          // Action: Viewer subscribes/unsubscribes (+/- 1)
+          (incoming().diff(existing()).affectedKeys().hasOnly(['subscribers', 'updatedAt'])
+            && (incoming().subscribers == existing().subscribers + 1 || incoming().subscribers == existing().subscribers - 1))
+        );
+      allow delete: if isVerified() && isValidId(channelId) && (existing().ownerUid == request.auth.uid || isAdmin());
+    }
+
+    // Published Videos (16:9 Full Videos & 9:16 Shorts)
+    match /videos/{videoId} {
+      allow get: if isValidId(videoId) && (resource.data.moderationStatus != 'rejected' || isAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid));
+      allow list: if resource.data.moderationStatus != 'rejected' || isAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isVerified() && isValidId(videoId)
+        && isValidVideo(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().moderationStatus == 'approved'
+        && incoming().pinnedTop == false
+        && incoming().views <= 1
+        && incoming().likes <= 1
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(videoId) && isValidVideo(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Tier 1: Owner/Admin Moderation (Approve, Warn, Reject, Pin)
+          isAdmin() ||
+          // Tier 1b: Video Creator edits metadata (cannot bypass rejection)
+          (existing().ownerUid == request.auth.uid
+            && existing().moderationStatus != 'rejected'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'caption', 'category', 'hashtags', 'updatedAt'])) ||
+          // Tier 2: Viewer likes/unlikes or increments view count
+          (existing().moderationStatus != 'rejected'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['likes', 'views', 'updatedAt'])
+            && incoming().likes >= existing().likes - 1
+            && incoming().likes <= existing().likes + 1
+            && incoming().views >= existing().views
+            && incoming().views <= existing().views + 1)
+        );
+      allow delete: if isVerified() && isValidId(videoId) && (existing().ownerUid == request.auth.uid || isAdmin());
+
+      // Comments Subcollection
+      match /comments/{commentId} {
+        allow get: if isValidId(videoId) && isValidId(commentId) && exists(/databases/$(database)/documents/videos/$(videoId));
+        allow list: if isValidId(videoId) && exists(/databases/$(database)/documents/videos/$(videoId)) && resource.data.likes >= 0;
+        allow create: if isVerified() && isValidId(videoId) && isValidId(commentId)
+          && isValidComment(incoming())
+          && incoming().ownerUid == request.auth.uid
+          && incoming().likes == 1
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/videos/$(videoId))
+          && get(/databases/$(database)/documents/videos/$(videoId)).data.moderationStatus != 'rejected';
+        allow delete: if isVerified() && isValidId(videoId) && isValidId(commentId)
+          && (existing().ownerUid == request.auth.uid || isAdmin());
+      }
+    }
+
+    // Monthly Giveaway Records (Public Read, Admin/Owner Write)
+    match /giveaways/{giveawayId} {
+      allow get: if isValidId(giveawayId);
+      allow list: if resource.data.winners.size() >= 1;
+      allow create: if isAdmin() && isValidId(giveawayId)
+        && isValidGiveaway(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow delete: if isAdmin() && isValidId(giveawayId);
+    }
+  }
+}

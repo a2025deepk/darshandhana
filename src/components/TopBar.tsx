@@ -1,7 +1,13 @@
-import { Search, ShieldCheck, X } from 'lucide-react';
+import { LogIn, Search, ShieldCheck, X } from 'lucide-react';
 import { useState } from 'react';
 import { WeatherState } from '../types';
 import { WeatherIcon } from './WeatherIcon';
+
+interface TopBarUser {
+  displayName: string | null;
+  email: string | null;
+  photoURL: string | null;
+}
 
 interface TopBarProps {
   uiVisible: boolean;
@@ -9,6 +15,9 @@ interface TopBarProps {
   weather: WeatherState;
   searchQuery: string;
   isOwnerActive: boolean;
+  authUser: TopBarUser | null;
+  onSignIn: () => void;
+  onOpenProfile: () => void;
   onSearchChange: (q: string) => void;
   onOpenWeather: () => void;
   onOpenShop: () => void;
@@ -22,6 +31,9 @@ export function TopBar({
   weather,
   searchQuery,
   isOwnerActive,
+  authUser,
+  onSignIn,
+  onOpenProfile,
   onSearchChange,
   onOpenWeather,
   onOpenShop,
@@ -95,7 +107,7 @@ export function TopBar({
           )}
         </div>
 
-        {/* Right Controls: Search (mobile), Owner Panel, Coins, Manual Weather */}
+        {/* Right Controls: Search (mobile), Owner Panel, Coins, Manual Weather, Google Login */}
         {!mobileSearchOpen && (
           <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             <button
@@ -157,6 +169,41 @@ export function TopBar({
                 </div>
               </div>
             </button>
+
+            {/* Google Account / Sign In */}
+            {authUser ? (
+              <button
+                type="button"
+                onClick={onOpenProfile}
+                title={authUser.email ?? authUser.displayName ?? 'Firebase Account'}
+                className="w-9 h-9 rounded-xl overflow-hidden border-2 border-[#E11D48] bg-[#E11D48] text-white font-display text-xs font-extrabold flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                {authUser.photoURL ? (
+                  <img
+                    src={authUser.photoURL}
+                    alt={authUser.displayName ?? 'Account'}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <span>
+                    {(authUser.displayName || authUser.email || 'U')
+                      .slice(0, 2)
+                      .toUpperCase()}
+                  </span>
+                )}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onSignIn}
+                title="Sign in with Google for Firebase Cloud Sync"
+                className="flex items-center gap-1.5 min-h-[38px] px-2.5 py-1.5 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] text-white text-xs font-extrabold shadow-sm transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <LogIn className="w-4 h-4 shrink-0" />
+                <span className="hidden sm:inline">Sign In</span>
+              </button>
+            )}
           </div>
         )}
       </div>

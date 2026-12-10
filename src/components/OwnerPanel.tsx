@@ -2,6 +2,7 @@ import {
   AlertTriangle,
   Ban,
   CheckCircle2,
+  LogIn,
   Pin,
   Search,
   ShieldCheck,
@@ -22,6 +23,8 @@ interface OwnerPanelProps {
   videos: VideoItem[];
   channels: CreatorChannel[];
   giveawayHistory: GiveawayRecord[];
+  isOwnerAuthenticated: boolean;
+  onSignIn: () => void;
   onModerateVideo: (
     videoId: string,
     status: ModerationStatus,
@@ -45,6 +48,8 @@ export function OwnerPanel({
   videos,
   channels,
   giveawayHistory,
+  isOwnerAuthenticated,
+  onSignIn,
   onModerateVideo,
   onTogglePinVideo,
   onDeleteVideo,
@@ -100,6 +105,16 @@ export function OwnerPanel({
               Sabhi creators aur videos par full control: adult ya bharamak video par warning dein, post cancel/reject karein, aur har mahine 1st/2nd/3rd giveaway declare karein.
             </p>
           </div>
+          {!isOwnerAuthenticated && (
+            <button
+              type="button"
+              onClick={onSignIn}
+              className="px-4 py-2.5 rounded-xl bg-white text-[#881337] hover:bg-rose-50 text-xs font-extrabold flex items-center gap-1.5 shadow-sm cursor-pointer shrink-0"
+            >
+              <LogIn className="w-4 h-4" />
+              <span>Owner Google Login</span>
+            </button>
+          )}
         </div>
 
         {/* Summary KPI Strip */}
