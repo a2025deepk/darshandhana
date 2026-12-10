@@ -16,8 +16,11 @@ interface YouTubePinchEmbedProps {
 
 /**
  * Pure YouTube Embed Player with ZERO custom buttons:
+ * - Centered with display: flex, align-items: center, justify-content: center (full width & height in Landscape Full Screen)
  * - Keeps YouTube's OWN native bottom-right 4-corner Fullscreen button 100% uncovered & untouched!
- * - Supports 2-finger Pinch-to-Zoom (1.0x -> 3.0x), Double-Tap to Zoom, and 1-finger Drag-to-Pan when zoomed in!
+ * - NEVER pauses/stops the video on touch or pinch!
+ * - 2-finger pinch (with e.preventDefault() & e.stopPropagation()) ONLY zooms smoothly without interrupting playback;
+ *   Double-Tap toggles zoom; 1-finger drag pans when zoomed in.
  */
 export function YouTubePinchEmbed({
   youtubeId,
@@ -31,18 +34,14 @@ export function YouTubePinchEmbed({
   onPanChange,
   onFlashZoomToast,
 }: YouTubePinchEmbedProps) {
-  const [passThrough, setPassThrough] = useState(false);
   const [isInteracting, setIsInteracting] = useState(false);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
-  const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const gestureLayerRef = useRef<HTMLDivElement | null>(null);
-  const passThroughTimerRef = useRef<number | null>(null);
-  const singleTapTimerRef = useRef<number | null>(null);
-  const ytPlayingRef = useRef<boolean>(autoplay);
 
   const pinchStartDistRef = useRef<number | null>(null);
   const pinchStartScaleRef = useRef<number>(1);
+  const wasPinchingRef = useRef<boolean>(false);
   const pinchZoomRef = useRef<number>(pinchZoom);
   const panRef = useRef<{ x: number; y: number }>(pan);
   const dragStartRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
@@ -51,46 +50,8 @@ export function YouTubePinchEmbed({
   pinchZoomRef.current = pinchZoom;
   panRef.current = pan;
 
-  useEffect(() => {
-    ytPlayingRef.current = autoplay;
-    const handleMessage = (event: MessageEvent) => {
-      if (typeof event.data !== 'string') return;
-      if (!event.origin.includes('youtube.com')) return;
-      try {
-        const data = JSON.parse(event.data) as {
-          event?: string;
-          info?: { playerState?: number } | number;
-        };
-        if (data.event === 'onStateChange' && typeof data.info === 'number') {
-          ytPlayingRef.current = data.info === 1 || data.info === 3;
-        } else if (
-          data.event === 'infoDelivery' &&
-          data.info &&
-          typeof data.info === 'object' &&
-          typeof data.info.playerState === 'number'
-        ) {
-          ytPlayingRef.current = data.info.playerState === 1 || data.info.playerState === 3;
-        }
-      } catch {
-        // Ignore non-JSON messages
-      }
-    };
-    window.addEventListener('message', handleMessage);
-    return () => window.removeEventListener('message', handleMessage);
-  }, [youtubeId, autoplay]);
-
-  const sendYouTubeCommand = (func: 'playVideo' | 'pauseVideo') => {
-    try {
-      iframeRef.current?.contentWindow?.postMessage(
-        JSON.stringify({ event: 'command', func, args: [] }),
-        '*'
-      );
-    } catch {
-      // Ignore postMessage errors
-    }
-  };
-
-  // Native NON-PASSIVE 2-finger Pinch-to-Zoom + Double-Tap to Zoom + 1-Finger Drag-to-Pan
+  // Native NON-PASSIVE 2-finger Pinch-to-Zoom + Double-Tap Zoom + 1-Finger Drag-to-Pan
+  // ZERO play/pause calls on touch — video keeps playing smoothly while zooming!
   useEffect(() => {
     const layer = gestureLayerRef.current;
     if (!layer) return;
@@ -112,11 +73,11 @@ export function YouTubePinchEmbed({
     };
 
     const onTouchStart = (e: TouchEvent) => {
-      if (e.touches.length === 2) {
-        if (singleTapTimerRef.current) {
-          window.clearTimeout(singleTapTimerRef.current);
-          singleTapTimerRef.current = null;
-        }
+      if (e.touches.length >= 2) {
+        // 2-finger touch: ONLY zoom — prevent default & stop propagation so video NEVER pauses!
+        e.preventDefault();
+        e.stopPropagation();
+        wasPinchingRef.current = true;
         tapStart = null;
         dragStartRef.current = null;
         setIsInteracting(true);
@@ -142,8 +103,10 @@ export function YouTubePinchEmbed({
     };
 
     const onTouchMove = (e: TouchEvent) => {
-      if (e.touches.length === 2 && pinchStartDistRef.current) {
+      if (e.touches.length >= 2 && pinchStartDistRef.current) {
         e.preventDefault();
+        e.stopPropagation();
+        wasPinchingRef.current = true;
         tapStart = null;
         dragStartRef.current = null;
         const dx = e.touches[0].clientX - e.touches[1].clientX;
@@ -168,8 +131,9 @@ export function YouTubePinchEmbed({
         const t = e.touches[0];
         const dx = t.clientX - dragStartRef.current.x;
         const dy = t.clientY - dragStartRef.current.y;
-        if (Math.hypot(dx, dy) > 5) {
+        if (Math.hypot(dx, dy) > 4) {
           e.preventDefault();
+          e.stopPropagation();
           didDrag = true;
           tapStart = null;
           setIsInteracting(true);
@@ -191,24 +155,35 @@ export function YouTubePinchEmbed({
           e.touches[0].clientX - tapStart.x,
           e.touches[0].clientY - tapStart.y
         );
-        if (moved > 12) {
+        if (moved > 14) {
           tapStart = null;
         }
       }
     };
 
     const onTouchEnd = (e: TouchEvent) => {
-      if (pinchStartDistRef.current && e.touches.length < 2) {
-        pinchStartDistRef.current = null;
-        setIsInteracting(false);
-        const current = pinchZoomRef.current;
-        const fillScale = computePinchFillScale();
-        if (current < 1.08) {
-          applyScaleWithClampedPan(1);
-          onFlashZoomToast('Original');
-        } else if (Math.abs(current - fillScale) <= 0.1) {
-          applyScaleWithClampedPan(fillScale);
-          onFlashZoomToast('Zoomed to fill');
+      // If finishing a 2-finger pinch, prevent default & stop propagation so NO click/pause ever triggers!
+      if (wasPinchingRef.current) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.touches.length < 2 && pinchStartDistRef.current) {
+          pinchStartDistRef.current = null;
+          setIsInteracting(false);
+          const current = pinchZoomRef.current;
+          const fillScale = computePinchFillScale();
+          if (current < 1.08) {
+            applyScaleWithClampedPan(1);
+            onFlashZoomToast('Original');
+          } else if (Math.abs(current - fillScale) <= 0.1) {
+            applyScaleWithClampedPan(fillScale);
+            onFlashZoomToast('Zoomed to fill');
+          }
+        }
+        if (e.touches.length === 0) {
+          wasPinchingRef.current = false;
+          tapStart = null;
+          dragStartRef.current = null;
+          setIsInteracting(false);
         }
         return;
       }
@@ -222,17 +197,15 @@ export function YouTubePinchEmbed({
           const elapsed = now - tapStart.t;
           const prev = lastTapRef.current;
 
-          if (elapsed < 280) {
-            // Double-Tap to Zoom (cancels pending single-tap so video does NOT pause!)
+          if (elapsed < 300) {
+            // Double-Tap to Zoom (toggle Original <-> Zoomed to fill) — video keeps playing!
             if (
               prev &&
-              now - prev.t < 310 &&
-              Math.hypot(tapStart.x - prev.x, tapStart.y - prev.y) < 48
+              now - prev.t < 350 &&
+              Math.hypot(tapStart.x - prev.x, tapStart.y - prev.y) < 70
             ) {
-              if (singleTapTimerRef.current) {
-                window.clearTimeout(singleTapTimerRef.current);
-                singleTapTimerRef.current = null;
-              }
+              e.preventDefault();
+              e.stopPropagation();
               lastTapRef.current = null;
               if (pinchZoomRef.current > 1.05) {
                 applyScaleWithClampedPan(1);
@@ -244,26 +217,6 @@ export function YouTubePinchEmbed({
               }
             } else {
               lastTapRef.current = { x: tapStart.x, y: tapStart.y, t: now };
-              if (singleTapTimerRef.current) {
-                window.clearTimeout(singleTapTimerRef.current);
-              }
-              singleTapTimerRef.current = window.setTimeout(() => {
-                singleTapTimerRef.current = null;
-                if (ytPlayingRef.current) {
-                  sendYouTubeCommand('pauseVideo');
-                  ytPlayingRef.current = false;
-                } else {
-                  sendYouTubeCommand('playVideo');
-                  ytPlayingRef.current = true;
-                }
-                setPassThrough(true);
-                if (passThroughTimerRef.current) {
-                  window.clearTimeout(passThroughTimerRef.current);
-                }
-                passThroughTimerRef.current = window.setTimeout(() => {
-                  setPassThrough(false);
-                }, 3800);
-              }, 260);
             }
           }
         }
@@ -271,9 +224,9 @@ export function YouTubePinchEmbed({
       }
     };
 
-    layer.addEventListener('touchstart', onTouchStart, { passive: true });
+    layer.addEventListener('touchstart', onTouchStart, { passive: false });
     layer.addEventListener('touchmove', onTouchMove, { passive: false });
-    layer.addEventListener('touchend', onTouchEnd, { passive: true });
+    layer.addEventListener('touchend', onTouchEnd, { passive: false });
     layer.addEventListener('touchcancel', onTouchEnd, { passive: true });
 
     return () => {
@@ -284,21 +237,9 @@ export function YouTubePinchEmbed({
     };
   }, [onPinchZoomChange, onPanChange, onFlashZoomToast]);
 
-  useEffect(() => {
-    return () => {
-      if (passThroughTimerRef.current) window.clearTimeout(passThroughTimerRef.current);
-      if (singleTapTimerRef.current) window.clearTimeout(singleTapTimerRef.current);
-    };
-  }, []);
-
-  const originParam =
-    typeof window !== 'undefined' && window.location.origin.startsWith('http')
-      ? `&origin=${encodeURIComponent(window.location.origin)}`
-      : '';
-
   const embedUrl = `https://www.youtube.com/embed/${youtubeId}?autoplay=${autoplay ? 1 : 0}${
     muted ? '&mute=1' : ''
-  }&controls=1&fs=1&rel=0&modestbranding=1&playsinline=1&enablejsapi=1${originParam}`;
+  }&controls=1&fs=1&rel=0&modestbranding=1&playsinline=1`;
 
   const transformStyle =
     pinchZoom > 1 || pan.x !== 0 || pan.y !== 0
@@ -306,39 +247,33 @@ export function YouTubePinchEmbed({
       : undefined;
 
   return (
-    <div ref={stageRef} className="relative w-full h-full bg-black overflow-hidden">
+    <div
+      ref={stageRef}
+      className="relative w-full h-full bg-black overflow-hidden flex items-center justify-center"
+    >
       <div
-        className={`w-full h-full will-change-transform ${
+        className={`w-full h-full flex items-center justify-center origin-center will-change-transform ${
           isInteracting ? '' : 'transition-transform duration-150 ease-out'
         }`}
         style={transformStyle}
       >
         <iframe
-          ref={iframeRef}
           key={youtubeId}
           src={embedUrl}
           title={title}
-          onLoad={() => {
-            try {
-              iframeRef.current?.contentWindow?.postMessage(
-                JSON.stringify({ event: 'listening' }),
-                '*'
-              );
-            } catch {
-              // Ignore
-            }
-          }}
           className="w-full h-full border-0 block"
           allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen; web-share"
           allowFullScreen
         />
       </div>
 
-      {/* Invisible Pinch-to-Zoom, Double-Tap Zoom & Drag-to-Pan zone — keeps YouTube's bottom 56px bar & 4-corner Fullscreen button 100% untouched! */}
+      {/* Invisible touch-none Pinch-to-Zoom & Double-Tap Zoom zone (NEVER pauses video; keeps YouTube bottom 44px bar & 4-corner Fullscreen button 100% untouched!) */}
       <div
         ref={gestureLayerRef}
         aria-hidden="true"
-        onDoubleClick={() => {
+        onDoubleClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
           if (pinchZoomRef.current > 1.05) {
             onPinchZoomChange(1);
             onPanChange({ x: 0, y: 0 });
@@ -349,12 +284,9 @@ export function YouTubePinchEmbed({
             onFlashZoomToast('Zoomed to fill');
           }
         }}
-        className={`absolute left-0 right-0 top-12 bottom-14 z-10 ${
-          passThrough ? 'pointer-events-none' : 'pointer-events-auto'
-        }`}
+        className="absolute left-0 right-0 top-0 bottom-11 z-10 touch-none pointer-events-auto"
       />
 
-      {/* YouTube-style top-center Zoom status pill ("Zoomed to fill" / "Original" / "1.8x") */}
       {zoomToast && (
         <div className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 z-30 px-3.5 py-1.5 rounded-lg bg-black/75 text-white text-xs sm:text-sm font-semibold tracking-tight shadow-lg">
           {zoomToast}

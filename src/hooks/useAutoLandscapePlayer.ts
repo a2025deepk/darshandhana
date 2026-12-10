@@ -363,9 +363,9 @@ export function useAutoLandscapePlayer({
               setNeedsCssRotate90(false);
               return;
             }
-            const rect = currentFs.getBoundingClientRect();
-            const rotatedVisually = rect.width > rect.height + 20;
-            if (!rotatedVisually) {
+            const htmlFs = currentFs as HTMLElement;
+            const hasLandscapeBox = htmlFs.offsetWidth > htmlFs.offsetHeight + 20;
+            if (!hasLandscapeBox) {
               exitingPortraitIframeRef.current = true;
               rotatedFallbackStageRef.current = true;
               setIframeOwnsFullscreen(false);
@@ -477,12 +477,16 @@ export function useAutoLandscapePlayer({
 
     let tapStart: { x: number; y: number; t: number } | null = null;
     let didDrag = false;
+    let wasPinching = false;
 
     const onTouchStart = (e: TouchEvent) => {
       const target = e.target as HTMLElement | null;
       if (target?.closest('button, input')) return;
 
-      if (e.touches.length === 2) {
+      if (e.touches.length >= 2) {
+        e.preventDefault();
+        e.stopPropagation();
+        wasPinching = true;
         tapStart = null;
         dragStartRef.current = null;
         const dx = e.touches[0].clientX - e.touches[1].clientX;
@@ -507,8 +511,10 @@ export function useAutoLandscapePlayer({
     };
 
     const onTouchMove = (e: TouchEvent) => {
-      if (e.touches.length === 2 && pinchStartDistRef.current) {
+      if (e.touches.length >= 2 && pinchStartDistRef.current) {
         e.preventDefault();
+        e.stopPropagation();
+        wasPinching = true;
         tapStart = null;
         dragStartRef.current = null;
         const dx = e.touches[0].clientX - e.touches[1].clientX;
@@ -533,6 +539,7 @@ export function useAutoLandscapePlayer({
         const dy = touch.clientY - dragStartRef.current.y;
         if (Math.hypot(dx, dy) > 5) {
           e.preventDefault();
+          e.stopPropagation();
           didDrag = true;
           tapStart = null;
           const rect = el.getBoundingClientRect();
@@ -557,16 +564,25 @@ export function useAutoLandscapePlayer({
     };
 
     const onTouchEnd = (e: TouchEvent) => {
-      if (pinchStartDistRef.current && e.touches.length < 2) {
-        pinchStartDistRef.current = null;
-        const current = pinchZoomRef.current;
-        const fillScale = computePinchFillScale();
-        if (current < 1.08) {
-          updateZoomAndClampPan(1, el);
-          flashZoomToast('Original');
-        } else if (Math.abs(current - fillScale) <= 0.1) {
-          updateZoomAndClampPan(fillScale, el);
-          flashZoomToast('Zoomed to fill');
+      if (wasPinching) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (pinchStartDistRef.current && e.touches.length < 2) {
+          pinchStartDistRef.current = null;
+          const current = pinchZoomRef.current;
+          const fillScale = computePinchFillScale();
+          if (current < 1.08) {
+            updateZoomAndClampPan(1, el);
+            flashZoomToast('Original');
+          } else if (Math.abs(current - fillScale) <= 0.1) {
+            updateZoomAndClampPan(fillScale, el);
+            flashZoomToast('Zoomed to fill');
+          }
+        }
+        if (e.touches.length === 0) {
+          wasPinching = false;
+          tapStart = null;
+          dragStartRef.current = null;
         }
         return;
       }
@@ -574,15 +590,17 @@ export function useAutoLandscapePlayer({
       if (e.touches.length === 0) {
         dragStartRef.current = null;
 
-        // Double-Tap to Zoom (toggle Original <-> Zoomed to fill / 1.8x)
+        // Double-Tap to Zoom (toggle Original <-> Zoomed to fill)
         if (tapStart && !didDrag) {
           const now = Date.now();
           const prev = lastTapRef.current;
           if (
             prev &&
-            now - prev.t < 310 &&
-            Math.hypot(tapStart.x - prev.x, tapStart.y - prev.y) < 48
+            now - prev.t < 350 &&
+            Math.hypot(tapStart.x - prev.x, tapStart.y - prev.y) < 70
           ) {
+            e.preventDefault();
+            e.stopPropagation();
             lastTapRef.current = null;
             if (pinchZoomRef.current > 1.05) {
               updateZoomAndClampPan(1, el);
@@ -600,9 +618,9 @@ export function useAutoLandscapePlayer({
       }
     };
 
-    el.addEventListener('touchstart', onTouchStart, { passive: true });
+    el.addEventListener('touchstart', onTouchStart, { passive: false });
     el.addEventListener('touchmove', onTouchMove, { passive: false });
-    el.addEventListener('touchend', onTouchEnd, { passive: true });
+    el.addEventListener('touchend', onTouchEnd, { passive: false });
     el.addEventListener('touchcancel', onTouchEnd, { passive: true });
 
     return () => {
@@ -810,26 +828,24 @@ export function useAutoLandscapePlayer({
             position: 'fixed',
             top: '50%',
             left: '50%',
-            width: '100dvh',
+            width: '100vh',
             height: '100vw',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
             transform: 'translate(-50%, -50%) rotate(90deg)',
             zIndex: 99999,
           }
-        : isNativeFullscreen
-          ? {
-              position: 'fixed',
-              inset: 0,
-              width: '100%',
-              height: '100%',
-              zIndex: 99999,
-            }
-          : {
-              position: 'fixed',
-              inset: 0,
-              width: '100vw',
-              height: '100vh',
-              zIndex: 99999,
-            }
+        : {
+            position: 'fixed',
+            inset: 0,
+            width: '100vw',
+            height: '100vh',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 99999,
+          }
       : undefined;
 
   return {

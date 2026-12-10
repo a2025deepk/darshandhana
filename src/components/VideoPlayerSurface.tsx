@@ -149,13 +149,13 @@ export function VideoPlayerSurface({
     }
 
     if (clickedButton) {
-      // Keep controls briefly visible after tapping a control, then auto-hide like YouTube
       fsHideTimerRef.current = window.setTimeout(() => {
         setFsControlsVisible(false);
       }, 2800);
       return;
     }
 
+    // Only toggle controls visibility (NEVER pauses video)
     e.stopPropagation();
     setFsControlsVisible((prev) => {
       const next = !prev;
@@ -434,13 +434,16 @@ export function VideoPlayerSurface({
           landscapeFullscreen && !iframeOwnsFullscreen
             ? fullscreenStageStyle
             : extraHeightPx > 0
-              ? { paddingBottom: `${extraHeightPx}px` }
+              ? {
+                  paddingTop: `${Math.round(extraHeightPx / 2)}px`,
+                  paddingBottom: `${Math.round(extraHeightPx / 2)}px`,
+                }
               : undefined
         }
         className={`${
           landscapeFullscreen && !iframeOwnsFullscreen
-            ? 'bg-black flex items-center justify-center'
-            : `relative w-full ${extraHeightPx === 0 ? aspectClass : 'aspect-video'} bg-black`
+            ? `bg-black flex items-center justify-center ${video.youtubeId ? '' : 'touch-none'}`
+            : `relative w-full ${extraHeightPx === 0 ? aspectClass : 'aspect-video'} bg-black flex items-center justify-center`
         } overflow-hidden select-none transition-[padding] duration-75`}
       >
         {/* 1) YouTube Embed Video — Pure Native YouTube Player with its OWN bottom-right 4-corner Fullscreen button + Pinch-to-Zoom! */}
@@ -458,7 +461,7 @@ export function VideoPlayerSurface({
             onFlashZoomToast={flashZoomToast}
           />
         ) : video.videoUrl ? (
-          /* 2) Real Recorded / Uploaded HTML5 Video — object-fit: contain so nothing is cropped! */
+          /* 2) Real Recorded / Uploaded HTML5 Video — centered object-fit: contain so nothing is cropped! */
           <video
             ref={videoElRef}
             src={video.videoUrl}
@@ -466,20 +469,20 @@ export function VideoPlayerSurface({
             loop
             playsInline
             onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
-            className={`w-full h-full object-contain bg-black transition-transform duration-150 ${qualityFilterClass}`}
+            className={`w-full h-full object-contain object-center origin-center bg-black transition-transform duration-150 ${qualityFilterClass}`}
             style={mediaTransform ? { transform: mediaTransform } : undefined}
           />
         ) : (
-          /* 3) Curated Video Scene — object-fit: contain (no cropping / no auto zoom!) */
+          /* 3) Curated Video Scene — centered object-fit: contain (no cropping / no auto zoom!) */
           <div
-            className={`relative w-full h-full bg-black overflow-hidden transition-transform duration-150 ${qualityFilterClass}`}
+            className={`relative w-full h-full bg-black flex items-center justify-center origin-center overflow-hidden transition-transform duration-150 ${qualityFilterClass}`}
             style={mediaTransform ? { transform: mediaTransform } : undefined}
           >
             <img
               src={video.thumbnail}
               alt={video.title}
               referrerPolicy="no-referrer"
-              className="w-full h-full object-contain bg-black"
+              className="w-full h-full object-contain object-center bg-black"
             />
             {isPlaying && (
               <div

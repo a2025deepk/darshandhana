@@ -128,20 +128,23 @@ html[data-video-fullscreen="true"] [role="status"] {
   pointer-events: none !important;
 }
 
-/* Native Android / Browser Immersive Fullscreen element fills 100% physical screen including system bar area */
+/* Native Android / Browser Immersive Fullscreen element fills 100vw x 100vh and centers video perfectly */
 :fullscreen:not([data-force-landscape="true"]),
 :-webkit-full-screen:not([data-force-landscape="true"]),
 :-moz-full-screen:not([data-force-landscape="true"]) {
-  width: 100% !important;
-  height: 100% !important;
-  max-width: 100% !important;
-  max-height: 100% !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  max-width: 100vw !important;
+  max-height: 100vh !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
   background-color: #000000 !important;
   margin: 0 !important;
   padding: 0 !important;
 }
 
-/* Force Landscape (Chauda) Full Screen even when Phone Auto-Rotate is OFF & WebView ignores orientation.lock */
+/* Force Landscape (Chauda) Full Screen using universal 100vh x 100vw (works on all Android WebViews when Auto-Rotate is OFF) */
 :fullscreen[data-force-landscape="true"],
 :-webkit-full-screen[data-force-landscape="true"],
 :-moz-full-screen[data-force-landscape="true"] {
@@ -151,10 +154,13 @@ html[data-video-fullscreen="true"] [role="status"] {
   bottom: auto !important;
   top: 50% !important;
   left: 50% !important;
-  width: 100dvh !important;
+  width: 100vh !important;
   height: 100vw !important;
   max-width: none !important;
   max-height: none !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
   background-color: #000000 !important;
   transform: translate(-50%, -50%) rotate(90deg) !important;
   transform-origin: center center !important;

@@ -286,7 +286,7 @@ export function MoviesSection({ uiVisible }: MoviesSectionProps) {
           className={
             isLandscapeFullscreen && !iframeOwnsFullscreen
               ? 'bg-black flex items-center justify-center overflow-hidden'
-              : 'relative aspect-video w-full bg-black overflow-hidden'
+              : 'relative aspect-video w-full bg-black flex items-center justify-center overflow-hidden'
           }
         >
           {isPlaying ? (
