@@ -5,6 +5,7 @@ import {
   Heart,
   MessageCircle,
   Play,
+  RotateCw,
   Send,
   Share2,
 } from 'lucide-react';
@@ -176,19 +177,35 @@ export function MoviesSection({ uiVisible }: MoviesSectionProps) {
   const railRef = useRef<HTMLDivElement | null>(null);
   const playerBoxRef = useRef<HTMLDivElement | null>(null);
 
-  // Uses YouTube Player's own native bottom-right 4-corner Fullscreen button + Auto-Rotate Landscape (Touch Zoom OFF!)
+  // Rotate button (works even when Phone Auto-Rotate is OFF!) + Pull-only 2-finger pinch zoom
   const {
     isLandscapeFullscreen,
     iframeOwnsFullscreen,
     fullscreenStageStyle,
+    pinchZoom,
+    pan,
+    zoomToast,
+    setPinchZoom,
+    setPan,
+    flashZoomToast,
+    resetPinchZoom,
+    toggleLandscapeFullscreen,
   } = useAutoLandscapePlayer({
     enabled: isPlaying,
     containerRef: playerBoxRef,
     isYouTubeEmbed: true,
   });
 
+  const handleRotateButton = () => {
+    if (!isPlaying) {
+      setIsPlaying(true);
+    }
+    void toggleLandscapeFullscreen();
+  };
+
   // Clicking any movie card (e.g. Jawan) immediately plays its Link in the top player!
   const handleSelectMovie = (movie: MovieTrailerItem) => {
+    resetPinchZoom();
     setSelectedMovie(movie);
     setIsPlaying(true);
     setPlaySession((n) => n + 1);
@@ -289,6 +306,7 @@ export function MoviesSection({ uiVisible }: MoviesSectionProps) {
       <div className="w-full sm:max-w-3xl sm:mx-auto sm:rounded-2xl overflow-hidden bg-[#FFF5F7] sm:border border-[#FDA4AF]/70 sm:shadow-md">
         <div
           ref={playerBoxRef}
+          data-interactive="true"
           data-landscape-stage={
             isLandscapeFullscreen && !iframeOwnsFullscreen
               ? fullscreenStageStyle?.transform
@@ -310,6 +328,13 @@ export function MoviesSection({ uiVisible }: MoviesSectionProps) {
               title={selectedMovie.title}
               autoplay
               isFullscreen={isLandscapeFullscreen && !iframeOwnsFullscreen}
+              onToggleRotate={handleRotateButton}
+              pinchZoom={pinchZoom}
+              pan={pan}
+              zoomToast={zoomToast}
+              onPinchZoomChange={setPinchZoom}
+              onPanChange={setPan}
+              onFlashZoomToast={flashZoomToast}
               playKey={playSession}
             />
           ) : (
@@ -323,7 +348,7 @@ export function MoviesSection({ uiVisible }: MoviesSectionProps) {
                 src={`https://i.ytimg.com/vi/${selectedMovie.youtubeId}/hqdefault.jpg`}
                 alt={selectedMovie.title}
                 referrerPolicy="no-referrer"
-                className="w-full h-full object-cover object-center bg-black"
+                className="w-full h-full object-contain object-center bg-black"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/15 to-black/15" />
               <div className="absolute inset-0 flex items-center justify-center">
@@ -350,19 +375,35 @@ export function MoviesSection({ uiVisible }: MoviesSectionProps) {
               </p>
             </div>
 
-            {!isPlaying && (
+            <div className="flex items-center gap-2 shrink-0">
+              {!isPlaying && (
+                <button
+                  type="button"
+                  onClick={() => setIsPlaying(true)}
+                  className="px-4 py-2 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] text-white text-xs font-extrabold flex items-center gap-1.5 shadow-sm cursor-pointer transition-colors"
+                >
+                  <Play className="w-3.5 h-3.5 fill-white" />
+                  <span>Play</span>
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => setIsPlaying(true)}
-                className="px-4 py-2 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] text-white text-xs font-extrabold flex items-center gap-1.5 shadow-sm cursor-pointer transition-colors"
+                onClick={handleRotateButton}
+                aria-label={isLandscapeFullscreen ? 'Rotate back to Portrait' : 'Rotate video to Landscape'}
+                title="Rotate video even if Phone Auto-Rotate is OFF"
+                className={`px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer ${
+                  isLandscapeFullscreen
+                    ? 'bg-[#E11D48] text-white'
+                    : 'bg-[#4C0519] hover:bg-[#881337] text-white'
+                }`}
               >
-                <Play className="w-3.5 h-3.5 fill-white" />
-                <span>Play</span>
+                <RotateCw className="w-3.5 h-3.5" />
+                <span>Rotate</span>
               </button>
-            )}
+            </div>
           </div>
 
-          {/* Like · Comment · Share · Full Screen Action Bar */}
+          {/* Like · Comment · Share Action Bar */}
           <div
             aria-hidden={!uiVisible}
             className={`flex flex-wrap items-center gap-2 transition-all duration-200 ${

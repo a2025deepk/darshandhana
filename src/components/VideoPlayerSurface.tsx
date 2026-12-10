@@ -104,12 +104,18 @@ export function VideoPlayerSurface({
       ? video.videoUrl.trim()
       : undefined;
 
-  // YouTube embeds use YouTube Player's OWN native bottom-right 4-corner fullscreen button;
-  // Link videos use the bottom-right 4-corner fullscreen button -> Auto-Rotate Chauda (Landscape) Full Screen (Touch Zoom OFF!)
+  // Dedicated Rotate button + Pull-only 2-finger pinch zoom (works even when Phone Auto-Rotate is OFF!)
   const {
     isLandscapeFullscreen: landscapeFullscreen,
     iframeOwnsFullscreen,
     fullscreenStageStyle,
+    pinchZoom,
+    pan,
+    zoomToast,
+    setPinchZoom,
+    setPan,
+    flashZoomToast,
+    resetPinchZoom,
     toggleLandscapeFullscreen,
   } = useAutoLandscapePlayer({
     enabled: isLongVideo && !compactControls,
@@ -176,7 +182,8 @@ export function VideoPlayerSurface({
     setActiveMidRollAd(null);
     setAdRemainingSec(0);
     lastTriggeredBucketRef.current = 0;
-  }, [video.id, autoPlay]);
+    resetPinchZoom();
+  }, [video.id, autoPlay, resetPinchZoom]);
 
   const launchMidRollAd = (bucketIndex: number) => {
     const ad = LOCAL_ADS[bucketIndex % LOCAL_ADS.length];
@@ -405,10 +412,11 @@ export function VideoPlayerSurface({
         ? 'contrast-[1.06] saturate-[1.08]'
         : '';
 
+  const combinedZoom = Number((zoom * pinchZoom).toFixed(3));
   const mediaTransform =
-    zoom === 1 && wideStretch === 1
+    combinedZoom === 1 && wideStretch === 1 && pan.x === 0 && pan.y === 0
       ? undefined
-      : `scale(${(zoom * wideStretch).toFixed(3)}, ${zoom.toFixed(3)})`;
+      : `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${(combinedZoom * wideStretch).toFixed(3)}, ${combinedZoom.toFixed(3)})`;
 
   const handleSeek = (nextSec: number) => {
     const clamped = Math.max(0, Math.min(video.durationSec, nextSec));
@@ -422,6 +430,7 @@ export function VideoPlayerSurface({
     <div className="w-full">
       <div
         ref={containerRef}
+        data-interactive="true"
         data-landscape-stage={
           landscapeFullscreen && !iframeOwnsFullscreen
             ? fullscreenStageStyle?.transform
@@ -442,11 +451,11 @@ export function VideoPlayerSurface({
         }
         className={`${
           landscapeFullscreen && !iframeOwnsFullscreen
-            ? 'bg-black flex items-center justify-center'
+            ? `bg-black flex items-center justify-center ${video.youtubeId ? '' : 'touch-none'}`
             : `relative w-full ${extraHeightPx === 0 ? aspectClass : 'aspect-video'} bg-black flex items-center justify-center`
         } overflow-hidden select-none transition-[padding] duration-75`}
       >
-        {/* 1) YouTube Link Video — Centered, Auto-Large in Full Screen, Touch Zoom OFF */}
+        {/* 1) YouTube Link Video — Centered, Pull-only 2-Finger Zoom, Real Play/Pause & Rotate Button */}
         {video.youtubeId ? (
           <YouTubePinchEmbed
             videoLink={`https://www.youtube.com/watch?v=${video.youtubeId}`}
@@ -455,9 +464,16 @@ export function VideoPlayerSurface({
             autoplay={autoPlay}
             muted={effectiveMainMuted}
             isFullscreen={landscapeFullscreen && !iframeOwnsFullscreen}
+            onToggleRotate={isLongVideo && !compactControls ? handleFullscreen : undefined}
+            pinchZoom={pinchZoom}
+            pan={pan}
+            zoomToast={zoomToast}
+            onPinchZoomChange={setPinchZoom}
+            onPanChange={setPan}
+            onFlashZoomToast={flashZoomToast}
           />
         ) : externalVideoLink ? (
-          /* 2) Direct Link HTML5 Video — Centered, width 100vw x height 100vh in Full Screen, object-fit: cover (NO black bars!) */
+          /* 2) Direct Link HTML5 Video — Centered, Pull-only 2-Finger Zoom */
           <video
             ref={videoElRef}
             src={externalVideoLink}
@@ -466,11 +482,11 @@ export function VideoPlayerSurface({
             loop
             playsInline
             onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
-            className={`block w-full h-full object-cover object-center origin-center bg-black transition-transform duration-150 ${qualityFilterClass}`}
+            className={`block w-full h-full object-contain object-center origin-center bg-black transition-transform duration-150 ${qualityFilterClass}`}
             style={mediaTransform ? { transform: mediaTransform } : undefined}
           />
         ) : (
-          /* 3) Curated Video Scene — Centered object-fit: cover (NO black bars!) */
+          /* 3) Curated Video Scene — Centered, Pull-only 2-Finger Zoom */
           <div
             className={`relative w-full h-full bg-black flex items-center justify-center origin-center overflow-hidden transition-transform duration-150 ${qualityFilterClass}`}
             style={mediaTransform ? { transform: mediaTransform } : undefined}
@@ -479,7 +495,7 @@ export function VideoPlayerSurface({
               src={video.thumbnail}
               alt={video.title}
               referrerPolicy="no-referrer"
-              className="block w-full h-full object-cover object-center bg-black"
+              className="block w-full h-full object-contain object-center bg-black"
             />
             {isPlaying && (
               <div
@@ -552,6 +568,13 @@ export function VideoPlayerSurface({
                 }}
               />
             </div>
+          </div>
+        )}
+
+        {/* Pull-only Pinch Zoom toast for non-YouTube videos */}
+        {!video.youtubeId && zoomToast && (
+          <div className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 z-30 px-3.5 py-1.5 rounded-lg bg-black/75 text-white text-xs sm:text-sm font-semibold tracking-tight shadow-lg">
+            {zoomToast}
           </div>
         )}
 
@@ -812,6 +835,18 @@ export function VideoPlayerSurface({
                     className="px-2 py-1 rounded-md bg-white/15 hover:bg-white/25 font-mono-num text-[11px] font-bold cursor-pointer"
                   >
                     {playbackRate}x
+                  </button>
+                )}
+                {!compactControls && (
+                  <button
+                    type="button"
+                    onClick={handleFullscreen}
+                    aria-label={landscapeFullscreen ? 'Rotate back to Portrait' : 'Rotate to Landscape'}
+                    title="Rotate video even if Phone Auto-Rotate is OFF"
+                    className="px-2 py-1.5 rounded-lg bg-white/15 hover:bg-[#E11D48] text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors"
+                  >
+                    <RotateCw className="w-3.5 h-3.5" />
+                    <span>Rotate</span>
                   </button>
                 )}
                 {!compactControls && (

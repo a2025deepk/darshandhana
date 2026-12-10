@@ -129,13 +129,13 @@ html[data-video-fullscreen="true"] [role="status"] {
   pointer-events: none !important;
 }
 
-/* Fullscreen Stage & Video/Iframe sizing: width 100vw, height 100vh, object-fit: cover, centered, NO black bars */
+/* Fullscreen Stage & Video/Iframe sizing: centered perfectly, black background, zooms only when pulled with 2 fingers */
 html[data-video-fullscreen="true"] [data-landscape-stage="landscape"] video,
 html[data-video-fullscreen="true"] [data-landscape-stage="landscape"] iframe,
 html[data-video-fullscreen="true"] [data-landscape-stage="landscape"] img {
   width: 100vw !important;
   height: 100vh !important;
-  object-fit: cover !important;
+  object-fit: contain !important;
   object-position: center center !important;
   display: block !important;
   background: #000000 !important;
@@ -149,7 +149,7 @@ html[data-video-fullscreen="true"] [data-landscape-stage="rotated"] iframe,
 html[data-video-fullscreen="true"] [data-landscape-stage="rotated"] img {
   width: 100% !important;
   height: 100% !important;
-  object-fit: cover !important;
+  object-fit: contain !important;
   object-position: center center !important;
   display: block !important;
   background: #000000 !important;
@@ -187,7 +187,7 @@ html[data-video-fullscreen="true"] [data-landscape-stage="rotated"] img {
 :-moz-full-screen:not([data-force-landscape="true"]) img {
   width: 100vw !important;
   height: 100vh !important;
-  object-fit: cover !important;
+  object-fit: contain !important;
   object-position: center center !important;
   display: block !important;
   background: #000000 !important;
@@ -230,7 +230,7 @@ html[data-video-fullscreen="true"] [data-landscape-stage="rotated"] img {
 :-moz-full-screen[data-force-landscape="true"] img {
   width: 100% !important;
   height: 100% !important;
-  object-fit: cover !important;
+  object-fit: contain !important;
   object-position: center center !important;
   display: block !important;
   background: #000000 !important;
@@ -239,6 +239,7 @@ html[data-video-fullscreen="true"] [data-landscape-stage="rotated"] img {
 ::backdrop {
   background-color: #000000 !important;
 }
+
 
 
 
