@@ -17,6 +17,7 @@ export interface MovieTrailerItem {
   id: string;
   title: string;
   youtubeId: string;
+  videoLink: string;
   studio: string;
   year: string;
   initialLikes: number;
@@ -28,6 +29,7 @@ export const MOVIE_TRAILERS: MovieTrailerItem[] = [
     id: 'movie-pushpa-2',
     title: 'Pushpa 2 - Official Trailer',
     youtubeId: 'g3JUbgOHgdw',
+    videoLink: 'https://www.youtube.com/watch?v=g3JUbgOHgdw',
     studio: 'Mythri Movie Makers',
     year: '2024',
     initialLikes: 2840000,
@@ -40,6 +42,7 @@ export const MOVIE_TRAILERS: MovieTrailerItem[] = [
     id: 'movie-jawan',
     title: 'Jawan - Official Trailer',
     youtubeId: 'COv52Qyctws',
+    videoLink: 'https://www.youtube.com/watch?v=COv52Qyctws',
     studio: 'Red Chillies Entertainment',
     year: '2023',
     initialLikes: 1920000,
@@ -51,6 +54,7 @@ export const MOVIE_TRAILERS: MovieTrailerItem[] = [
     id: 'movie-kgf-2',
     title: 'KGF Chapter 2 - Official Trailer',
     youtubeId: '_7b1647tH74',
+    videoLink: 'https://www.youtube.com/watch?v=_7b1647tH74',
     studio: 'Hombale Films',
     year: '2022',
     initialLikes: 3450000,
@@ -62,6 +66,7 @@ export const MOVIE_TRAILERS: MovieTrailerItem[] = [
     id: 'movie-animal',
     title: 'Animal - Official Trailer',
     youtubeId: '8FkLRUJj-o0',
+    videoLink: 'https://www.youtube.com/watch?v=8FkLRUJj-o0',
     studio: 'T-Series',
     year: '2023',
     initialLikes: 1780000,
@@ -73,6 +78,7 @@ export const MOVIE_TRAILERS: MovieTrailerItem[] = [
     id: 'movie-stree-2',
     title: 'Stree 2 - Official Trailer',
     youtubeId: 'KVnheXywIbY',
+    videoLink: 'https://www.youtube.com/watch?v=KVnheXywIbY',
     studio: 'Maddock Films',
     year: '2024',
     initialLikes: 1460000,
@@ -84,6 +90,7 @@ export const MOVIE_TRAILERS: MovieTrailerItem[] = [
     id: 'movie-salaar',
     title: 'Salaar - Official Trailer',
     youtubeId: '4GPvYMKtrtI',
+    videoLink: 'https://www.youtube.com/watch?v=4GPvYMKtrtI',
     studio: 'Hombale Films',
     year: '2023',
     initialLikes: 2150000,
@@ -95,6 +102,7 @@ export const MOVIE_TRAILERS: MovieTrailerItem[] = [
     id: 'movie-kalki',
     title: 'Kalki 2898 AD - Official Trailer',
     youtubeId: 'kQDd1AhGIHk',
+    videoLink: 'https://www.youtube.com/watch?v=kQDd1AhGIHk',
     studio: 'Vyjayanthi Network',
     year: '2024',
     initialLikes: 1650000,
@@ -106,6 +114,7 @@ export const MOVIE_TRAILERS: MovieTrailerItem[] = [
     id: 'movie-pathaan',
     title: 'Pathaan - Official Trailer',
     youtubeId: 'vqu4z34wENw',
+    videoLink: 'https://www.youtube.com/watch?v=vqu4z34wENw',
     studio: 'YRF',
     year: '2023',
     initialLikes: 1580000,
@@ -117,6 +126,7 @@ export const MOVIE_TRAILERS: MovieTrailerItem[] = [
     id: 'movie-guntur-kaaram',
     title: 'Guntur Kaaram - Official Trailer',
     youtubeId: 'DYLG65xz55U',
+    videoLink: 'https://www.youtube.com/watch?v=DYLG65xz55U',
     studio: 'Haarika & Hassine',
     year: '2024',
     initialLikes: 1290000,
@@ -128,6 +138,7 @@ export const MOVIE_TRAILERS: MovieTrailerItem[] = [
     id: 'movie-devara',
     title: 'Devara - Official Trailer',
     youtubeId: 'oO5W4m1cSrU',
+    videoLink: 'https://www.youtube.com/watch?v=oO5W4m1cSrU',
     studio: 'Dharma Productions',
     year: '2024',
     initialLikes: 1410000,
@@ -160,32 +171,28 @@ export function MoviesSection({ uiVisible }: MoviesSectionProps) {
     return init;
   });
   const [shareCopied, setShareCopied] = useState(false);
+  const [playSession, setPlaySession] = useState(0);
 
   const railRef = useRef<HTMLDivElement | null>(null);
   const playerBoxRef = useRef<HTMLDivElement | null>(null);
 
-  // Uses YouTube Player's own native bottom-right 4-corner Fullscreen button + Auto-Rotate Landscape + 2-Finger Pinch-to-Zoom!
+  // Uses YouTube Player's own native bottom-right 4-corner Fullscreen button + Auto-Rotate Landscape (Touch Zoom OFF!)
   const {
     isLandscapeFullscreen,
     iframeOwnsFullscreen,
     fullscreenStageStyle,
-    pinchZoom,
-    pan,
-    zoomToast,
-    setPinchZoom,
-    setPan,
-    flashZoomToast,
-    resetPinchZoom,
   } = useAutoLandscapePlayer({
     enabled: isPlaying,
     containerRef: playerBoxRef,
     isYouTubeEmbed: true,
   });
 
+  // Clicking any movie card (e.g. Jawan) immediately plays its Link in the top player!
   const handleSelectMovie = (movie: MovieTrailerItem) => {
-    resetPinchZoom();
     setSelectedMovie(movie);
     setIsPlaying(true);
+    setPlaySession((n) => n + 1);
+    playerBoxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   };
 
   const toggleLike = () => {
@@ -298,15 +305,12 @@ export function MoviesSection({ uiVisible }: MoviesSectionProps) {
         >
           {isPlaying ? (
             <YouTubePinchEmbed
+              videoLink={selectedMovie.videoLink}
               youtubeId={selectedMovie.youtubeId}
               title={selectedMovie.title}
               autoplay
-              pinchZoom={pinchZoom}
-              pan={pan}
-              zoomToast={zoomToast}
-              onPinchZoomChange={setPinchZoom}
-              onPanChange={setPan}
-              onFlashZoomToast={flashZoomToast}
+              isFullscreen={isLandscapeFullscreen && !iframeOwnsFullscreen}
+              playKey={playSession}
             />
           ) : (
             <button
@@ -319,7 +323,7 @@ export function MoviesSection({ uiVisible }: MoviesSectionProps) {
                 src={`https://i.ytimg.com/vi/${selectedMovie.youtubeId}/hqdefault.jpg`}
                 alt={selectedMovie.title}
                 referrerPolicy="no-referrer"
-                className="w-full h-full object-contain bg-black"
+                className="w-full h-full object-cover object-center bg-black"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/15 to-black/15" />
               <div className="absolute inset-0 flex items-center justify-center">

@@ -218,36 +218,23 @@ function returnToPortraitAndUnlock() {
   }
 }
 
-export function computePinchFillScale(): number {
+/**
+ * Computes the automatic cover scale so landscape fullscreen video fills edge-to-edge with zero black bars.
+ */
+export function computeAutoCoverScale(): number {
   const { w, h } = getViewportSize();
   const longSide = Math.max(w, h);
   const shortSide = Math.max(1, Math.min(w, h));
   const screenRatio = longSide / shortSide;
   const videoRatio = 16 / 9;
   const raw = screenRatio > videoRatio ? screenRatio / videoRatio : videoRatio / screenRatio;
-  return Number(Math.max(1.25, Math.min(1.8, raw)).toFixed(2));
-}
-
-export function clampPanOffset(
-  x: number,
-  y: number,
-  scale: number,
-  width: number,
-  height: number
-): { x: number; y: number } {
-  if (scale <= 1.01) return { x: 0, y: 0 };
-  const maxX = Math.max(0, ((scale - 1) * width) / 2);
-  const maxY = Math.max(0, ((scale - 1) * height) / 2);
-  return {
-    x: Math.max(-maxX, Math.min(maxX, x)),
-    y: Math.max(-maxY, Math.min(maxY, y)),
-  };
+  return Number(Math.max(1.22, Math.min(1.42, raw)).toFixed(2));
 }
 
 /**
- * 1. AUTO-ROTATE (ScreenOrientation API): Forces Landscape on Full Screen even when Phone Auto-Rotate is OFF,
- *    and forces Portrait -> unlock on Full Screen exit.
- * 2. PINCH TO ZOOM + DOUBLE-TAP ZOOM + 1-FINGER DRAG PAN: Smooth 1.0x–3.0x zoom & clamped panning like YouTube.
+ * AUTO-ROTATE (ScreenOrientation API): Forces Landscape on Full Screen even when Phone Auto-Rotate is OFF,
+ * and forces Portrait -> unlock on Full Screen exit.
+ * Touch Zooming is completely DISABLED: 2-finger touch neither zooms nor pauses/stops the video.
  */
 export function useAutoLandscapePlayer({
   enabled,
@@ -259,11 +246,6 @@ export function useAutoLandscapePlayer({
   const [iframeOwnsFullscreen, setIframeOwnsFullscreen] = useState(false);
   const [needsCssRotate90, setNeedsCssRotate90] = useState(false);
 
-  // YouTube-style Zoom & Drag-Pan state (default strictly 1x Original, centered)
-  const [pinchZoom, setPinchZoom] = useState(1);
-  const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
-  const [zoomToast, setZoomToast] = useState<string | null>(null);
-
   const manualLockedRef = useRef(false);
   const sawPhysicalLandscapeRef = useRef(false);
   const rotatedFallbackStageRef = useRef(false);
@@ -272,55 +254,12 @@ export function useAutoLandscapePlayer({
   const wakeLockRef = useRef<WakeLockSentinelLike | null>(null);
   const rotateCheckTimersRef = useRef<number[]>([]);
 
-  const pinchStartDistRef = useRef<number | null>(null);
-  const pinchStartScaleRef = useRef<number>(1);
-  const pinchZoomRef = useRef<number>(1);
-  const panRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
-  const dragStartRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
-  const lastTapRef = useRef<{ x: number; y: number; t: number } | null>(null);
-  const toastTimerRef = useRef<number | null>(null);
-
-  pinchZoomRef.current = pinchZoom;
-  panRef.current = pan;
-
-  const flashZoomToast = useCallback((label: string) => {
-    setZoomToast(label);
-    if (toastTimerRef.current) {
-      window.clearTimeout(toastTimerRef.current);
-    }
-    toastTimerRef.current = window.setTimeout(() => {
-      setZoomToast(null);
-    }, 1400);
-  }, []);
-
   const clearRotateTimers = useCallback(() => {
     for (const id of rotateCheckTimersRef.current) {
       window.clearTimeout(id);
     }
     rotateCheckTimersRef.current = [];
   }, []);
-
-  const resetPinchZoom = useCallback(() => {
-    setPinchZoom(1);
-    setPan({ x: 0, y: 0 });
-    setZoomToast(null);
-  }, []);
-
-  const updateZoomAndClampPan = useCallback(
-    (nextScale: number, el?: HTMLElement | null) => {
-      const clampedScale = Math.max(1, Math.min(3, Number(nextScale.toFixed(2))));
-      setPinchZoom(clampedScale);
-      if (clampedScale <= 1.01) {
-        setPan({ x: 0, y: 0 });
-      } else {
-        const box = (el ?? containerRef.current)?.getBoundingClientRect();
-        const w = box?.width ?? window.innerWidth;
-        const h = box?.height ?? window.innerHeight;
-        setPan((prev) => clampPanOffset(prev.x, prev.y, clampedScale, w, h));
-      }
-    },
-    [containerRef]
-  );
 
   /**
    * 3-Layer Landscape Auto-Rotate (works even when Phone Auto-Rotate is OFF!):
@@ -439,8 +378,6 @@ export function useAutoLandscapePlayer({
       setIsLandscapeFullscreen(false);
       setIframeOwnsFullscreen(false);
       setNeedsCssRotate90(false);
-      setPinchZoom(1);
-      setPan({ x: 0, y: 0 });
       returnToPortraitAndUnlock();
       void exitImmersiveFullscreen();
     };
@@ -470,166 +407,48 @@ export function useAutoLandscapePlayer({
     };
   }, [isLandscapeFullscreen, isNativeFullscreen]);
 
-  // Native NON-PASSIVE 2-finger Pinch-to-Zoom + Double-Tap Zoom + 1-Finger Drag-to-Pan on non-YouTube videos
+  // Touch Zooming DISABLED: block 2-finger pinch zoom & prevent 2-finger touch from pausing/stopping video
   useEffect(() => {
     const el = containerRef.current;
-    if (!el || !enabled || isYouTubeEmbed) return;
+    if (!el || !enabled) return;
 
-    let tapStart: { x: number; y: number; t: number } | null = null;
-    let didDrag = false;
-    let wasPinching = false;
+    let wasTwoFinger = false;
 
     const onTouchStart = (e: TouchEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (target?.closest('button, input')) return;
-
       if (e.touches.length >= 2) {
+        wasTwoFinger = true;
         e.preventDefault();
         e.stopPropagation();
-        wasPinching = true;
-        tapStart = null;
-        dragStartRef.current = null;
-        const dx = e.touches[0].clientX - e.touches[1].clientX;
-        const dy = e.touches[0].clientY - e.touches[1].clientY;
-        pinchStartDistRef.current = Math.max(1, Math.hypot(dx, dy));
-        pinchStartScaleRef.current = pinchZoomRef.current;
-      } else if (e.touches.length === 1) {
-        const touch = e.touches[0];
-        tapStart = { x: touch.clientX, y: touch.clientY, t: Date.now() };
-        didDrag = false;
-        if (pinchZoomRef.current > 1.02) {
-          dragStartRef.current = {
-            x: touch.clientX,
-            y: touch.clientY,
-            panX: panRef.current.x,
-            panY: panRef.current.y,
-          };
-        } else {
-          dragStartRef.current = null;
-        }
       }
     };
 
     const onTouchMove = (e: TouchEvent) => {
-      if (e.touches.length >= 2 && pinchStartDistRef.current) {
+      if (e.touches.length >= 2 || wasTwoFinger) {
         e.preventDefault();
         e.stopPropagation();
-        wasPinching = true;
-        tapStart = null;
-        dragStartRef.current = null;
-        const dx = e.touches[0].clientX - e.touches[1].clientX;
-        const dy = e.touches[0].clientY - e.touches[1].clientY;
-        const dist = Math.hypot(dx, dy);
-        const ratio = dist / pinchStartDistRef.current;
-        const clamped = Math.max(1, Math.min(3, Number((pinchStartScaleRef.current * ratio).toFixed(2))));
-
-        updateZoomAndClampPan(clamped, el);
-
-        const fillScale = computePinchFillScale();
-        if (clamped <= 1.04) {
-          flashZoomToast('Original');
-        } else if (Math.abs(clamped - fillScale) <= 0.09) {
-          flashZoomToast('Zoomed to fill');
-        } else {
-          flashZoomToast(`${clamped.toFixed(1)}x`);
-        }
-      } else if (e.touches.length === 1 && dragStartRef.current && pinchZoomRef.current > 1.02) {
-        const touch = e.touches[0];
-        const dx = touch.clientX - dragStartRef.current.x;
-        const dy = touch.clientY - dragStartRef.current.y;
-        if (Math.hypot(dx, dy) > 5) {
-          e.preventDefault();
-          e.stopPropagation();
-          didDrag = true;
-          tapStart = null;
-          const rect = el.getBoundingClientRect();
-          const clampedPan = clampPanOffset(
-            dragStartRef.current.panX + dx,
-            dragStartRef.current.panY + dy,
-            pinchZoomRef.current,
-            rect.width,
-            rect.height
-          );
-          setPan(clampedPan);
-        }
-      } else if (e.touches.length === 1 && tapStart) {
-        const moved = Math.hypot(
-          e.touches[0].clientX - tapStart.x,
-          e.touches[0].clientY - tapStart.y
-        );
-        if (moved > 12) {
-          tapStart = null;
-        }
       }
     };
 
     const onTouchEnd = (e: TouchEvent) => {
-      if (wasPinching) {
+      if (wasTwoFinger) {
         e.preventDefault();
         e.stopPropagation();
-        if (pinchStartDistRef.current && e.touches.length < 2) {
-          pinchStartDistRef.current = null;
-          const current = pinchZoomRef.current;
-          const fillScale = computePinchFillScale();
-          if (current < 1.08) {
-            updateZoomAndClampPan(1, el);
-            flashZoomToast('Original');
-          } else if (Math.abs(current - fillScale) <= 0.1) {
-            updateZoomAndClampPan(fillScale, el);
-            flashZoomToast('Zoomed to fill');
-          }
-        }
         if (e.touches.length === 0) {
-          wasPinching = false;
-          tapStart = null;
-          dragStartRef.current = null;
+          wasTwoFinger = false;
         }
-        return;
-      }
-
-      if (e.touches.length === 0) {
-        dragStartRef.current = null;
-
-        // Double-Tap to Zoom (toggle Original <-> Zoomed to fill)
-        if (tapStart && !didDrag) {
-          const now = Date.now();
-          const prev = lastTapRef.current;
-          if (
-            prev &&
-            now - prev.t < 350 &&
-            Math.hypot(tapStart.x - prev.x, tapStart.y - prev.y) < 70
-          ) {
-            e.preventDefault();
-            e.stopPropagation();
-            lastTapRef.current = null;
-            if (pinchZoomRef.current > 1.05) {
-              updateZoomAndClampPan(1, el);
-              flashZoomToast('Original');
-            } else {
-              const targetScale = computePinchFillScale();
-              updateZoomAndClampPan(targetScale, el);
-              flashZoomToast('Zoomed to fill');
-            }
-          } else {
-            lastTapRef.current = { x: tapStart.x, y: tapStart.y, t: now };
-          }
-        }
-        tapStart = null;
       }
     };
 
     el.addEventListener('touchstart', onTouchStart, { passive: false });
     el.addEventListener('touchmove', onTouchMove, { passive: false });
     el.addEventListener('touchend', onTouchEnd, { passive: false });
-    el.addEventListener('touchcancel', onTouchEnd, { passive: true });
 
     return () => {
       el.removeEventListener('touchstart', onTouchStart);
       el.removeEventListener('touchmove', onTouchMove);
       el.removeEventListener('touchend', onTouchEnd);
-      el.removeEventListener('touchcancel', onTouchEnd);
     };
-  }, [containerRef, enabled, isYouTubeEmbed, flashZoomToast, updateZoomAndClampPan]);
+  }, [containerRef, enabled]);
 
   // Listen to native fullscreen changes (including YouTube's own 4-corner fullscreen button!) & phone rotation
   useEffect(() => {
@@ -643,8 +462,6 @@ export function useAutoLandscapePlayer({
       setIsNativeFullscreen(false);
       setIframeOwnsFullscreen(false);
       setNeedsCssRotate90(false);
-      setPinchZoom(1);
-      setPan({ x: 0, y: 0 });
       return;
     }
 
@@ -699,8 +516,6 @@ export function useAutoLandscapePlayer({
           sawPhysicalLandscapeRef.current = false;
           setIsLandscapeFullscreen(false);
           setNeedsCssRotate90(false);
-          setPinchZoom(1);
-          setPan({ x: 0, y: 0 });
           if (inNative) {
             returnToPortraitAndUnlock();
             void exitImmersiveFullscreen();
@@ -729,8 +544,6 @@ export function useAutoLandscapePlayer({
         setIsLandscapeFullscreen(false);
         setIframeOwnsFullscreen(false);
         setNeedsCssRotate90(false);
-        setPinchZoom(1);
-        setPan({ x: 0, y: 0 });
         returnToPortraitAndUnlock();
         void exitImmersiveFullscreen();
         return;
@@ -753,8 +566,6 @@ export function useAutoLandscapePlayer({
           sawPhysicalLandscapeRef.current = false;
           setIsLandscapeFullscreen(false);
           setNeedsCssRotate90(false);
-          setPinchZoom(1);
-          setPan({ x: 0, y: 0 });
         } else if (!rotatedFallbackStageRef.current) {
           const { w, h } = getViewportSize();
           setNeedsCssRotate90(h > w);
@@ -814,8 +625,6 @@ export function useAutoLandscapePlayer({
       setIsNativeFullscreen(false);
       setIframeOwnsFullscreen(false);
       setNeedsCssRotate90(false);
-      setPinchZoom(1);
-      setPan({ x: 0, y: 0 });
       returnToPortraitAndUnlock();
       await exitImmersiveFullscreen();
     }
@@ -853,13 +662,6 @@ export function useAutoLandscapePlayer({
     isNativeFullscreen,
     iframeOwnsFullscreen,
     fullscreenStageStyle,
-    pinchZoom,
-    pan,
-    zoomToast,
-    setPinchZoom,
-    setPan,
-    flashZoomToast,
-    resetPinchZoom,
     toggleLandscapeFullscreen,
   };
 }

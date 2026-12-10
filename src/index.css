@@ -129,12 +129,14 @@ html[data-video-fullscreen="true"] [role="status"] {
   pointer-events: none !important;
 }
 
-/* Fullscreen Stage & Video/Iframe sizing: width 100vw, height 100vh, object-fit: contain, display: block, background: #000 */
+/* Fullscreen Stage & Video/Iframe sizing: width 100vw, height 100vh, object-fit: cover, centered, NO black bars */
 html[data-video-fullscreen="true"] [data-landscape-stage="landscape"] video,
-html[data-video-fullscreen="true"] [data-landscape-stage="landscape"] iframe {
+html[data-video-fullscreen="true"] [data-landscape-stage="landscape"] iframe,
+html[data-video-fullscreen="true"] [data-landscape-stage="landscape"] img {
   width: 100vw !important;
   height: 100vh !important;
-  object-fit: contain !important;
+  object-fit: cover !important;
+  object-position: center center !important;
   display: block !important;
   background: #000000 !important;
   margin: 0 !important;
@@ -143,10 +145,12 @@ html[data-video-fullscreen="true"] [data-landscape-stage="landscape"] iframe {
 }
 
 html[data-video-fullscreen="true"] [data-landscape-stage="rotated"] video,
-html[data-video-fullscreen="true"] [data-landscape-stage="rotated"] iframe {
+html[data-video-fullscreen="true"] [data-landscape-stage="rotated"] iframe,
+html[data-video-fullscreen="true"] [data-landscape-stage="rotated"] img {
   width: 100% !important;
   height: 100% !important;
-  object-fit: contain !important;
+  object-fit: cover !important;
+  object-position: center center !important;
   display: block !important;
   background: #000000 !important;
   margin: 0 !important;
@@ -177,10 +181,14 @@ html[data-video-fullscreen="true"] [data-landscape-stage="rotated"] iframe {
 :-moz-full-screen:not([data-force-landscape="true"]) video,
 :fullscreen:not([data-force-landscape="true"]) iframe,
 :-webkit-full-screen:not([data-force-landscape="true"]) iframe,
-:-moz-full-screen:not([data-force-landscape="true"]) iframe {
+:-moz-full-screen:not([data-force-landscape="true"]) iframe,
+:fullscreen:not([data-force-landscape="true"]) img,
+:-webkit-full-screen:not([data-force-landscape="true"]) img,
+:-moz-full-screen:not([data-force-landscape="true"]) img {
   width: 100vw !important;
   height: 100vh !important;
-  object-fit: contain !important;
+  object-fit: cover !important;
+  object-position: center center !important;
   display: block !important;
   background: #000000 !important;
 }
@@ -216,10 +224,14 @@ html[data-video-fullscreen="true"] [data-landscape-stage="rotated"] iframe {
 :-moz-full-screen[data-force-landscape="true"] video,
 :fullscreen[data-force-landscape="true"] iframe,
 :-webkit-full-screen[data-force-landscape="true"] iframe,
-:-moz-full-screen[data-force-landscape="true"] iframe {
+:-moz-full-screen[data-force-landscape="true"] iframe,
+:fullscreen[data-force-landscape="true"] img,
+:-webkit-full-screen[data-force-landscape="true"] img,
+:-moz-full-screen[data-force-landscape="true"] img {
   width: 100% !important;
   height: 100% !important;
-  object-fit: contain !important;
+  object-fit: cover !important;
+  object-position: center center !important;
   display: block !important;
   background: #000000 !important;
 }
@@ -227,6 +239,7 @@ html[data-video-fullscreen="true"] [data-landscape-stage="rotated"] iframe {
 ::backdrop {
   background-color: #000000 !important;
 }
+
 
 
 

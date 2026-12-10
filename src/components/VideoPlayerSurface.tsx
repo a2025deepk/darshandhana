@@ -92,8 +92,6 @@ export function VideoPlayerSurface({
   const audioIntervalRef = useRef<number | null>(null);
   const adAudioCtxRef = useRef<AudioContext | null>(null);
   const adAudioIntervalRef = useRef<number | null>(null);
-  const pinchStartDistRef = useRef<number | null>(null);
-  const pinchStartZoomRef = useRef<number>(1);
   const dragStartYRef = useRef<number | null>(null);
   const dragStartHeightRef = useRef<number>(0);
   const fsHideTimerRef = useRef<number | null>(null);
@@ -101,20 +99,17 @@ export function VideoPlayerSurface({
   const playbackRate = SPEEDS[speedIdx];
   const isLongVideo = video.format === 'full';
   const adPlaying = activeMidRollAd !== null && adRemainingSec > 0;
+  const externalVideoLink =
+    video.videoUrl && /^https?:\/\//i.test(video.videoUrl.trim())
+      ? video.videoUrl.trim()
+      : undefined;
 
   // YouTube embeds use YouTube Player's OWN native bottom-right 4-corner fullscreen button;
-  // HTML5/curated videos use the bottom-right 4-corner fullscreen button -> Auto-Rotate Chauda (Landscape) Full Screen + 2-Finger Pinch-to-Zoom!
+  // Link videos use the bottom-right 4-corner fullscreen button -> Auto-Rotate Chauda (Landscape) Full Screen (Touch Zoom OFF!)
   const {
     isLandscapeFullscreen: landscapeFullscreen,
     iframeOwnsFullscreen,
     fullscreenStageStyle,
-    pinchZoom,
-    pan,
-    zoomToast,
-    setPinchZoom,
-    setPan,
-    flashZoomToast,
-    resetPinchZoom,
     toggleLandscapeFullscreen,
   } = useAutoLandscapePlayer({
     enabled: isLongVideo && !compactControls,
@@ -181,8 +176,7 @@ export function VideoPlayerSurface({
     setActiveMidRollAd(null);
     setAdRemainingSec(0);
     lastTriggeredBucketRef.current = 0;
-    resetPinchZoom();
-  }, [video.id, autoPlay, resetPinchZoom]);
+  }, [video.id, autoPlay]);
 
   const launchMidRollAd = (bucketIndex: number) => {
     const ad = LOCAL_ADS[bucketIndex % LOCAL_ADS.length];
@@ -274,10 +268,10 @@ export function VideoPlayerSurface({
     return stopAdAudio;
   }, [adPlaying]);
 
-  // Real HTML5 video synchronization — keeps playing even when ad runs, only mutes sound during ad!
+  // Real HTML5 video synchronization (strictly from external URL link)
   useEffect(() => {
     const el = videoElRef.current;
-    if (!el || !video.videoUrl) return;
+    if (!el || !externalVideoLink) return;
     el.muted = effectiveMainMuted;
     el.playbackRate = playbackRate;
     if (isPlaying) {
@@ -285,11 +279,11 @@ export function VideoPlayerSurface({
     } else {
       el.pause();
     }
-  }, [isPlaying, effectiveMainMuted, playbackRate, video.videoUrl]);
+  }, [isPlaying, effectiveMainMuted, playbackRate, externalVideoLink]);
 
   // Continuous playback clock for curated scenes
   useEffect(() => {
-    if (video.videoUrl || video.youtubeId || !isPlaying) return;
+    if (externalVideoLink || video.youtubeId || !isPlaying) return;
     const tickMs = 250;
     const id = window.setInterval(() => {
       setCurrentTime((prev) => {
@@ -302,7 +296,7 @@ export function VideoPlayerSurface({
       });
     }, tickMs);
     return () => window.clearInterval(id);
-  }, [isPlaying, playbackRate, video.durationSec, video.videoUrl, video.youtubeId]);
+  }, [isPlaying, playbackRate, video.durationSec, externalVideoLink, video.youtubeId]);
 
   useEffect(() => {
     if (!rewarded && currentTime >= 5 && onCoinEarned) {
@@ -324,7 +318,7 @@ export function VideoPlayerSurface({
       }
     };
 
-    if (video.videoUrl || video.youtubeId || !isPlaying || effectiveMainMuted) {
+    if (externalVideoLink || video.youtubeId || !isPlaying || effectiveMainMuted) {
       cleanupAudio();
       return;
     }
@@ -373,7 +367,7 @@ export function VideoPlayerSurface({
     }
 
     return cleanupAudio;
-  }, [isPlaying, effectiveMainMuted, video.videoUrl, video.youtubeId, video.sceneTone]);
+  }, [isPlaying, effectiveMainMuted, externalVideoLink, video.youtubeId, video.sceneTone]);
 
   // Drag-to-expand video height handle
   const handleResizePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -411,16 +405,15 @@ export function VideoPlayerSurface({
         ? 'contrast-[1.06] saturate-[1.08]'
         : '';
 
-  const combinedZoom = Number((zoom * pinchZoom).toFixed(3));
   const mediaTransform =
-    combinedZoom === 1 && wideStretch === 1 && pan.x === 0 && pan.y === 0
+    zoom === 1 && wideStretch === 1
       ? undefined
-      : `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${(combinedZoom * wideStretch).toFixed(3)}, ${combinedZoom.toFixed(3)})`;
+      : `scale(${(zoom * wideStretch).toFixed(3)}, ${zoom.toFixed(3)})`;
 
   const handleSeek = (nextSec: number) => {
     const clamped = Math.max(0, Math.min(video.durationSec, nextSec));
     setCurrentTime(clamped);
-    if (videoElRef.current && video.videoUrl) {
+    if (videoElRef.current && externalVideoLink) {
       videoElRef.current.currentTime = clamped;
     }
   };
@@ -449,39 +442,35 @@ export function VideoPlayerSurface({
         }
         className={`${
           landscapeFullscreen && !iframeOwnsFullscreen
-            ? `bg-black flex items-center justify-center ${video.youtubeId ? '' : 'touch-none'}`
+            ? 'bg-black flex items-center justify-center'
             : `relative w-full ${extraHeightPx === 0 ? aspectClass : 'aspect-video'} bg-black flex items-center justify-center`
         } overflow-hidden select-none transition-[padding] duration-75`}
       >
-        {/* 1) YouTube Embed Video — Pure Native YouTube Player with its OWN bottom-right 4-corner Fullscreen button + Pinch-to-Zoom! */}
+        {/* 1) YouTube Link Video — Centered, Auto-Large in Full Screen, Touch Zoom OFF */}
         {video.youtubeId ? (
           <YouTubePinchEmbed
+            videoLink={`https://www.youtube.com/watch?v=${video.youtubeId}`}
             youtubeId={video.youtubeId}
             title={video.title}
             autoplay={autoPlay}
             muted={effectiveMainMuted}
-            pinchZoom={pinchZoom}
-            pan={pan}
-            zoomToast={zoomToast}
-            onPinchZoomChange={setPinchZoom}
-            onPanChange={setPan}
-            onFlashZoomToast={flashZoomToast}
+            isFullscreen={landscapeFullscreen && !iframeOwnsFullscreen}
           />
-        ) : video.videoUrl ? (
-          /* 2) Real Recorded / Uploaded HTML5 Video — centered object-fit: contain, display: block, black background */
+        ) : externalVideoLink ? (
+          /* 2) Direct Link HTML5 Video — Centered, width 100vw x height 100vh in Full Screen, object-fit: cover (NO black bars!) */
           <video
             ref={videoElRef}
-            src={video.videoUrl}
+            src={externalVideoLink}
             poster={video.thumbnail}
             autoPlay={autoPlay}
             loop
             playsInline
             onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
-            className={`block w-full h-full object-contain object-center origin-center bg-black transition-transform duration-150 ${qualityFilterClass}`}
+            className={`block w-full h-full object-cover object-center origin-center bg-black transition-transform duration-150 ${qualityFilterClass}`}
             style={mediaTransform ? { transform: mediaTransform } : undefined}
           />
         ) : (
-          /* 3) Curated Video Scene — centered object-fit: contain (no cropping / no auto zoom!) */
+          /* 3) Curated Video Scene — Centered object-fit: cover (NO black bars!) */
           <div
             className={`relative w-full h-full bg-black flex items-center justify-center origin-center overflow-hidden transition-transform duration-150 ${qualityFilterClass}`}
             style={mediaTransform ? { transform: mediaTransform } : undefined}
@@ -490,7 +479,7 @@ export function VideoPlayerSurface({
               src={video.thumbnail}
               alt={video.title}
               referrerPolicy="no-referrer"
-              className="w-full h-full object-contain object-center bg-black"
+              className="block w-full h-full object-cover object-center bg-black"
             />
             {isPlaying && (
               <div
@@ -563,13 +552,6 @@ export function VideoPlayerSurface({
                 }}
               />
             </div>
-          </div>
-        )}
-
-        {/* YouTube-style top-center Pinch-to-Zoom indicator for non-YouTube videos ("Zoomed to fill" / "Original" / "1.8x") */}
-        {!video.youtubeId && zoomToast && (
-          <div className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 z-30 px-3.5 py-1.5 rounded-lg bg-black/75 text-white text-xs sm:text-sm font-semibold tracking-tight shadow-lg">
-            {zoomToast}
           </div>
         )}
 
