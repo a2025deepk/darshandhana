@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { formatTimecode, LOCAL_ADS } from '../data/initialData';
+import { useAutoLandscapePlayer } from '../hooks/useAutoLandscapePlayer';
 import { LocalAd, VideoItem, VideoQuality } from '../types';
 
 interface VideoPlayerSurfaceProps {
@@ -59,9 +60,6 @@ export function VideoPlayerSurface({
   const [showToolsTray, setShowToolsTray] = useState(false);
   const [rewarded, setRewarded] = useState(false);
 
-  // Landscape / Rotate Wide Fullscreen Mode for Long Videos
-  const [landscapeFullscreen, setLandscapeFullscreen] = useState(false);
-
   // 5-Minute Unstoppable Mid-Roll Short Video Ad state
   const [activeMidRollAd, setActiveMidRollAd] = useState<LocalAd | null>(null);
   const [adRemainingSec, setAdRemainingSec] = useState(0);
@@ -82,6 +80,17 @@ export function VideoPlayerSurface({
   const isLongVideo = video.format === 'full';
   const adPlaying = activeMidRollAd !== null && adRemainingSec > 0;
 
+  // YouTube-style Auto-Landscape Fullscreen (ALWAYS Chauda/Landscape 100% W x 100% H, NEVER Portrait!)
+  const {
+    isLandscapeFullscreen: landscapeFullscreen,
+    coverScale,
+    fullscreenStageStyle,
+    toggleLandscapeFullscreen,
+  } = useAutoLandscapePlayer({
+    enabled: isLongVideo && !compactControls,
+    containerRef,
+  });
+
   // Main video sound MUST pause/mute while the short video ad plays, while main video keeps playing!
   const effectiveMainMuted = isMuted || adPlaying;
 
@@ -96,28 +105,6 @@ export function VideoPlayerSurface({
     setAdRemainingSec(0);
     lastTriggeredBucketRef.current = 0;
   }, [video.id, autoPlay]);
-
-  // Auto-enter wide landscape fullscreen when phone rotates sideways on a Long Video
-  useEffect(() => {
-    if (!isLongVideo || compactControls) return;
-    const handleOrientation = () => {
-      const isPhoneLandscape =
-        window.innerWidth > window.innerHeight &&
-        window.innerHeight <= 560 &&
-        window.innerWidth <= 960;
-      if (isPhoneLandscape) {
-        setLandscapeFullscreen(true);
-      } else if (window.innerHeight > window.innerWidth) {
-        setLandscapeFullscreen(false);
-      }
-    };
-    window.addEventListener('resize', handleOrientation);
-    window.addEventListener('orientationchange', handleOrientation);
-    return () => {
-      window.removeEventListener('resize', handleOrientation);
-      window.removeEventListener('orientationchange', handleOrientation);
-    };
-  }, [isLongVideo, compactControls]);
 
   const launchMidRollAd = (bucketIndex: number) => {
     const ad = LOCAL_ADS[bucketIndex % LOCAL_ADS.length];
@@ -360,37 +347,8 @@ export function VideoPlayerSurface({
     dragStartYRef.current = null;
   };
 
-  const toggleLandscapeFullscreen = async () => {
-    const next = !landscapeFullscreen;
-    setLandscapeFullscreen(next);
-    try {
-      const orientation = screen.orientation as ScreenOrientation & {
-        lock?: (mode: string) => Promise<void>;
-        unlock?: () => void;
-      };
-      if (next) {
-        if (containerRef.current && !document.fullscreenElement) {
-          await containerRef.current.requestFullscreen?.().catch(() => {});
-        }
-        await orientation?.lock?.('landscape').catch(() => {});
-      } else {
-        orientation?.unlock?.();
-        if (document.fullscreenElement) {
-          await document.exitFullscreen().catch(() => {});
-        }
-      }
-    } catch {
-      // CSS wide fullscreen overlay remains active cleanly
-    }
-  };
-
   const handleFullscreen = () => {
-    if (!containerRef.current) return;
-    if (document.fullscreenElement) {
-      document.exitFullscreen().catch(() => {});
-    } else {
-      containerRef.current.requestFullscreen?.().catch(() => {});
-    }
+    void toggleLandscapeFullscreen();
   };
 
   const progressPct =
@@ -403,7 +361,8 @@ export function VideoPlayerSurface({
         ? 'contrast-[1.06] saturate-[1.08]'
         : '';
 
-  const mediaTransform = `scale(${(zoom * wideStretch).toFixed(3)}, ${zoom.toFixed(3)})`;
+  const effectiveZoom = landscapeFullscreen ? Math.max(zoom, coverScale) : zoom;
+  const mediaTransform = `scale(${(effectiveZoom * wideStretch).toFixed(3)}, ${effectiveZoom.toFixed(3)})`;
 
   const handleSeek = (nextSec: number) => {
     const clamped = Math.max(0, Math.min(video.durationSec, nextSec));
@@ -421,26 +380,28 @@ export function VideoPlayerSurface({
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
         style={
-          !landscapeFullscreen && extraHeightPx > 0
-            ? { paddingBottom: `${extraHeightPx}px` }
-            : undefined
+          landscapeFullscreen
+            ? fullscreenStageStyle
+            : extraHeightPx > 0
+              ? { paddingBottom: `${extraHeightPx}px` }
+              : undefined
         }
         className={`${
           landscapeFullscreen
-            ? 'fixed inset-0 z-50 w-screen h-screen bg-black'
-            : `relative w-full ${extraHeightPx === 0 ? aspectClass : 'aspect-video'} bg-[#1F070E]`
+            ? 'bg-black flex items-center justify-center'
+            : `relative w-full ${extraHeightPx === 0 ? aspectClass : 'aspect-video'} bg-black`
         } overflow-hidden select-none transition-[padding] duration-75`}
       >
-        {/* 1) YouTube Trial Embed Video */}
+        {/* 1) YouTube Embed Video — Edge-to-Edge with Zero Black Bars in Landscape! */}
         {video.youtubeId ? (
           <div
             className={`w-full h-full transition-transform duration-150 ${qualityFilterClass}`}
             style={{ transform: mediaTransform }}
           >
             <iframe
-              src={`https://www.youtube.com/embed/${video.youtubeId}?autoplay=${autoPlay ? 1 : 0}&mute=${effectiveMainMuted ? 1 : 0}&playsinline=1&rel=0`}
+              src={`https://www.youtube.com/embed/${video.youtubeId}?autoplay=${autoPlay ? 1 : 0}&mute=${effectiveMainMuted ? 1 : 0}&playsinline=1&rel=0&modestbranding=1`}
               title={video.title}
-              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen; web-share"
               allowFullScreen
               className="w-full h-full border-0"
             />

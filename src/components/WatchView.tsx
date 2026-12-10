@@ -111,14 +111,13 @@ export function WatchView({
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,780px)_310px] gap-5 items-start justify-center">
         <div className="w-full space-y-4">
           {/* STICKY PINNED LONG VIDEO + STICKY PINNED AD DIRECTLY BENEATH IT!
-              While the user scrolls up & down through description, comments & Up Next videos below,
-              NEITHER the playing video NOR the ad right beneath it scrolls away! */}
+              No backdrop-blur on sticky wrapper so position:fixed landscape fullscreen covers 100% viewport cleanly! */}
           <div
-            className={`sticky z-30 space-y-2 pb-2 bg-[#FDE8EC]/95 backdrop-blur-md transition-[top] duration-200 ${
-              uiVisible ? 'top-[68px]' : 'top-1'
+            className={`sticky z-30 -mx-3 sm:mx-0 space-y-2 pb-2 bg-[#FDE8EC] transition-[top] duration-200 ${
+              uiVisible ? 'top-[64px] sm:top-[68px]' : 'top-0 sm:top-1'
             }`}
           >
-            <div className="w-full rounded-2xl overflow-hidden shadow-[0_14px_34px_rgba(136,19,55,0.22)] border border-[#FDA4AF]/75 bg-[#1F070E]">
+            <div className="w-full sm:rounded-2xl overflow-hidden shadow-[0_14px_34px_rgba(136,19,55,0.22)] sm:border border-[#FDA4AF]/75 bg-black">
               <VideoPlayerSurface
                 video={video}
                 uiVisible={uiVisible}
@@ -133,14 +132,16 @@ export function WatchView({
             </div>
 
             {/* Pinned Ad fixed directly beneath the playing long video — never moves away while scrolling! */}
-            <LocalAdBanner
-              ad={ad}
-              city={city}
-              variant="slim"
-              positionLabel="Pinned Below Video"
-              uiVisible={uiVisible}
-              onAction={onAdAction}
-            />
+            <div className="px-3 sm:px-0">
+              <LocalAdBanner
+                ad={ad}
+                city={city}
+                variant="slim"
+                positionLabel="Pinned Below Video"
+                uiVisible={uiVisible}
+                onAction={onAdAction}
+              />
+            </div>
           </div>
 
           {/* Scrollable Content Below Pinned Video & Pinned Ad */}

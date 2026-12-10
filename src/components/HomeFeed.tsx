@@ -15,6 +15,7 @@ import {
 } from '../data/initialData';
 import { LocalAd, VideoItem } from '../types';
 import { LocalAdBanner } from './LocalAdBanner';
+import { MoviesSection } from './MoviesSection';
 import { VideoPlayerSurface } from './VideoPlayerSurface';
 
 interface HomeFeedProps {
@@ -98,6 +99,9 @@ export function HomeFeed({
 
   return (
     <div className="space-y-4">
+      {/* MOVIES Section at the very top of Home Page — 10 Embedded Official YouTube Trailers */}
+      <MoviesSection uiVisible={uiVisible} />
+
       {/* Category Scroller + Sort Mode Bar (hides cleanly on 1-tap!) */}
       <div
         aria-hidden={!uiVisible}
@@ -169,11 +173,11 @@ export function HomeFeed({
             const pinnedAd = ads[0];
             return (
               <div
-                className={`sticky z-30 space-y-2 pb-2 bg-[#FDE8EC]/95 backdrop-blur-md transition-[top] duration-200 ${
-                  uiVisible ? 'top-[68px]' : 'top-1'
+                className={`sticky z-30 -mx-3 sm:mx-0 space-y-2 pb-2 bg-[#FDE8EC] transition-[top] duration-200 ${
+                  uiVisible ? 'top-[64px] sm:top-[68px]' : 'top-0 sm:top-1'
                 }`}
               >
-                <div className="w-full rounded-2xl overflow-hidden bg-[#260711] shadow-[0_14px_34px_rgba(136,19,55,0.24)] border border-[#FDA4AF]/75">
+                <div className="w-full sm:rounded-2xl overflow-hidden bg-black shadow-[0_14px_34px_rgba(136,19,55,0.24)] sm:border border-[#FDA4AF]/75">
                   <VideoPlayerSurface
                     video={activeInlineVideo}
                     uiVisible={uiVisible}
@@ -246,14 +250,16 @@ export function HomeFeed({
 
                 {/* Pinned Ad directly beneath the playing long video — never moves while scrolling! */}
                 {pinnedAd && (
-                  <LocalAdBanner
-                    ad={pinnedAd}
-                    city={city}
-                    variant="slim"
-                    positionLabel="Pinned Below Video"
-                    uiVisible={uiVisible}
-                    onAction={onAdAction}
-                  />
+                  <div className="px-3 sm:px-0">
+                    <LocalAdBanner
+                      ad={pinnedAd}
+                      city={city}
+                      variant="slim"
+                      positionLabel="Pinned Below Video"
+                      uiVisible={uiVisible}
+                      onAction={onAdAction}
+                    />
+                  </div>
                 )}
               </div>
             );
