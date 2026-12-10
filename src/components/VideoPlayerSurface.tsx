@@ -578,6 +578,21 @@ export function VideoPlayerSurface({
           </div>
         )}
 
+        {/* Video ke upar Full Screen Button (#ff5722) */}
+        {isLongVideo && !compactControls && !landscapeFullscreen && (
+          <button
+            type="button"
+            data-interactive="true"
+            onClick={(e) => {
+              e.stopPropagation();
+              handleFullscreen();
+            }}
+            className="absolute bottom-[15px] right-[15px] bg-[#ff5722] hover:bg-[#e64a19] text-white border-0 px-[18px] py-[10px] rounded-[20px] text-xs sm:text-sm font-bold shadow-lg z-[999] cursor-pointer active:scale-95 transition-transform"
+          >
+            Full Screen
+          </button>
+        )}
+
         {/* Measured Scrim (vanishes completely in Landscape Fullscreen so ONLY video is visible!) */}
         {!video.youtubeId && (
           <div

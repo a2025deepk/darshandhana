@@ -305,6 +305,7 @@ export function MoviesSection({ uiVisible }: MoviesSectionProps) {
       {/* YouTube-Style Full-Width 16:9 Portrait Player -> True Landscape Fullscreen (No Zoom / No Cropping!) */}
       <div className="w-full sm:max-w-3xl sm:mx-auto sm:rounded-2xl overflow-hidden bg-[#FFF5F7] sm:border border-[#FDA4AF]/70 sm:shadow-md">
         <div
+          id="myVideo"
           ref={playerBoxRef}
           data-interactive="true"
           data-landscape-stage={
@@ -359,6 +360,21 @@ export function MoviesSection({ uiVisible }: MoviesSectionProps) {
               <div className="absolute top-3 left-3 px-2.5 py-1 rounded-lg bg-black/65 backdrop-blur-sm text-[11px] font-bold text-white">
                 YouTube Embed · {selectedMovie.studio}
               </div>
+            </button>
+          )}
+
+          {/* Video ke upar Full Screen Button (#ff5722) */}
+          {!isLandscapeFullscreen && (
+            <button
+              type="button"
+              data-interactive="true"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleRotateButton();
+              }}
+              className="absolute bottom-[15px] right-[15px] bg-[#ff5722] hover:bg-[#e64a19] text-white border-0 px-[18px] py-[10px] rounded-[20px] text-xs sm:text-sm font-bold shadow-lg z-[999] cursor-pointer active:scale-95 transition-transform"
+            >
+              Full Screen
             </button>
           )}
         </div>
