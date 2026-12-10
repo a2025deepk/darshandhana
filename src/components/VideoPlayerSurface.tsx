@@ -80,10 +80,9 @@ export function VideoPlayerSurface({
   const isLongVideo = video.format === 'full';
   const adPlaying = activeMidRollAd !== null && adRemainingSec > 0;
 
-  // YouTube-style Auto-Landscape Fullscreen (ALWAYS Chauda/Landscape 100% W x 100% H, NEVER Portrait!)
+  // YouTube-style Auto-Landscape Fullscreen (Uncropped object-contain, NO auto-zoom!)
   const {
     isLandscapeFullscreen: landscapeFullscreen,
-    coverScale,
     fullscreenStageStyle,
     toggleLandscapeFullscreen,
   } = useAutoLandscapePlayer({
@@ -361,8 +360,10 @@ export function VideoPlayerSurface({
         ? 'contrast-[1.06] saturate-[1.08]'
         : '';
 
-  const effectiveZoom = landscapeFullscreen ? Math.max(zoom, coverScale) : zoom;
-  const mediaTransform = `scale(${(effectiveZoom * wideStretch).toFixed(3)}, ${effectiveZoom.toFixed(3)})`;
+  const mediaTransform =
+    zoom === 1 && wideStretch === 1
+      ? undefined
+      : `scale(${(zoom * wideStretch).toFixed(3)}, ${zoom.toFixed(3)})`;
 
   const handleSeek = (nextSec: number) => {
     const clamped = Math.max(0, Math.min(video.durationSec, nextSec));
@@ -392,14 +393,14 @@ export function VideoPlayerSurface({
             : `relative w-full ${extraHeightPx === 0 ? aspectClass : 'aspect-video'} bg-black`
         } overflow-hidden select-none transition-[padding] duration-75`}
       >
-        {/* 1) YouTube Embed Video — Edge-to-Edge with Zero Black Bars in Landscape! */}
+        {/* 1) YouTube Embed Video — Uncropped 100% Full Frame (No Auto Zoom!) */}
         {video.youtubeId ? (
           <div
-            className={`w-full h-full transition-transform duration-150 ${qualityFilterClass}`}
-            style={{ transform: mediaTransform }}
+            className={`w-full h-full bg-black transition-transform duration-150 ${qualityFilterClass}`}
+            style={mediaTransform ? { transform: mediaTransform } : undefined}
           >
             <iframe
-              src={`https://www.youtube.com/embed/${video.youtubeId}?autoplay=${autoPlay ? 1 : 0}&mute=${effectiveMainMuted ? 1 : 0}&playsinline=1&rel=0&modestbranding=1`}
+              src={`https://www.youtube.com/embed/${video.youtubeId}?autoplay=${autoPlay ? 1 : 0}&mute=${effectiveMainMuted ? 1 : 0}&playsinline=1&rel=0&modestbranding=1&fs=1`}
               title={video.title}
               allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen; web-share"
               allowFullScreen
@@ -407,7 +408,7 @@ export function VideoPlayerSurface({
             />
           </div>
         ) : video.videoUrl ? (
-          /* 2) Real Recorded / Uploaded HTML5 Video */
+          /* 2) Real Recorded / Uploaded HTML5 Video — object-fit: contain so nothing is cropped! */
           <video
             ref={videoElRef}
             src={video.videoUrl}
@@ -415,22 +416,20 @@ export function VideoPlayerSurface({
             loop
             playsInline
             onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
-            className={`w-full h-full object-cover transition-transform duration-150 ${qualityFilterClass}`}
-            style={{ transform: mediaTransform }}
+            className={`w-full h-full object-contain bg-black transition-transform duration-150 ${qualityFilterClass}`}
+            style={mediaTransform ? { transform: mediaTransform } : undefined}
           />
         ) : (
-          /* 3) Live Animated Curated Video Scene (keeps playing during mid-roll ad!) */
+          /* 3) Curated Video Scene — object-fit: contain (no cropping / no auto zoom!) */
           <div
-            className={`relative w-full h-full overflow-hidden transition-transform duration-150 ${qualityFilterClass}`}
-            style={{ transform: mediaTransform }}
+            className={`relative w-full h-full bg-black overflow-hidden transition-transform duration-150 ${qualityFilterClass}`}
+            style={mediaTransform ? { transform: mediaTransform } : undefined}
           >
             <img
               src={video.thumbnail}
               alt={video.title}
               referrerPolicy="no-referrer"
-              className={`w-full h-full object-cover ${
-                isPlaying ? 'animate-ken-burns' : 'animate-ken-burns-paused'
-              }`}
+              className="w-full h-full object-contain bg-black"
             />
             {isPlaying && (
               <div

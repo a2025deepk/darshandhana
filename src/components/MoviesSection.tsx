@@ -166,10 +166,9 @@ export function MoviesSection({ uiVisible }: MoviesSectionProps) {
   const railRef = useRef<HTMLDivElement | null>(null);
   const playerBoxRef = useRef<HTMLDivElement | null>(null);
 
-  // YouTube-style Auto-Landscape Fullscreen (ALWAYS Chauda/Landscape 100% W x 100% H, NEVER Portrait!)
+  // YouTube-style Auto-Landscape Fullscreen (Uncropped 100% video frame, hides nav bars & triggers native fullscreen!)
   const {
     isLandscapeFullscreen,
-    coverScale,
     fullscreenStageStyle,
     toggleLandscapeFullscreen,
   } = useAutoLandscapePlayer({
@@ -272,7 +271,7 @@ export function MoviesSection({ uiVisible }: MoviesSectionProps) {
         </div>
       </div>
 
-      {/* YouTube-Style Full-Width 16:9 Portrait Player -> True Chauda (Landscape) 100% W x 100% H Fullscreen! */}
+      {/* YouTube-Style Full-Width 16:9 Portrait Player -> True Landscape Fullscreen (No Zoom / No Cropping!) */}
       <div className="w-full sm:max-w-3xl sm:mx-auto sm:rounded-2xl overflow-hidden bg-[#FFF5F7] sm:border border-[#FDA4AF]/70 sm:shadow-md">
         <div
           ref={playerBoxRef}
@@ -285,17 +284,10 @@ export function MoviesSection({ uiVisible }: MoviesSectionProps) {
         >
           {isPlaying ? (
             <>
-              <div
-                className="w-full h-full transition-transform duration-150"
-                style={
-                  isLandscapeFullscreen
-                    ? { transform: `scale(${coverScale})` }
-                    : undefined
-                }
-              >
+              <div className="w-full h-full flex items-center justify-center bg-black">
                 <iframe
                   key={selectedMovie.youtubeId}
-                  src={`https://www.youtube.com/embed/${selectedMovie.youtubeId}?autoplay=1&rel=0&modestbranding=1&playsinline=1`}
+                  src={`https://www.youtube.com/embed/${selectedMovie.youtubeId}?autoplay=1&rel=0&modestbranding=1&playsinline=1&fs=1`}
                   title={selectedMovie.title}
                   className="w-full h-full border-0"
                   allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen; web-share"
@@ -346,15 +338,15 @@ export function MoviesSection({ uiVisible }: MoviesSectionProps) {
               type="button"
               onClick={() => setIsPlaying(true)}
               aria-label={`Play ${selectedMovie.title}`}
-              className="relative w-full h-full group cursor-pointer block text-left"
+              className="relative w-full h-full group cursor-pointer block text-left bg-black"
             >
               <img
                 src={`https://i.ytimg.com/vi/${selectedMovie.youtubeId}/hqdefault.jpg`}
                 alt={selectedMovie.title}
                 referrerPolicy="no-referrer"
-                className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+                className="w-full h-full object-contain bg-black"
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-black/20" />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/15 to-black/15" />
               <div className="absolute inset-0 flex items-center justify-center">
                 <span className="w-16 h-16 rounded-full bg-[#E11D48]/95 group-hover:bg-[#BE123C] text-white shadow-2xl flex items-center justify-center transition-transform group-hover:scale-110">
                   <Play className="w-7 h-7 fill-white ml-1" />

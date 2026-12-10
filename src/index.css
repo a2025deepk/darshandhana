@@ -106,3 +106,21 @@
     animation: none;
   }
 }
+
+/* True Full Screen Video Mode: hide all app headers, nav bars & chrome so video gets 100% screen */
+html[data-video-fullscreen="true"],
+html[data-video-fullscreen="true"] body {
+  background-color: #000000 !important;
+  overflow: hidden !important;
+  height: 100% !important;
+}
+
+html[data-video-fullscreen="true"] header,
+html[data-video-fullscreen="true"] nav[aria-label="Mobile navigation"],
+html[data-video-fullscreen="true"] aside,
+html[data-video-fullscreen="true"] [role="status"] {
+  display: none !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+

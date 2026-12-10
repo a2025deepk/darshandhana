@@ -5,6 +5,19 @@ interface UseAutoLandscapePlayerOptions {
   containerRef: React.RefObject<HTMLDivElement | null>;
 }
 
+interface VendorFullscreenElement extends HTMLElement {
+  webkitRequestFullscreen?: () => Promise<void> | void;
+  mozRequestFullScreen?: () => Promise<void> | void;
+  msRequestFullscreen?: () => Promise<void> | void;
+}
+
+interface VendorFullscreenDocument extends Document {
+  webkitFullscreenElement?: Element | null;
+  webkitExitFullscreen?: () => Promise<void> | void;
+  mozCancelFullScreen?: () => Promise<void> | void;
+  msExitFullscreen?: () => Promise<void> | void;
+}
+
 function getViewportSize() {
   if (typeof window === 'undefined') return { w: 1280, h: 720 };
   return {
@@ -25,47 +38,78 @@ function isMobileLandscapeViewport(): boolean {
   return isCoarsePointer ? h <= 700 : isCompactHeight;
 }
 
-/**
- * Always computes Landscape (Chauda) cover scale using (longEdge / shortEdge)
- * so a 16:9 trailer/video NEVER crops into a vertical Portrait Short-video frame,
- * and ALWAYS fills 100% Width & 100% Height in Landscape with ZERO black bars.
- */
-function computeLandscapeCoverScale(): number {
-  const { w, h } = getViewportSize();
-  if (w <= 0 || h <= 0) return 1;
-  const longEdge = Math.max(w, h);
-  const shortEdge = Math.min(w, h);
-  const landscapeRatio = longEdge / shortEdge;
-  const targetRatio = 16 / 9;
-  const rawScale =
-    landscapeRatio > targetRatio
-      ? landscapeRatio / targetRatio
-      : targetRatio / landscapeRatio;
-  return Number((Math.max(1, rawScale) * 1.02).toFixed(3));
+async function enterNativeFullscreen(el: HTMLElement | null) {
+  const target = (el ?? document.documentElement) as VendorFullscreenElement;
+  try {
+    if (target.requestFullscreen) {
+      await target.requestFullscreen({ navigationUI: 'hide' }).catch(() => target.requestFullscreen());
+    } else if (target.webkitRequestFullscreen) {
+      await target.webkitRequestFullscreen();
+    } else if (target.mozRequestFullScreen) {
+      await target.mozRequestFullScreen();
+    } else if (target.msRequestFullscreen) {
+      await target.msRequestFullscreen();
+    }
+  } catch {
+    // Fallback to full-viewport CSS layer cleanly
+  }
 }
 
+async function exitNativeFullscreen() {
+  const doc = document as VendorFullscreenDocument;
+  try {
+    if (doc.fullscreenElement && doc.exitFullscreen) {
+      await doc.exitFullscreen();
+    } else if (doc.webkitFullscreenElement && doc.webkitExitFullscreen) {
+      await doc.webkitExitFullscreen();
+    } else if (doc.mozCancelFullScreen) {
+      await doc.mozCancelFullScreen();
+    } else if (doc.msExitFullscreen) {
+      await doc.msExitFullscreen();
+    }
+  } catch {
+    // Ignore exit errors
+  }
+}
+
+/**
+ * YouTube-style Landscape Fullscreen controller:
+ * - NO automatic zoom or cropping (object-fit: contain / 100% uncropped video frame)
+ * - Portrait phone -> 16:9 Full Width at top
+ * - Phone rotated sideways -> automatically opens Full Screen Landscape
+ * - Hides all app headers, bottom navigation bars, and requests native Android/WebView fullscreen
+ *   so system navigation buttons & WebView banners stay hidden during Full Screen
+ */
 export function useAutoLandscapePlayer({
   enabled,
   containerRef,
 }: UseAutoLandscapePlayerOptions) {
   const [isLandscapeFullscreen, setIsLandscapeFullscreen] = useState(false);
   const [needsCssRotate90, setNeedsCssRotate90] = useState(false);
-  const [coverScale, setCoverScale] = useState(1);
 
-  // Track whether the user tapped the manual button while in portrait vs physical phone rotation
   const manualLockedRef = useRef(false);
   const sawPhysicalLandscapeRef = useRef(false);
 
-  // Lock background body scroll while in fullscreen
+  // Toggle global fullscreen flag on <html> so ALL app nav/header chrome hides completely
   useEffect(() => {
-    if (!isLandscapeFullscreen) return;
-    const prevOverflow = document.body.style.overflow;
+    if (!isLandscapeFullscreen) {
+      document.documentElement.removeAttribute('data-video-fullscreen');
+      return;
+    }
+
+    document.documentElement.setAttribute('data-video-fullscreen', 'true');
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
     document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+
     const { w, h } = getViewportSize();
     setNeedsCssRotate90(h > w);
-    setCoverScale(computeLandscapeCoverScale());
+
     return () => {
-      document.body.style.overflow = prevOverflow;
+      document.documentElement.removeAttribute('data-video-fullscreen');
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevHtmlOverflow;
     };
   }, [isLandscapeFullscreen]);
 
@@ -88,30 +132,21 @@ export function useAutoLandscapePlayer({
         manualLockedRef.current = false;
         setIsLandscapeFullscreen(true);
         setNeedsCssRotate90(false);
-        setCoverScale(computeLandscapeCoverScale());
-        if (containerRef.current && !document.fullscreenElement) {
-          containerRef.current.requestFullscreen?.().catch(() => {});
+        if (!document.fullscreenElement) {
+          void enterNativeFullscreen(containerRef.current);
         }
       } else if (!physicallyLandscape) {
-        // Phone is upright (Portrait)
         if (manualLockedRef.current && !sawPhysicalLandscapeRef.current) {
-          // User tapped Full Screen button while phone is portrait -> rotate 90deg into Chauda Landscape!
           setNeedsCssRotate90(true);
-          setCoverScale(computeLandscapeCoverScale());
         } else {
-          // Phone rotated back upright from landscape -> shrink back to 16:9 top player!
           manualLockedRef.current = false;
           sawPhysicalLandscapeRef.current = false;
           setIsLandscapeFullscreen(false);
           setNeedsCssRotate90(false);
-          if (document.fullscreenElement) {
-            document.exitFullscreen().catch(() => {});
-          }
+          void exitNativeFullscreen();
         }
       } else {
-        // Desktop wide screen in manual fullscreen
         setNeedsCssRotate90(false);
-        setCoverScale(computeLandscapeCoverScale());
       }
     };
 
@@ -121,11 +156,12 @@ export function useAutoLandscapePlayer({
         : null;
 
     const handleFullscreenChange = () => {
-      if (!document.fullscreenElement && !isMobileLandscapeViewport() && !manualLockedRef.current) {
+      const doc = document as VendorFullscreenDocument;
+      const inNative = Boolean(doc.fullscreenElement || doc.webkitFullscreenElement);
+      if (!inNative && !isMobileLandscapeViewport() && !manualLockedRef.current) {
         setIsLandscapeFullscreen(false);
         setNeedsCssRotate90(false);
       }
-      setCoverScale(computeLandscapeCoverScale());
     };
 
     window.addEventListener('resize', syncOrientation);
@@ -133,6 +169,7 @@ export function useAutoLandscapePlayer({
     screen.orientation?.addEventListener?.('change', syncOrientation);
     mql?.addEventListener?.('change', syncOrientation);
     document.addEventListener('fullscreenchange', handleFullscreenChange);
+    document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
 
     syncOrientation();
 
@@ -142,6 +179,7 @@ export function useAutoLandscapePlayer({
       screen.orientation?.removeEventListener?.('change', syncOrientation);
       mql?.removeEventListener?.('change', syncOrientation);
       document.removeEventListener('fullscreenchange', handleFullscreenChange);
+      document.removeEventListener('webkitfullscreenchange', handleFullscreenChange);
     };
   }, [enabled, containerRef]);
 
@@ -154,19 +192,14 @@ export function useAutoLandscapePlayer({
       sawPhysicalLandscapeRef.current = w > h;
       setIsLandscapeFullscreen(true);
       setNeedsCssRotate90(h > w);
-      setCoverScale(computeLandscapeCoverScale());
       try {
         const orientation = screen.orientation as ScreenOrientation & {
           lock?: (mode: string) => Promise<void>;
         };
-        if (containerRef.current && !document.fullscreenElement) {
-          await containerRef.current.requestFullscreen?.().catch(() => {});
-        }
+        await enterNativeFullscreen(containerRef.current);
         await orientation?.lock?.('landscape').catch(() => {});
-        // Re-check if native lock actually rotated the viewport to landscape
         const after = getViewportSize();
         setNeedsCssRotate90(after.h > after.w);
-        setCoverScale(computeLandscapeCoverScale());
       } catch {
         // CSS 90deg landscape rotation fallback stays active cleanly
       }
@@ -180,16 +213,13 @@ export function useAutoLandscapePlayer({
           unlock?: () => void;
         };
         orientation?.unlock?.();
-        if (document.fullscreenElement) {
-          await document.exitFullscreen().catch(() => {});
-        }
+        await exitNativeFullscreen();
       } catch {
         // Ignore unlock errors
       }
     }
   }, [isLandscapeFullscreen, containerRef]);
 
-  // Exact CSS styles for the fullscreen stage: ALWAYS Chauda (Landscape) 100% W x 100% H!
   const fullscreenStageStyle: React.CSSProperties | undefined = isLandscapeFullscreen
     ? needsCssRotate90
       ? {
@@ -199,21 +229,20 @@ export function useAutoLandscapePlayer({
           width: '100dvh',
           height: '100vw',
           transform: 'translate(-50%, -50%) rotate(90deg)',
-          zIndex: 100,
+          zIndex: 99999,
         }
       : {
           position: 'fixed',
           inset: 0,
           width: '100vw',
           height: '100dvh',
-          zIndex: 100,
+          zIndex: 99999,
         }
     : undefined;
 
   return {
     isLandscapeFullscreen,
     needsCssRotate90,
-    coverScale,
     fullscreenStageStyle,
     toggleLandscapeFullscreen,
   };
