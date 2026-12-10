@@ -110,12 +110,13 @@
 /* True Immersive Full Screen Video Mode: hide all app headers, nav bars & chrome so video gets 100% edge-to-edge screen */
 html[data-video-fullscreen="true"],
 html[data-video-fullscreen="true"] body {
-  background-color: #000000 !important;
+  background: #000000 !important;
   overflow: hidden !important;
   width: 100% !important;
   height: 100% !important;
   margin: 0 !important;
   padding: 0 !important;
+  box-sizing: border-box !important;
   touch-action: manipulation;
 }
 
@@ -126,6 +127,31 @@ html[data-video-fullscreen="true"] [role="status"] {
   display: none !important;
   visibility: hidden !important;
   pointer-events: none !important;
+}
+
+/* Fullscreen Stage & Video/Iframe sizing: width 100vw, height 100vh, object-fit: contain, display: block, background: #000 */
+html[data-video-fullscreen="true"] [data-landscape-stage="landscape"] video,
+html[data-video-fullscreen="true"] [data-landscape-stage="landscape"] iframe {
+  width: 100vw !important;
+  height: 100vh !important;
+  object-fit: contain !important;
+  display: block !important;
+  background: #000000 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  box-sizing: border-box !important;
+}
+
+html[data-video-fullscreen="true"] [data-landscape-stage="rotated"] video,
+html[data-video-fullscreen="true"] [data-landscape-stage="rotated"] iframe {
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: contain !important;
+  display: block !important;
+  background: #000000 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  box-sizing: border-box !important;
 }
 
 /* Native Android / Browser Immersive Fullscreen element fills 100vw x 100vh and centers video perfectly */
@@ -139,9 +165,24 @@ html[data-video-fullscreen="true"] [role="status"] {
   display: flex !important;
   align-items: center !important;
   justify-content: center !important;
-  background-color: #000000 !important;
+  background: #000000 !important;
   margin: 0 !important;
   padding: 0 !important;
+  box-sizing: border-box !important;
+  overflow: hidden !important;
+}
+
+:fullscreen:not([data-force-landscape="true"]) video,
+:-webkit-full-screen:not([data-force-landscape="true"]) video,
+:-moz-full-screen:not([data-force-landscape="true"]) video,
+:fullscreen:not([data-force-landscape="true"]) iframe,
+:-webkit-full-screen:not([data-force-landscape="true"]) iframe,
+:-moz-full-screen:not([data-force-landscape="true"]) iframe {
+  width: 100vw !important;
+  height: 100vh !important;
+  object-fit: contain !important;
+  display: block !important;
+  background: #000000 !important;
 }
 
 /* Force Landscape (Chauda) Full Screen using universal 100vh x 100vw (works on all Android WebViews when Auto-Rotate is OFF) */
@@ -161,15 +202,31 @@ html[data-video-fullscreen="true"] [role="status"] {
   display: flex !important;
   align-items: center !important;
   justify-content: center !important;
-  background-color: #000000 !important;
+  background: #000000 !important;
   transform: translate(-50%, -50%) rotate(90deg) !important;
   transform-origin: center center !important;
   margin: 0 !important;
   padding: 0 !important;
+  box-sizing: border-box !important;
+  overflow: hidden !important;
+}
+
+:fullscreen[data-force-landscape="true"] video,
+:-webkit-full-screen[data-force-landscape="true"] video,
+:-moz-full-screen[data-force-landscape="true"] video,
+:fullscreen[data-force-landscape="true"] iframe,
+:-webkit-full-screen[data-force-landscape="true"] iframe,
+:-moz-full-screen[data-force-landscape="true"] iframe {
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: contain !important;
+  display: block !important;
+  background: #000000 !important;
 }
 
 ::backdrop {
   background-color: #000000 !important;
 }
+
 
 

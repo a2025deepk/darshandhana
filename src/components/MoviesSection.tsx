@@ -282,6 +282,13 @@ export function MoviesSection({ uiVisible }: MoviesSectionProps) {
       <div className="w-full sm:max-w-3xl sm:mx-auto sm:rounded-2xl overflow-hidden bg-[#FFF5F7] sm:border border-[#FDA4AF]/70 sm:shadow-md">
         <div
           ref={playerBoxRef}
+          data-landscape-stage={
+            isLandscapeFullscreen && !iframeOwnsFullscreen
+              ? fullscreenStageStyle?.transform
+                ? 'rotated'
+                : 'landscape'
+              : undefined
+          }
           style={fullscreenStageStyle}
           className={
             isLandscapeFullscreen && !iframeOwnsFullscreen

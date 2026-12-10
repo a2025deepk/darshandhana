@@ -429,6 +429,13 @@ export function VideoPlayerSurface({
     <div className="w-full">
       <div
         ref={containerRef}
+        data-landscape-stage={
+          landscapeFullscreen && !iframeOwnsFullscreen
+            ? fullscreenStageStyle?.transform
+              ? 'rotated'
+              : 'landscape'
+            : undefined
+        }
         onClick={handleFullscreenSurfaceClick}
         style={
           landscapeFullscreen && !iframeOwnsFullscreen
@@ -461,15 +468,16 @@ export function VideoPlayerSurface({
             onFlashZoomToast={flashZoomToast}
           />
         ) : video.videoUrl ? (
-          /* 2) Real Recorded / Uploaded HTML5 Video — centered object-fit: contain so nothing is cropped! */
+          /* 2) Real Recorded / Uploaded HTML5 Video — centered object-fit: contain, display: block, black background */
           <video
             ref={videoElRef}
             src={video.videoUrl}
             poster={video.thumbnail}
+            autoPlay={autoPlay}
             loop
             playsInline
             onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
-            className={`w-full h-full object-contain object-center origin-center bg-black transition-transform duration-150 ${qualityFilterClass}`}
+            className={`block w-full h-full object-contain object-center origin-center bg-black transition-transform duration-150 ${qualityFilterClass}`}
             style={mediaTransform ? { transform: mediaTransform } : undefined}
           />
         ) : (
