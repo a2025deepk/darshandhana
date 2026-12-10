@@ -274,12 +274,9 @@ export function YouTubePinchEmbed({
   const gestureLayerRef = useRef<HTMLDivElement | null>(null);
   const ytPlayerRef = useRef<YTPlayerInstance | null>(null);
   const hideTimerRef = useRef<number | null>(null);
-  const autoplayCheckTimersRef = useRef<number[]>([]);
   const bufferingTimerRef = useRef<number | null>(null);
-  const mountedAtRef = useRef<number>(Date.now());
   const userPausedRef = useRef<boolean>(false);
   const userExplicitlyMutedRef = useRef<boolean>(muted);
-  const autoMutedByBrowserRef = useRef<boolean>(false);
 
   const effectiveYouTubeQuality = qualityPref === 'auto' ? youtubeQuality : qualityPref;
   const effectiveYouTubeQualityRef = useRef(effectiveYouTubeQuality);
@@ -312,13 +309,6 @@ export function YouTubePinchEmbed({
   onEnterFullscreenRef.current = onEnterFullscreen;
   onExitFullscreenRef.current = onExitFullscreen;
 
-  const clearAutoplayTimers = useCallback(() => {
-    for (const id of autoplayCheckTimersRef.current) {
-      window.clearTimeout(id);
-    }
-    autoplayCheckTimersRef.current = [];
-  }, []);
-
   const scheduleAutoHide = useCallback((ms = 2600) => {
     if (hideTimerRef.current) {
       window.clearTimeout(hideTimerRef.current);
@@ -348,7 +338,6 @@ export function YouTubePinchEmbed({
     (ensurePlaying = true) => {
       unlockMobileAudioContext();
       userExplicitlyMutedRef.current = false;
-      autoMutedByBrowserRef.current = false;
       setIsMuted(false);
 
       const p = ytPlayerRef.current;
@@ -399,7 +388,7 @@ export function YouTubePinchEmbed({
     if (muted) {
       ytPlayerRef.current?.mute?.();
       sendPostMessageCommand('mute');
-    } else if (!userExplicitlyMutedRef.current && !autoMutedByBrowserRef.current) {
+    } else if (!userExplicitlyMutedRef.current) {
       ytPlayerRef.current?.unMute?.();
       ytPlayerRef.current?.setVolume?.(100);
       sendPostMessageCommand('unMute');
@@ -434,19 +423,16 @@ export function YouTubePinchEmbed({
   // Attach official YouTube IFrame Player API to the iframe whenever video link changes
   useEffect(() => {
     let cancelled = false;
-    mountedAtRef.current = Date.now();
     userPausedRef.current = false;
     userExplicitlyMutedRef.current = muted;
-    autoMutedByBrowserRef.current = false;
 
     setCurrentTime(0);
     setDuration(0);
     setHasStartedPlayback(false);
-    setIsPlaying(autoplay);
+    setIsPlaying(false);
     setIsMuted(muted);
     setControlsVisible(true);
     setSettingsOpen(false);
-    clearAutoplayTimers();
 
     const mountPlayer = async () => {
       try {
@@ -454,21 +440,6 @@ export function YouTubePinchEmbed({
         if (cancelled || !iframeRef.current) return;
 
         ytPlayerRef.current = null;
-
-        const fallbackToMutedAutoplay = (target: YTPlayerInstance) => {
-          if (cancelled || userPausedRef.current) return;
-          try {
-            const st = target.getPlayerState?.();
-            if (st !== 1) {
-              autoMutedByBrowserRef.current = true;
-              target.mute();
-              setIsMuted(true);
-              target.playVideo();
-            }
-          } catch {
-            // Ignore state check error
-          }
-        };
 
         const player = new YT.Player(iframeRef.current, {
           events: {
@@ -489,25 +460,14 @@ export function YouTubePinchEmbed({
                 event.target.mute();
                 setIsMuted(true);
               } else {
+                // Keep sound ON at 100% — NEVER auto-mute while a mobile browser prompt (e.g. Continue playback) is waiting!
                 event.target.unMute();
+                event.target.setVolume?.(100);
                 setIsMuted(false);
               }
 
               if (autoplay) {
                 event.target.playVideo();
-                // Check at 750ms and 1700ms: if mobile Chrome blocked unmuted autoplay on a shared link,
-                // start smoothly with muted autoplay + clear "Sound On" button so video NEVER freezes at 0:01!
-                clearAutoplayTimers();
-                const t1 = window.setTimeout(() => {
-                  const st = event.target.getPlayerState?.();
-                  if (st !== 1 && st !== 3) {
-                    fallbackToMutedAutoplay(event.target);
-                  }
-                }, 750);
-                const t2 = window.setTimeout(() => {
-                  fallbackToMutedAutoplay(event.target);
-                }, 1700);
-                autoplayCheckTimersRef.current.push(t1, t2);
               }
             },
             onStateChange: (event) => {
@@ -521,12 +481,18 @@ export function YouTubePinchEmbed({
               if (state === 1) {
                 setHasStartedPlayback(true);
                 setIsPlaying(true);
+                // Guarantee 100% sound the moment playback starts (unless user or mid-roll ad muted it)
                 try {
-                  const realMuted = event.target.isMuted?.();
-                  if (typeof realMuted === 'boolean') {
-                    setIsMuted(realMuted);
-                    if (realMuted && !userExplicitlyMutedRef.current) {
-                      autoMutedByBrowserRef.current = true;
+                  if (!muted && !userExplicitlyMutedRef.current) {
+                    if (event.target.isMuted?.()) {
+                      event.target.unMute();
+                    }
+                    event.target.setVolume?.(100);
+                    setIsMuted(false);
+                  } else {
+                    const realMuted = event.target.isMuted?.();
+                    if (typeof realMuted === 'boolean') {
+                      setIsMuted(realMuted);
                     }
                   }
                 } catch {
@@ -547,26 +513,7 @@ export function YouTubePinchEmbed({
                     }
                   }
                 }, 2200);
-              } else if (state === 2) {
-                // If mobile Chrome involuntarily paused playback within 2.5s of starting (blocked sound autoplay),
-                // automatically resume via muted autoplay so video never sticks paused at 0:01!
-                const elapsedSinceMount = Date.now() - mountedAtRef.current;
-                if (
-                  autoplay &&
-                  !userPausedRef.current &&
-                  elapsedSinceMount < 2500 &&
-                  !autoMutedByBrowserRef.current
-                ) {
-                  fallbackToMutedAutoplay(event.target);
-                  return;
-                }
-                setIsPlaying(false);
-                setControlsVisible(true);
-                if (hideTimerRef.current) {
-                  window.clearTimeout(hideTimerRef.current);
-                  hideTimerRef.current = null;
-                }
-              } else if (state === 0) {
+              } else if (state === 2 || state === 0) {
                 setIsPlaying(false);
                 setControlsVisible(true);
                 if (hideTimerRef.current) {
@@ -579,7 +526,7 @@ export function YouTubePinchEmbed({
         });
         ytPlayerRef.current = player;
       } catch {
-        // Fallback: native iframe stays clickable while !hasStartedPlayback
+        // Fallback: native iframe stays directly tappable while !hasStartedPlayback
       }
     };
 
@@ -587,7 +534,6 @@ export function YouTubePinchEmbed({
 
     return () => {
       cancelled = true;
-      clearAutoplayTimers();
       if (hideTimerRef.current) {
         window.clearTimeout(hideTimerRef.current);
         hideTimerRef.current = null;
@@ -598,7 +544,7 @@ export function YouTubePinchEmbed({
       }
       ytPlayerRef.current = null;
     };
-  }, [resolvedId, playKey, autoplay, muted, scheduleAutoHide, reportBuffering, clearAutoplayTimers]);
+  }, [resolvedId, playKey, autoplay, muted, scheduleAutoHide, reportBuffering]);
 
   // Continuously sync live playback progress, real Play/Pause state, AND real Mute state from YouTube!
   useEffect(() => {
@@ -625,9 +571,6 @@ export function YouTubePinchEmbed({
         }
         if (typeof realMuted === 'boolean') {
           setIsMuted(realMuted);
-          if (realMuted && !userExplicitlyMutedRef.current) {
-            autoMutedByBrowserRef.current = true;
-          }
         }
       } catch {
         // Ignore while player initializes
@@ -702,7 +645,6 @@ export function YouTubePinchEmbed({
       forceUnmuteAndPlay(true);
     } else {
       userExplicitlyMutedRef.current = true;
-      autoMutedByBrowserRef.current = false;
       setIsMuted(true);
       try {
         p?.mute?.();
@@ -1073,8 +1015,8 @@ export function YouTubePinchEmbed({
         } ${isFullscreen ? 'touch-none' : 'touch-pan-y'}`}
       />
 
-      {/* Always-accessible Unmute pill when mobile browser forced muted autoplay on a live/shared link */}
-      {isMuted && !muted && (
+      {/* Always-accessible Unmute pill ONLY after playback has actually started and player is still muted */}
+      {hasStartedPlayback && isMuted && !muted && (
         <button
           type="button"
           data-interactive="true"
