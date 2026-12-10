@@ -512,6 +512,9 @@ export function VideoPlayerSurface({
             autoPlay={autoPlay}
             loop
             playsInline
+            disablePictureInPicture
+            disableRemotePlayback
+            controlsList="nodownload noplaybackrate"
             onWaiting={() => {
               reportBuffering();
             }}

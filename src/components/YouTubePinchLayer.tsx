@@ -1015,23 +1015,6 @@ export function YouTubePinchEmbed({
         } ${isFullscreen ? 'touch-none' : 'touch-pan-y'}`}
       />
 
-      {/* Always-accessible Unmute pill ONLY after playback has actually started and player is still muted */}
-      {hasStartedPlayback && isMuted && !muted && (
-        <button
-          type="button"
-          data-interactive="true"
-          onClick={(e) => {
-            e.stopPropagation();
-            forceUnmuteAndPlay(true);
-            scheduleAutoHide(2400);
-          }}
-          className="absolute top-2.5 left-2.5 z-30 px-3 py-1.5 rounded-lg bg-[#E11D48] hover:bg-[#BE123C] text-white text-xs font-extrabold flex items-center gap-1.5 shadow-lg cursor-pointer active:scale-95 transition-transform"
-        >
-          <VolumeX className="w-4 h-4" />
-          <span>Sound On</span>
-        </button>
-      )}
-
       {/* YouTube-style Controls Overlay */}
       <div
         aria-hidden={!controlsVisible && !settingsOpen}
