@@ -223,7 +223,8 @@ export function computePinchFillScale(): number {
   const screenRatio = longSide / shortSide;
   const videoRatio = 16 / 9;
   const raw = screenRatio > videoRatio ? screenRatio / videoRatio : videoRatio / screenRatio;
-  return Number(Math.max(1.25, Math.min(1.8, raw)).toFixed(2));
+  // Ensure CinemaScope (2.39:1) & 16:9 videos visibly fill edge-to-edge on tall 20:9 mobile screens
+  return Number(Math.max(1.36, Math.min(1.85, raw * 1.08)).toFixed(2));
 }
 
 export function clampPanOffset(
@@ -469,12 +470,15 @@ export function useAutoLandscapePlayer({
     };
   }, [isLandscapeFullscreen, isNativeFullscreen]);
 
-  // PULL-ONLY 2-Finger Pinch Zoom on non-YouTube videos (ZERO zoom on touch/tap, ZERO pause on touch!)
+  // PULL-ONLY 2-Finger Pinch:
+  // - In Portrait: pulling 2 fingers apart immediately opens Landscape Full Screen (without pausing video!)
+  // - In Full Screen: pulling 2 fingers apart smoothly fills the whole screen (Zoomed to fill, 1x-3x), pinching in returns to Original / exits fullscreen!
   useEffect(() => {
     const el = containerRef.current;
     if (!el || !enabled || isYouTubeEmbed) return;
 
     let wasPinching = false;
+    let triggeredFullscreenOnPull = false;
 
     const onTouchStart = (e: TouchEvent) => {
       const target = e.target as HTMLElement | null;
@@ -484,6 +488,7 @@ export function useAutoLandscapePlayer({
         e.preventDefault();
         e.stopPropagation();
         wasPinching = true;
+        triggeredFullscreenOnPull = false;
         dragStartRef.current = null;
         const dx = e.touches[0].clientX - e.touches[1].clientX;
         const dy = e.touches[0].clientY - e.touches[1].clientY;
@@ -512,28 +517,39 @@ export function useAutoLandscapePlayer({
         const dx = e.touches[0].clientX - e.touches[1].clientX;
         const dy = e.touches[0].clientY - e.touches[1].clientY;
         const dist = Math.hypot(dx, dy);
+        const delta = dist - pinchStartDistRef.current;
 
-        // Require actual finger pulling (>12px) before zooming — touching alone does NOTHING!
+        // Require actual finger pulling (>12px) — touching alone does NOTHING!
         if (!pinchActiveDistRef.current) {
-          if (Math.abs(dist - pinchStartDistRef.current) < PINCH_PULL_THRESHOLD_PX) {
+          if (Math.abs(delta) < PINCH_PULL_THRESHOLD_PX) {
             return;
           }
           pinchActiveDistRef.current = dist;
           pinchStartScaleRef.current = pinchZoomRef.current;
         }
 
-        const ratio = dist / pinchActiveDistRef.current;
+        // If still in Portrait and user pulls 2 fingers apart (>24px), open Landscape Full Screen automatically!
+        if (!isLandscapeFullscreen && delta > 24 && !triggeredFullscreenOnPull) {
+          triggeredFullscreenOnPull = true;
+          void enterLandscapeFullscreenRef.current();
+          flashZoomToast('Full Screen');
+          return;
+        }
+
+        // Responsive pinch ratio so an easy finger spread smoothly fills the entire screen
+        const rawRatio = dist / pinchActiveDistRef.current;
+        const boostedRatio = 1 + (rawRatio - 1) * 1.45;
         const clamped = Math.max(
           1,
-          Math.min(3, Number((pinchStartScaleRef.current * ratio).toFixed(2)))
+          Math.min(3, Number((pinchStartScaleRef.current * boostedRatio).toFixed(2)))
         );
 
         updateZoomAndClampPan(clamped, el);
 
         const fillScale = computePinchFillScale();
-        if (clamped <= 1.04) {
+        if (clamped <= 1.05) {
           flashZoomToast('Original');
-        } else if (Math.abs(clamped - fillScale) <= 0.1) {
+        } else if (clamped >= fillScale - 0.14 && clamped <= fillScale + 0.14) {
           flashZoomToast('Zoomed to fill');
         } else {
           flashZoomToast(`${clamped.toFixed(1)}x`);
@@ -564,15 +580,17 @@ export function useAutoLandscapePlayer({
         e.stopPropagation();
         if (pinchStartDistRef.current && e.touches.length < 2) {
           const didPull = Boolean(pinchActiveDistRef.current);
+          const startScale = pinchStartScaleRef.current;
           pinchStartDistRef.current = null;
           pinchActiveDistRef.current = null;
-          if (didPull) {
+          if (didPull && !triggeredFullscreenOnPull) {
             const current = pinchZoomRef.current;
             const fillScale = computePinchFillScale();
             if (current < 1.08) {
               updateZoomAndClampPan(1, el);
               flashZoomToast('Original');
-            } else if (Math.abs(current - fillScale) <= 0.12) {
+            } else if (startScale <= 1.05 && current >= 1.12 && current < fillScale + 0.15) {
+              // Pulling outward from Original smoothly snaps to edge-to-edge Full Fill!
               updateZoomAndClampPan(fillScale, el);
               flashZoomToast('Zoomed to fill');
             }
@@ -580,6 +598,7 @@ export function useAutoLandscapePlayer({
         }
         if (e.touches.length === 0) {
           wasPinching = false;
+          triggeredFullscreenOnPull = false;
           dragStartRef.current = null;
         }
         return;
@@ -601,7 +620,7 @@ export function useAutoLandscapePlayer({
       el.removeEventListener('touchend', onTouchEnd);
       el.removeEventListener('touchcancel', onTouchEnd);
     };
-  }, [containerRef, enabled, isYouTubeEmbed, flashZoomToast, updateZoomAndClampPan]);
+  }, [containerRef, enabled, isYouTubeEmbed, isLandscapeFullscreen, flashZoomToast, updateZoomAndClampPan]);
 
   // Listen to native fullscreen changes & phone rotation
   useEffect(() => {
@@ -760,48 +779,58 @@ export function useAutoLandscapePlayer({
     };
   }, [enabled, containerRef, isYouTubeEmbed, clearRotateTimers, enforceLandscapeNow]);
 
+  const enterLandscapeFullscreen = useCallback(async () => {
+    if (isLandscapeFullscreen) return;
+    const { w, h } = getViewportSize();
+    manualLockedRef.current = true;
+    rotatedFallbackStageRef.current = true;
+    sawPhysicalLandscapeRef.current = w > h;
+    setIframeOwnsFullscreen(false);
+    setIsLandscapeFullscreen(true);
+    setNeedsCssRotate90(h > w);
+
+    // Apply data-force-landscape BEFORE requesting fullscreen so :fullscreen CSS rotates 90deg immediately when Auto-Rotate is OFF
+    if (h > w && containerRef.current) {
+      containerRef.current.setAttribute('data-force-landscape', 'true');
+    }
+
+    const entered = await enterImmersiveFullscreen(containerRef.current);
+    setIsNativeFullscreen(entered || Boolean(getNativeFullscreenElement()));
+    enforceLandscapeNow(getNativeFullscreenElement() ?? containerRef.current);
+  }, [isLandscapeFullscreen, containerRef, enforceLandscapeNow]);
+
+  const exitLandscapeFullscreen = useCallback(async () => {
+    clearRotateTimers();
+    clearForceLandscapeAttrs();
+    rotatedFallbackStageRef.current = false;
+    manualLockedRef.current = false;
+    sawPhysicalLandscapeRef.current = false;
+    setIsLandscapeFullscreen(false);
+    setIsNativeFullscreen(false);
+    setIframeOwnsFullscreen(false);
+    setNeedsCssRotate90(false);
+    setPinchZoom(1);
+    setPan({ x: 0, y: 0 });
+    returnToPortraitAndUnlock();
+    await exitImmersiveFullscreen();
+  }, [clearRotateTimers]);
+
+  const enterLandscapeFullscreenRef = useRef(enterLandscapeFullscreen);
+  enterLandscapeFullscreenRef.current = enterLandscapeFullscreen;
+
   /**
-   * Dedicated Rotate Button handler:
+   * Dedicated Rotate / Full Screen Button handler:
    * Rotates video into Landscape Full Screen EVEN WHEN Phone Auto-Rotate is OFF
    * (ScreenOrientation API lock + immediate 90deg CSS landscape rotation fallback),
    * and tapping again rotates cleanly back to Portrait!
    */
   const toggleLandscapeFullscreen = useCallback(async () => {
-    const next = !isLandscapeFullscreen;
-    const { w, h } = getViewportSize();
-
-    if (next) {
-      manualLockedRef.current = true;
-      rotatedFallbackStageRef.current = true;
-      sawPhysicalLandscapeRef.current = w > h;
-      setIframeOwnsFullscreen(false);
-      setIsLandscapeFullscreen(true);
-      setNeedsCssRotate90(h > w);
-
-      // Apply data-force-landscape BEFORE requesting fullscreen so :fullscreen CSS rotates 90deg immediately when Auto-Rotate is OFF
-      if (h > w && containerRef.current) {
-        containerRef.current.setAttribute('data-force-landscape', 'true');
-      }
-
-      const entered = await enterImmersiveFullscreen(containerRef.current);
-      setIsNativeFullscreen(entered || Boolean(getNativeFullscreenElement()));
-      enforceLandscapeNow(getNativeFullscreenElement() ?? containerRef.current);
+    if (!isLandscapeFullscreen) {
+      await enterLandscapeFullscreen();
     } else {
-      clearRotateTimers();
-      clearForceLandscapeAttrs();
-      rotatedFallbackStageRef.current = false;
-      manualLockedRef.current = false;
-      sawPhysicalLandscapeRef.current = false;
-      setIsLandscapeFullscreen(false);
-      setIsNativeFullscreen(false);
-      setIframeOwnsFullscreen(false);
-      setNeedsCssRotate90(false);
-      setPinchZoom(1);
-      setPan({ x: 0, y: 0 });
-      returnToPortraitAndUnlock();
-      await exitImmersiveFullscreen();
+      await exitLandscapeFullscreen();
     }
-  }, [isLandscapeFullscreen, containerRef, clearRotateTimers, enforceLandscapeNow]);
+  }, [isLandscapeFullscreen, enterLandscapeFullscreen, exitLandscapeFullscreen]);
 
   const fullscreenStageStyle: React.CSSProperties | undefined =
     isLandscapeFullscreen && !iframeOwnsFullscreen
@@ -842,6 +871,8 @@ export function useAutoLandscapePlayer({
     setPan,
     flashZoomToast,
     resetPinchZoom,
+    enterLandscapeFullscreen,
+    exitLandscapeFullscreen,
     toggleLandscapeFullscreen,
   };
 }

@@ -142,6 +142,8 @@ interface YouTubePinchEmbedProps {
   muted?: boolean;
   isFullscreen?: boolean;
   onToggleRotate?: () => void;
+  onEnterFullscreen?: () => void;
+  onExitFullscreen?: () => void;
   pinchZoom: number;
   pan: { x: number; y: number };
   zoomToast: string | null;
@@ -195,6 +197,8 @@ export function YouTubePinchEmbed({
   muted = false,
   isFullscreen = false,
   onToggleRotate,
+  onEnterFullscreen,
+  onExitFullscreen,
   pinchZoom,
   pan,
   zoomToast,
@@ -213,6 +217,7 @@ export function YouTubePinchEmbed({
   const [isInteracting, setIsInteracting] = useState(false);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const videoTransformRef = useRef<HTMLDivElement | null>(null);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const gestureLayerRef = useRef<HTMLDivElement | null>(null);
   const ytPlayerRef = useRef<YTPlayerInstance | null>(null);
@@ -226,10 +231,16 @@ export function YouTubePinchEmbed({
   const panRef = useRef<{ x: number; y: number }>(pan);
   const dragStartRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
   const isPlayingRef = useRef<boolean>(isPlaying);
+  const isFullscreenRef = useRef<boolean>(isFullscreen);
+  const onEnterFullscreenRef = useRef(onEnterFullscreen);
+  const onExitFullscreenRef = useRef(onExitFullscreen);
 
   pinchZoomRef.current = pinchZoom;
   panRef.current = pan;
   isPlayingRef.current = isPlaying;
+  isFullscreenRef.current = isFullscreen;
+  onEnterFullscreenRef.current = onEnterFullscreen;
+  onExitFullscreenRef.current = onExitFullscreen;
 
   const scheduleAutoHide = useCallback((ms = 2600) => {
     if (hideTimerRef.current) {
@@ -420,35 +431,58 @@ export function YouTubePinchEmbed({
     scheduleAutoHide(2600);
   };
 
-  // PULL-ONLY 2-Finger Pinch Zoom + Tap-to-Show-Controls (NEVER pauses video on tap or pinch!)
+  // PULL-ONLY 2-Finger Gesture:
+  // - In Portrait: pulling 2 fingers apart immediately opens Landscape Full Screen (without pausing video!)
+  // - In Full Screen: pulling 2 fingers apart smoothly expands to fill the ENTIRE screen (60fps DOM transform + snap to fill!),
+  //   pinching in returns to Original (1.0x), and pinching in again at 1.0x cleanly returns to Portrait!
+  // - 1-finger tap NEVER pauses & NEVER zooms; 1-finger vertical scroll in Portrait works smoothly!
   useEffect(() => {
     const layer = gestureLayerRef.current;
     if (!layer) return;
 
     let tapStart: { x: number; y: number; t: number } | null = null;
     let didDrag = false;
+    let triggeredFsChange = false;
+    let liveScale = pinchZoomRef.current;
+    let livePan = panRef.current;
 
-    const applyScaleWithClampedPan = (nextScale: number) => {
-      const clampedScale = Math.max(1, Math.min(3, Number(nextScale.toFixed(2))));
-      onPinchZoomChange(clampedScale);
-      if (clampedScale <= 1.01) {
-        onPanChange({ x: 0, y: 0 });
+    const writeLiveDomTransform = (scale: number, p: { x: number; y: number }) => {
+      liveScale = scale;
+      livePan = p;
+      const node = videoTransformRef.current;
+      if (!node) return;
+      if (scale <= 1.01 && p.x === 0 && p.y === 0) {
+        node.style.transform = '';
       } else {
+        node.style.transform = `translate3d(${p.x}px, ${p.y}px, 0) scale(${scale})`;
+      }
+    };
+
+    const commitScaleAndPan = (nextScale: number, nextPan?: { x: number; y: number }) => {
+      const clampedScale = Math.max(1, Math.min(3, Number(nextScale.toFixed(2))));
+      let resolvedPan = { x: 0, y: 0 };
+      if (clampedScale > 1.01) {
         const rect = stageRef.current?.getBoundingClientRect();
         const w = rect?.width ?? window.innerWidth;
         const h = rect?.height ?? window.innerHeight;
-        onPanChange(clampPanOffset(panRef.current.x, panRef.current.y, clampedScale, w, h));
+        const base = nextPan ?? livePan;
+        resolvedPan = clampPanOffset(base.x, base.y, clampedScale, w, h);
       }
+      writeLiveDomTransform(clampedScale, resolvedPan);
+      onPinchZoomChange(clampedScale);
+      onPanChange(resolvedPan);
     };
 
     const onTouchStart = (e: TouchEvent) => {
       if (e.touches.length >= 2) {
-        // 2-finger start: block default & propagation so video NEVER pauses; zoom activates ONLY when pulled >12px
         e.preventDefault();
         e.stopPropagation();
         wasPinchingRef.current = true;
+        triggeredFsChange = false;
         tapStart = null;
         dragStartRef.current = null;
+        liveScale = pinchZoomRef.current;
+        livePan = panRef.current;
         setIsInteracting(true);
         const dx = e.touches[0].clientX - e.touches[1].clientX;
         const dy = e.touches[0].clientY - e.touches[1].clientY;
@@ -482,27 +516,59 @@ export function YouTubePinchEmbed({
         const dx = e.touches[0].clientX - e.touches[1].clientX;
         const dy = e.touches[0].clientY - e.touches[1].clientY;
         const dist = Math.hypot(dx, dy);
+        const delta = dist - pinchStartDistRef.current;
 
-        // Zoom ONLY when user actually pulls 2 fingers apart/together (>12px) — touching alone NEVER zooms!
+        // Require actual finger pulling (>12px) — touching alone NEVER zooms!
         if (!pinchActiveDistRef.current) {
-          if (Math.abs(dist - pinchStartDistRef.current) < PINCH_PULL_THRESHOLD_PX) {
+          if (Math.abs(delta) < PINCH_PULL_THRESHOLD_PX) {
             return;
           }
           pinchActiveDistRef.current = dist;
           pinchStartScaleRef.current = pinchZoomRef.current;
         }
 
-        const ratio = dist / pinchActiveDistRef.current;
+        // In Portrait: pulling 2 fingers apart (>24px) immediately expands video into Landscape Full Screen!
+        if (!isFullscreenRef.current && delta > 24 && onEnterFullscreenRef.current && !triggeredFsChange) {
+          triggeredFsChange = true;
+          onEnterFullscreenRef.current();
+          onFlashZoomToast('Full Screen');
+          return;
+        }
+
+        // In Full Screen at 1.0x Original: pinching 2 fingers strongly inward (<-44px) exits back to Portrait cleanly
+        if (
+          isFullscreenRef.current &&
+          pinchStartScaleRef.current <= 1.04 &&
+          delta < -44 &&
+          onExitFullscreenRef.current &&
+          !triggeredFsChange
+        ) {
+          triggeredFsChange = true;
+          onExitFullscreenRef.current();
+          return;
+        }
+
+        // Responsive 60fps direct-DOM zoom so a natural pull effortlessly fills the full screen!
+        const rawRatio = dist / pinchActiveDistRef.current;
+        const boostedRatio = 1 + (rawRatio - 1) * 1.45;
         const clamped = Math.max(
           1,
-          Math.min(3, Number((pinchStartScaleRef.current * ratio).toFixed(2)))
+          Math.min(3, Number((pinchStartScaleRef.current * boostedRatio).toFixed(2)))
         );
-        applyScaleWithClampedPan(clamped);
+
+        let nextPan = { x: 0, y: 0 };
+        if (clamped > 1.01) {
+          const rect = stageRef.current?.getBoundingClientRect();
+          const w = rect?.width ?? window.innerWidth;
+          const h = rect?.height ?? window.innerHeight;
+          nextPan = clampPanOffset(livePan.x, livePan.y, clamped, w, h);
+        }
+        writeLiveDomTransform(clamped, nextPan);
 
         const fillScale = computePinchFillScale();
-        if (clamped <= 1.04) {
+        if (clamped <= 1.05) {
           onFlashZoomToast('Original');
-        } else if (Math.abs(clamped - fillScale) <= 0.1) {
+        } else if (clamped >= fillScale - 0.14 && clamped <= fillScale + 0.14) {
           onFlashZoomToast('Zoomed to fill');
         } else {
           onFlashZoomToast(`${clamped.toFixed(1)}x`);
@@ -520,15 +586,14 @@ export function YouTubePinchEmbed({
           const rect = stageRef.current?.getBoundingClientRect();
           const w = rect?.width ?? window.innerWidth;
           const h = rect?.height ?? window.innerHeight;
-          onPanChange(
-            clampPanOffset(
-              dragStartRef.current.panX + dx,
-              dragStartRef.current.panY + dy,
-              pinchZoomRef.current,
-              w,
-              h
-            )
+          const clampedPan = clampPanOffset(
+            dragStartRef.current.panX + dx,
+            dragStartRef.current.panY + dy,
+            pinchZoomRef.current,
+            w,
+            h
           );
+          writeLiveDomTransform(pinchZoomRef.current, clampedPan);
         }
       } else if (e.touches.length === 1 && tapStart) {
         const moved = Math.hypot(
@@ -547,23 +612,28 @@ export function YouTubePinchEmbed({
         e.stopPropagation();
         if (e.touches.length < 2 && pinchStartDistRef.current) {
           const didPull = Boolean(pinchActiveDistRef.current);
+          const startScale = pinchStartScaleRef.current;
           pinchStartDistRef.current = null;
           pinchActiveDistRef.current = null;
           setIsInteracting(false);
-          if (didPull) {
-            const current = pinchZoomRef.current;
+
+          if (didPull && !triggeredFsChange) {
             const fillScale = computePinchFillScale();
-            if (current < 1.08) {
-              applyScaleWithClampedPan(1);
+            if (liveScale < 1.08) {
+              commitScaleAndPan(1, { x: 0, y: 0 });
               onFlashZoomToast('Original');
-            } else if (Math.abs(current - fillScale) <= 0.12) {
-              applyScaleWithClampedPan(fillScale);
+            } else if (startScale <= 1.05 && liveScale >= 1.12 && liveScale < fillScale + 0.15) {
+              // Pulling outward from Original smoothly snaps edge-to-edge to Full Screen Fill!
+              commitScaleAndPan(fillScale);
               onFlashZoomToast('Zoomed to fill');
+            } else {
+              commitScaleAndPan(liveScale, livePan);
             }
           }
         }
         if (e.touches.length === 0) {
           wasPinchingRef.current = false;
+          triggeredFsChange = false;
           tapStart = null;
           dragStartRef.current = null;
           setIsInteracting(false);
@@ -572,8 +642,12 @@ export function YouTubePinchEmbed({
       }
 
       if (e.touches.length === 0) {
+        if (didDrag && dragStartRef.current) {
+          commitScaleAndPan(liveScale, livePan);
+        }
         dragStartRef.current = null;
         setIsInteracting(false);
+
         // Simple tap on video surface -> NEVER pauses & NEVER zooms; ONLY toggles Play/Pause/Rotate overlay!
         if (tapStart && !didDrag && Date.now() - tapStart.t < 300) {
           e.preventDefault();
@@ -638,6 +712,7 @@ export function YouTubePinchEmbed({
     >
       {/* Centered YouTube Video Frame — zooms smoothly from center ONLY when user pulls 2 fingers */}
       <div
+        ref={videoTransformRef}
         className={`w-full h-full flex items-center justify-center origin-center will-change-transform ${
           isInteracting ? '' : 'transition-transform duration-150 ease-out'
         }`}
@@ -654,12 +729,17 @@ export function YouTubePinchEmbed({
         />
       </div>
 
-      {/* Full-surface touch layer: 1-tap shows/hides buttons (NEVER pauses!), 2-finger pull zooms (NEVER pauses!) */}
+      {/* Full-surface touch layer:
+          - Portrait: touch-pan-y so normal page scrolling works smoothly!
+          - Full Screen: touch-none so 2-finger pull-to-fill & pan work cleanly!
+          - 1-tap shows/hides buttons (NEVER pauses!), 2-finger pull opens Full Screen / Zooms to fill (NEVER pauses!) */}
       <div
         ref={gestureLayerRef}
         data-interactive="true"
         onClick={handleDesktopSurfaceClick}
-        className="absolute inset-0 z-10 touch-none pointer-events-auto"
+        className={`absolute inset-0 z-10 pointer-events-auto ${
+          isFullscreen ? 'touch-none' : 'touch-pan-y'
+        }`}
       />
 
       {/* YouTube-style Controls Overlay (Auto-hides cleanly while playing; Play/Pause ONLY via button!) */}

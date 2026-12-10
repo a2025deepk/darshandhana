@@ -116,6 +116,8 @@ export function VideoPlayerSurface({
     setPan,
     flashZoomToast,
     resetPinchZoom,
+    enterLandscapeFullscreen,
+    exitLandscapeFullscreen,
     toggleLandscapeFullscreen,
   } = useAutoLandscapePlayer({
     enabled: isLongVideo && !compactControls,
@@ -465,6 +467,20 @@ export function VideoPlayerSurface({
             muted={effectiveMainMuted}
             isFullscreen={landscapeFullscreen && !iframeOwnsFullscreen}
             onToggleRotate={isLongVideo && !compactControls ? handleFullscreen : undefined}
+            onEnterFullscreen={
+              isLongVideo && !compactControls
+                ? () => {
+                    void enterLandscapeFullscreen();
+                  }
+                : undefined
+            }
+            onExitFullscreen={
+              isLongVideo && !compactControls
+                ? () => {
+                    void exitLandscapeFullscreen();
+                  }
+                : undefined
+            }
             pinchZoom={pinchZoom}
             pan={pan}
             zoomToast={zoomToast}

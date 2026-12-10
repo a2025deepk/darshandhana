@@ -189,6 +189,8 @@ export function MoviesSection({ uiVisible }: MoviesSectionProps) {
     setPan,
     flashZoomToast,
     resetPinchZoom,
+    enterLandscapeFullscreen,
+    exitLandscapeFullscreen,
     toggleLandscapeFullscreen,
   } = useAutoLandscapePlayer({
     enabled: isPlaying,
@@ -330,6 +332,12 @@ export function MoviesSection({ uiVisible }: MoviesSectionProps) {
               autoplay
               isFullscreen={isLandscapeFullscreen && !iframeOwnsFullscreen}
               onToggleRotate={handleRotateButton}
+              onEnterFullscreen={() => {
+                void enterLandscapeFullscreen();
+              }}
+              onExitFullscreen={() => {
+                void exitLandscapeFullscreen();
+              }}
               pinchZoom={pinchZoom}
               pan={pan}
               zoomToast={zoomToast}
