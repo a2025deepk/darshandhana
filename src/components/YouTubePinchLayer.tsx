@@ -5,6 +5,7 @@ import {
   computePinchFillScale,
   PINCH_PULL_THRESHOLD_PX,
 } from '../hooks/useAutoLandscapePlayer';
+import { useAutoNetworkQuality } from '../hooks/useAutoNetworkQuality';
 
 interface YTPlayerInstance {
   playVideo: () => void;
@@ -16,6 +17,8 @@ interface YTPlayerInstance {
   getCurrentTime: () => number;
   getDuration: () => number;
   getPlayerState: () => number;
+  setPlaybackQuality?: (suggestedQuality: string) => void;
+  getAvailableQualityLevels?: () => string[];
   destroy: () => void;
 }
 
@@ -208,6 +211,7 @@ export function YouTubePinchEmbed({
   playKey,
 }: YouTubePinchEmbedProps) {
   const resolvedId = extractYouTubeIdFromLink(videoLink || youtubeId);
+  const { youtubeQuality, reportBuffering } = useAutoNetworkQuality();
 
   const [isPlaying, setIsPlaying] = useState(autoplay);
   const [hasStartedPlayback, setHasStartedPlayback] = useState(false);
@@ -224,6 +228,9 @@ export function YouTubePinchEmbed({
   const ytPlayerRef = useRef<YTPlayerInstance | null>(null);
   const hideTimerRef = useRef<number | null>(null);
   const autoplayCheckTimerRef = useRef<number | null>(null);
+  const bufferingTimerRef = useRef<number | null>(null);
+  const youtubeQualityRef = useRef(youtubeQuality);
+  youtubeQualityRef.current = youtubeQuality;
 
   const pinchStartDistRef = useRef<number | null>(null);
   const pinchActiveDistRef = useRef<number | null>(null);
@@ -278,6 +285,18 @@ export function YouTubePinchEmbed({
     }
   }, [muted, sendPostMessageCommand]);
 
+  // Seamlessly apply adaptive Auto Quality (480p on slow network, 1080p Full HD on fast network) without stopping video
+  useEffect(() => {
+    if (ytPlayerRef.current?.setPlaybackQuality) {
+      try {
+        ytPlayerRef.current.setPlaybackQuality(youtubeQuality);
+      } catch {
+        // Ignore player quality error
+      }
+    }
+    sendPostMessageCommand('setPlaybackQuality', [youtubeQuality]);
+  }, [youtubeQuality, sendPostMessageCommand]);
+
   // Attach official YouTube IFrame Player API to the iframe whenever video link changes
   useEffect(() => {
     let cancelled = false;
@@ -299,6 +318,12 @@ export function YouTubePinchEmbed({
             onReady: (event) => {
               if (cancelled) return;
               ytPlayerRef.current = event.target;
+              // Set Auto Quality immediately: 480p ('large') on slow network, 1080p ('hd1080') on fast network
+              try {
+                event.target.setPlaybackQuality?.(youtubeQualityRef.current);
+              } catch {
+                // Ignore
+              }
               const dur = event.target.getDuration?.() ?? 0;
               if (dur > 0) setDuration(dur);
               if (muted) {
@@ -328,6 +353,10 @@ export function YouTubePinchEmbed({
             onStateChange: (event) => {
               if (cancelled) return;
               const state = event.data;
+              if (bufferingTimerRef.current) {
+                window.clearTimeout(bufferingTimerRef.current);
+                bufferingTimerRef.current = null;
+              }
               // 1 = PLAYING, 2 = PAUSED, 0 = ENDED, 3 = BUFFERING
               if (state === 1) {
                 setHasStartedPlayback(true);
@@ -335,6 +364,17 @@ export function YouTubePinchEmbed({
                 const dur = event.target.getDuration?.() ?? 0;
                 if (dur > 0) setDuration(dur);
                 scheduleAutoHide(2200);
+              } else if (state === 3) {
+                // If buffering lasts > 2.2s, drop silently to 480p ('large') so video keeps flowing without stopping!
+                bufferingTimerRef.current = window.setTimeout(() => {
+                  if (cancelled) return;
+                  reportBuffering();
+                  try {
+                    event.target.setPlaybackQuality?.('large');
+                  } catch {
+                    // Ignore
+                  }
+                }, 2200);
               } else if (state === 2 || state === 0) {
                 setIsPlaying(false);
                 setControlsVisible(true);
@@ -364,10 +404,14 @@ export function YouTubePinchEmbed({
         window.clearTimeout(autoplayCheckTimerRef.current);
         autoplayCheckTimerRef.current = null;
       }
+      if (bufferingTimerRef.current) {
+        window.clearTimeout(bufferingTimerRef.current);
+        bufferingTimerRef.current = null;
+      }
       // Do not call player.destroy() on React-managed iframe node to avoid DOM removeChild mismatch when switching videos
       ytPlayerRef.current = null;
     };
-  }, [resolvedId, playKey, autoplay, muted, scheduleAutoHide]);
+  }, [resolvedId, playKey, autoplay, muted, scheduleAutoHide, reportBuffering]);
 
   // Poll live playback progress for the YouTube red seek bar
   useEffect(() => {

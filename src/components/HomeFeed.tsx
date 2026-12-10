@@ -57,6 +57,7 @@ export function HomeFeed({
 }: HomeFeedProps) {
   const [sortMode, setSortMode] = useState<'top' | 'latest'>('top');
   const [inlinePlayingId, setInlinePlayingId] = useState<string | null>(null);
+  const [stopMovieSignal, setStopMovieSignal] = useState(0);
 
   // Sort videos: Top Views puts pinned & highest-view videos on top ("sabse jayada video top video jyada")
   const sortedVideos = [...videos].sort((a, b) => {
@@ -100,7 +101,11 @@ export function HomeFeed({
   return (
     <div className="space-y-4">
       {/* MOVIES Section at the very top of Home Page — 10 Embedded Official YouTube Trailers */}
-      <MoviesSection uiVisible={uiVisible} />
+      <MoviesSection
+        uiVisible={uiVisible}
+        stopSignal={stopMovieSignal}
+        onPlaybackStart={() => setInlinePlayingId(null)}
+      />
 
       {/* Category Scroller + Sort Mode Bar (hides cleanly on 1-tap!) */}
       <div
@@ -174,7 +179,7 @@ export function HomeFeed({
             return (
               <div
                 className={`sticky z-30 -mx-3 sm:mx-0 space-y-2 pb-2 bg-[#FDE8EC] transition-[top] duration-200 ${
-                  uiVisible ? 'top-[64px] sm:top-[68px]' : 'top-0 sm:top-1'
+                  uiVisible ? 'top-[66px] sm:top-[70px]' : 'top-0 sm:top-1'
                 }`}
               >
                 <div className="w-full sm:rounded-2xl overflow-hidden bg-black shadow-[0_14px_34px_rgba(136,19,55,0.24)] sm:border border-[#FDA4AF]/75">
@@ -340,7 +345,10 @@ export function HomeFeed({
                             >
                               <button
                                 type="button"
-                                onClick={() => setInlinePlayingId(video.id)}
+                                onClick={() => {
+                                  setStopMovieSignal((n) => n + 1);
+                                  setInlinePlayingId(video.id);
+                                }}
                                 aria-label={`Play ${video.title}`}
                                 className={`w-14 h-14 rounded-full bg-[#E11D48]/92 hover:bg-[#BE123C] text-white shadow-xl backdrop-blur-sm flex items-center justify-center transition-transform hover:scale-105 active:scale-95 cursor-pointer ${
                                   uiVisible ? 'pointer-events-auto' : 'pointer-events-none'

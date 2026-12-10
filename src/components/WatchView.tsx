@@ -108,13 +108,13 @@ export function WatchView({
       </div>
 
       {/* Uniform-Width Watch Layout */}
-      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,780px)_310px] gap-5 items-start justify-center">
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,780px)_310px] gap-5 items-start xl:items-stretch justify-center">
         <div className="w-full space-y-4">
           {/* STICKY PINNED LONG VIDEO + STICKY PINNED AD DIRECTLY BENEATH IT!
               No backdrop-blur on sticky wrapper so position:fixed landscape fullscreen covers 100% viewport cleanly! */}
           <div
             className={`sticky z-30 -mx-3 sm:mx-0 space-y-2 pb-2 bg-[#FDE8EC] transition-[top] duration-200 ${
-              uiVisible ? 'top-[64px] sm:top-[68px]' : 'top-0 sm:top-1'
+              uiVisible ? 'top-[66px] sm:top-[70px]' : 'top-0 sm:top-1'
             }`}
           >
             <div className="w-full sm:rounded-2xl overflow-hidden shadow-[0_14px_34px_rgba(136,19,55,0.22)] sm:border border-[#FDA4AF]/75 bg-black">
@@ -323,10 +323,49 @@ export function WatchView({
               ))}
             </div>
           </div>
+          {/* Mobile & Tablet Up Next inside same column so sticky video NEVER scrolls away while browsing videos below! */}
+          <div className="xl:hidden space-y-3 pt-1">
+            <h2 className="font-display text-sm font-extrabold text-[#4C0519] px-1">
+              Up Next on DarshanDhana
+            </h2>
+            <div className="space-y-3">
+              {relatedVideos.map((item) => (
+                <button
+                  key={`mobile-${item.id}`}
+                  type="button"
+                  onClick={() => onSelectVideo(item)}
+                  className="w-full flex gap-3 p-2 rounded-2xl bg-[#FFF5F7]/95 hover:bg-white border border-[#FECDD3] text-left transition-colors cursor-pointer"
+                >
+                  <div className="relative w-32 aspect-video rounded-xl overflow-hidden shrink-0 bg-[#1F070E]">
+                    <img
+                      src={item.thumbnail}
+                      alt={item.title}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                    <span className="absolute bottom-1 right-1 font-mono-num text-[10px] font-bold text-white bg-black/75 px-1.5 py-0.5 rounded">
+                      {item.durationLabel}
+                    </span>
+                  </div>
+                  <div className="min-w-0 flex-1 py-0.5">
+                    <h3 className="font-display text-xs sm:text-sm font-bold text-[#4C0519] line-clamp-2 leading-snug">
+                      {item.title}
+                    </h3>
+                    <div className="text-[11px] font-semibold text-[#881337] mt-1 truncate">
+                      {item.channelName}
+                    </div>
+                    <div className="text-[11px] text-[#9F1239] font-mono-num mt-0.5">
+                      {formatCompactCount(item.views)} views
+                    </div>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
 
-        {/* Up Next Full Videos Sidebar (scrolls smoothly while playing video + ad stay fixed!) */}
-        <aside className="space-y-3">
+        {/* Desktop Up Next Full Videos Sidebar (scrolls smoothly while playing video + ad stay fixed!) */}
+        <aside className="hidden xl:block space-y-3">
           <h2 className="font-display text-sm font-extrabold text-[#4C0519] px-1">
             Up Next on DarshanDhana
           </h2>

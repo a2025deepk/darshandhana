@@ -129,24 +129,10 @@ html[data-video-fullscreen="true"] [role="status"] {
   pointer-events: none !important;
 }
 
-/* Fullscreen Stage & Video/Iframe sizing: centered perfectly, black background, zooms only when pulled with 2 fingers */
-html[data-video-fullscreen="true"] [data-landscape-stage="landscape"] video,
-html[data-video-fullscreen="true"] [data-landscape-stage="landscape"] iframe,
-html[data-video-fullscreen="true"] [data-landscape-stage="landscape"] img {
-  width: 100vw !important;
-  height: 100vh !important;
-  object-fit: contain !important;
-  object-position: center center !important;
-  display: block !important;
-  background: #000000 !important;
-  margin: 0 !important;
-  padding: 0 !important;
-  box-sizing: border-box !important;
-}
-
-html[data-video-fullscreen="true"] [data-landscape-stage="rotated"] video,
-html[data-video-fullscreen="true"] [data-landscape-stage="rotated"] iframe,
-html[data-video-fullscreen="true"] [data-landscape-stage="rotated"] img {
+/* Fullscreen Stage & Inner Rotated Stage: video/iframe fills 100% of its stage cleanly! */
+html[data-video-fullscreen="true"] [data-landscape-stage] video,
+html[data-video-fullscreen="true"] [data-landscape-stage] iframe,
+html[data-video-fullscreen="true"] [data-landscape-stage] img {
   width: 100% !important;
   height: 100% !important;
   object-fit: contain !important;
@@ -158,14 +144,15 @@ html[data-video-fullscreen="true"] [data-landscape-stage="rotated"] img {
   box-sizing: border-box !important;
 }
 
-/* Native Android / Browser Immersive Fullscreen element fills 100vw x 100vh and centers video perfectly */
-:fullscreen:not([data-force-landscape="true"]),
-:-webkit-full-screen:not([data-force-landscape="true"]),
-:-moz-full-screen:not([data-force-landscape="true"]) {
-  width: 100vw !important;
-  height: 100vh !important;
-  max-width: 100vw !important;
-  max-height: 100vh !important;
+/* Native Browser Immersive Fullscreen container stays cleanly 100% x 100% centered black (never fights Top-Layer!)
+   while inner [data-rotated-inner="true"] handles 90deg Landscape rotation cleanly even when Mobile Auto-Rotate is OFF */
+:fullscreen,
+:-webkit-full-screen,
+:-moz-full-screen {
+  width: 100% !important;
+  height: 100% !important;
+  max-width: 100% !important;
+  max-height: 100% !important;
   display: flex !important;
   align-items: center !important;
   justify-content: center !important;
@@ -176,58 +163,15 @@ html[data-video-fullscreen="true"] [data-landscape-stage="rotated"] img {
   overflow: hidden !important;
 }
 
-:fullscreen:not([data-force-landscape="true"]) video,
-:-webkit-full-screen:not([data-force-landscape="true"]) video,
-:-moz-full-screen:not([data-force-landscape="true"]) video,
-:fullscreen:not([data-force-landscape="true"]) iframe,
-:-webkit-full-screen:not([data-force-landscape="true"]) iframe,
-:-moz-full-screen:not([data-force-landscape="true"]) iframe,
-:fullscreen:not([data-force-landscape="true"]) img,
-:-webkit-full-screen:not([data-force-landscape="true"]) img,
-:-moz-full-screen:not([data-force-landscape="true"]) img {
-  width: 100vw !important;
-  height: 100vh !important;
-  object-fit: contain !important;
-  object-position: center center !important;
-  display: block !important;
-  background: #000000 !important;
-}
-
-/* Force Landscape (Chauda) Full Screen using universal 100vh x 100vw (works on all Android WebViews when Auto-Rotate is OFF) */
-:fullscreen[data-force-landscape="true"],
-:-webkit-full-screen[data-force-landscape="true"],
-:-moz-full-screen[data-force-landscape="true"] {
-  position: fixed !important;
-  inset: auto !important;
-  right: auto !important;
-  bottom: auto !important;
-  top: 50% !important;
-  left: 50% !important;
-  width: 100vh !important;
-  height: 100vw !important;
-  max-width: none !important;
-  max-height: none !important;
-  display: flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  background: #000000 !important;
-  transform: translate(-50%, -50%) rotate(90deg) !important;
-  transform-origin: center center !important;
-  margin: 0 !important;
-  padding: 0 !important;
-  box-sizing: border-box !important;
-  overflow: hidden !important;
-}
-
-:fullscreen[data-force-landscape="true"] video,
-:-webkit-full-screen[data-force-landscape="true"] video,
-:-moz-full-screen[data-force-landscape="true"] video,
-:fullscreen[data-force-landscape="true"] iframe,
-:-webkit-full-screen[data-force-landscape="true"] iframe,
-:-moz-full-screen[data-force-landscape="true"] iframe,
-:fullscreen[data-force-landscape="true"] img,
-:-webkit-full-screen[data-force-landscape="true"] img,
-:-moz-full-screen[data-force-landscape="true"] img {
+:fullscreen video,
+:-webkit-full-screen video,
+:-moz-full-screen video,
+:fullscreen iframe,
+:-webkit-full-screen iframe,
+:-moz-full-screen iframe,
+:fullscreen img,
+:-webkit-full-screen img,
+:-moz-full-screen img {
   width: 100% !important;
   height: 100% !important;
   object-fit: contain !important;

@@ -14,6 +14,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { formatTimecode, LOCAL_ADS } from '../data/initialData';
 import { useAutoLandscapePlayer } from '../hooks/useAutoLandscapePlayer';
+import { useAutoNetworkQuality } from '../hooks/useAutoNetworkQuality';
 import { LocalAd, VideoItem, VideoQuality } from '../types';
 import { YouTubePinchEmbed } from './YouTubePinchLayer';
 
@@ -53,7 +54,7 @@ interface VideoPlayerSurfaceProps {
 }
 
 const SPEEDS = [1, 1.25, 1.5, 2];
-const QUALITIES: VideoQuality[] = ['360p', '720p', '1080p'];
+const QUALITIES: VideoQuality[] = ['Auto', '480p', '720p', '1080p'];
 const MID_ROLL_INTERVAL_SEC = 300; // Every 5 minutes (300 seconds)
 const MID_ROLL_DURATION_SEC = 8; // 8-second unstoppable short video ad
 
@@ -73,7 +74,9 @@ export function VideoPlayerSurface({
   const [isMuted, setIsMuted] = useState(true);
   const [currentTime, setCurrentTime] = useState(0);
   const [speedIdx, setSpeedIdx] = useState(0);
-  const [quality, setQuality] = useState<VideoQuality>('720p');
+  const [quality, setQuality] = useState<VideoQuality>('Auto');
+  const { autoQuality, reportBuffering } = useAutoNetworkQuality();
+  const effectiveQuality = quality === 'Auto' ? autoQuality : quality;
   const [zoom, setZoom] = useState(1);
   const [wideStretch, setWideStretch] = useState(1);
   const [extraHeightPx, setExtraHeightPx] = useState(0);
@@ -108,7 +111,9 @@ export function VideoPlayerSurface({
   const {
     isLandscapeFullscreen: landscapeFullscreen,
     iframeOwnsFullscreen,
+    isCssRotated90,
     fullscreenStageStyle,
+    rotatedInnerStyle,
     pinchZoom,
     pan,
     zoomToast,
@@ -408,9 +413,9 @@ export function VideoPlayerSurface({
     video.durationSec > 0 ? Math.min(100, (currentTime / video.durationSec) * 100) : 0;
 
   const qualityFilterClass =
-    quality === '360p'
-      ? 'blur-[0.6px] contrast-95'
-      : quality === '1080p'
+    effectiveQuality === '480p'
+      ? 'contrast-[0.98]'
+      : effectiveQuality === '1080p'
         ? 'contrast-[1.06] saturate-[1.08]'
         : '';
 
@@ -435,7 +440,7 @@ export function VideoPlayerSurface({
         data-interactive="true"
         data-landscape-stage={
           landscapeFullscreen && !iframeOwnsFullscreen
-            ? fullscreenStageStyle?.transform
+            ? isCssRotated90
               ? 'rotated'
               : 'landscape'
             : undefined
@@ -457,6 +462,15 @@ export function VideoPlayerSurface({
             : `relative w-full ${extraHeightPx === 0 ? aspectClass : 'aspect-video'} bg-black flex items-center justify-center`
         } overflow-hidden select-none transition-[padding] duration-75`}
       >
+        <div
+          data-rotated-inner={isCssRotated90 ? 'true' : undefined}
+          style={rotatedInnerStyle}
+          className={
+            isCssRotated90
+              ? 'relative bg-black flex items-center justify-center overflow-hidden'
+              : 'relative w-full h-full bg-black flex items-center justify-center overflow-hidden'
+          }
+        >
         {/* 1) YouTube Link Video — Centered, Pull-only 2-Finger Zoom, Real Play/Pause & Rotate Button */}
         {video.youtubeId ? (
           <YouTubePinchEmbed
@@ -489,14 +503,24 @@ export function VideoPlayerSurface({
             onFlashZoomToast={flashZoomToast}
           />
         ) : externalVideoLink ? (
-          /* 2) Direct Link HTML5 Video — Centered, Pull-only 2-Finger Zoom */
+          /* 2) Direct Link HTML5 Video — Centered, Pull-only 2-Finger Zoom, Adaptive Auto Quality (never stalls!) */
           <video
             ref={videoElRef}
             src={externalVideoLink}
             poster={video.thumbnail}
+            preload="auto"
             autoPlay={autoPlay}
             loop
             playsInline
+            onWaiting={() => {
+              reportBuffering();
+            }}
+            onStalled={() => {
+              reportBuffering();
+              if (isPlaying && videoElRef.current) {
+                videoElRef.current.play().catch(() => {});
+              }
+            }}
             onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
             className={`block w-full h-full object-contain object-center origin-center bg-black transition-transform duration-150 ${qualityFilterClass}`}
             style={mediaTransform ? { transform: mediaTransform } : undefined}
@@ -635,10 +659,10 @@ export function VideoPlayerSurface({
                 const nextIdx = (QUALITIES.indexOf(quality) + 1) % QUALITIES.length;
                 setQuality(QUALITIES[nextIdx]);
               }}
-              title="Switch video quality (360p / 720p / 1080p)"
+              title="Auto Quality (Slow network: 480p, Fast network: 1080p Full HD)"
               className="px-2.5 py-1.5 rounded-lg bg-black/60 hover:bg-[#E11D48] text-white font-mono-num text-[11px] font-bold backdrop-blur-sm transition-colors cursor-pointer whitespace-nowrap"
             >
-              {quality}
+              {quality === 'Auto' ? `Auto · ${effectiveQuality}` : quality}
             </button>
 
             <button
@@ -657,7 +681,7 @@ export function VideoPlayerSurface({
           </div>
         )}
 
-        {/* Zoom + Wide Stretch + 3 Quality Interactive Tray */}
+        {/* Zoom + Wide Stretch + Auto Quality Interactive Tray */}
         {showToolsTray && controlsVisible && !landscapeFullscreen && (
           <div
             data-interactive="true"
@@ -665,9 +689,9 @@ export function VideoPlayerSurface({
           >
             <div>
               <div className="text-[11px] font-bold text-rose-200 mb-1.5">
-                Video Quality (3 Modes)
+                Video Quality ({quality === 'Auto' ? `Auto · ${effectiveQuality}` : quality})
               </div>
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="grid grid-cols-4 gap-1.5">
                 {QUALITIES.map((q) => (
                   <button
                     key={q}
@@ -908,6 +932,7 @@ export function VideoPlayerSurface({
             />
           </div>
         )}
+        </div>
       </div>
 
       {/* Pull-to-Expand Drag Handle */}

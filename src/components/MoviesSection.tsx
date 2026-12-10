@@ -9,7 +9,7 @@ import {
   Send,
   Share2,
 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { formatCompactCount } from '../data/initialData';
 import { useAutoLandscapePlayer } from '../hooks/useAutoLandscapePlayer';
 import { YouTubePinchEmbed } from './YouTubePinchLayer';
@@ -151,9 +151,15 @@ export const MOVIE_TRAILERS: MovieTrailerItem[] = [
 
 interface MoviesSectionProps {
   uiVisible: boolean;
+  stopSignal?: number;
+  onPlaybackStart?: () => void;
 }
 
-export function MoviesSection({ uiVisible }: MoviesSectionProps) {
+export function MoviesSection({
+  uiVisible,
+  stopSignal = 0,
+  onPlaybackStart,
+}: MoviesSectionProps) {
   const [selectedMovie, setSelectedMovie] = useState<MovieTrailerItem>(MOVIE_TRAILERS[0]);
   const [isPlaying, setIsPlaying] = useState(false);
   const [likedMovieIds, setLikedMovieIds] = useState<Set<string>>(() => new Set());
@@ -181,7 +187,9 @@ export function MoviesSection({ uiVisible }: MoviesSectionProps) {
   const {
     isLandscapeFullscreen,
     iframeOwnsFullscreen,
+    isCssRotated90,
     fullscreenStageStyle,
+    rotatedInnerStyle,
     pinchZoom,
     pan,
     zoomToast,
@@ -198,20 +206,35 @@ export function MoviesSection({ uiVisible }: MoviesSectionProps) {
     isYouTubeEmbed: true,
   });
 
+  // Unpin & stop if user starts playing another video in the Home feed below
+  useEffect(() => {
+    if (stopSignal > 0) {
+      setIsPlaying(false);
+    }
+  }, [stopSignal]);
+
+  const startPlayback = () => {
+    setIsPlaying(true);
+    onPlaybackStart?.();
+  };
+
   const handleRotateButton = () => {
     if (!isPlaying) {
-      setIsPlaying(true);
+      startPlayback();
     }
     void toggleLandscapeFullscreen();
   };
 
-  // Clicking any movie card (e.g. Jawan) immediately plays its Link in the top player!
+  // Clicking any movie card (e.g. Jawan) immediately plays its Link in the pinned top player!
   const handleSelectMovie = (movie: MovieTrailerItem) => {
+    const wasAlreadyPlaying = isPlaying;
     resetPinchZoom();
     setSelectedMovie(movie);
-    setIsPlaying(true);
+    startPlayback();
     setPlaySession((n) => n + 1);
-    playerBoxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    if (!wasAlreadyPlaying) {
+      playerBoxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
   };
 
   const toggleLike = () => {
@@ -261,13 +284,13 @@ export function MoviesSection({ uiVisible }: MoviesSectionProps) {
       aria-label="Movies Official Trailers"
       className="-mx-3 sm:mx-0 sm:rounded-3xl bg-[#FFF5F7]/95 border-y sm:border border-[#FECDD3] shadow-[0_12px_28px_rgba(136,19,55,0.12)] sm:p-5 space-y-3.5"
     >
-      {/* Section Header */}
+      {/* Section Header (collapses while video is pinned playing so Title/Cards sit flush below player) */}
       <div
-        aria-hidden={!uiVisible}
+        aria-hidden={!uiVisible || isPlaying}
         className={`flex items-center justify-between gap-2 px-3 pt-3 sm:px-0 sm:pt-0 transition-all duration-200 ${
-          uiVisible
+          uiVisible && !isPlaying
             ? 'opacity-100 max-h-16 pointer-events-auto'
-            : 'opacity-0 max-h-0 overflow-hidden pt-0 pointer-events-none'
+            : 'opacity-0 max-h-0 overflow-hidden !mt-0 pt-0 pointer-events-none'
         }`}
       >
         <div className="flex items-center gap-2.5">
@@ -304,91 +327,120 @@ export function MoviesSection({ uiVisible }: MoviesSectionProps) {
         </div>
       </div>
 
-      {/* YouTube-Style Full-Width 16:9 Portrait Player -> True Landscape Fullscreen (No Zoom / No Cropping!) */}
-      <div className="w-full sm:max-w-3xl sm:mx-auto sm:rounded-2xl overflow-hidden bg-[#FFF5F7] sm:border border-[#FDA4AF]/70 sm:shadow-md">
+      {/* YouTube-Style Pinned 16:9 Player: stays FIXED in one place at the top while videos/cards below scroll smoothly! */}
+      <div className="w-full sm:max-w-3xl sm:mx-auto sm:rounded-2xl bg-[#FFF5F7] sm:border border-[#FDA4AF]/70 sm:shadow-md">
+        {/* Height-matched placeholder in normal flow so content below never hides under the fixed playing video */}
         <div
-          id="myVideo"
-          ref={playerBoxRef}
-          data-interactive="true"
-          data-landscape-stage={
-            isLandscapeFullscreen && !iframeOwnsFullscreen
-              ? fullscreenStageStyle?.transform
-                ? 'rotated'
-                : 'landscape'
-              : undefined
-          }
-          style={fullscreenStageStyle}
-          className={
-            isLandscapeFullscreen && !iframeOwnsFullscreen
-              ? 'bg-black flex items-center justify-center overflow-hidden'
-              : 'relative aspect-video w-full bg-black flex items-center justify-center overflow-hidden'
-          }
+          className={`relative w-full aspect-video sm:rounded-t-2xl ${
+            isPlaying ? 'bg-transparent -mt-3 sm:mt-0' : 'bg-black overflow-hidden'
+          }`}
         >
-          {isPlaying ? (
-            <YouTubePinchEmbed
-              videoLink={selectedMovie.videoLink}
-              youtubeId={selectedMovie.youtubeId}
-              title={selectedMovie.title}
-              autoplay
-              isFullscreen={isLandscapeFullscreen && !iframeOwnsFullscreen}
-              onToggleRotate={handleRotateButton}
-              onEnterFullscreen={() => {
-                void enterLandscapeFullscreen();
-              }}
-              onExitFullscreen={() => {
-                void exitLandscapeFullscreen();
-              }}
-              pinchZoom={pinchZoom}
-              pan={pan}
-              zoomToast={zoomToast}
-              onPinchZoomChange={setPinchZoom}
-              onPanChange={setPan}
-              onFlashZoomToast={flashZoomToast}
-              playKey={playSession}
-            />
-          ) : (
-            <button
-              type="button"
-              onClick={() => setIsPlaying(true)}
-              aria-label={`Play ${selectedMovie.title}`}
-              className="relative w-full h-full group cursor-pointer block text-left bg-black"
-            >
-              <img
-                src={`https://i.ytimg.com/vi/${selectedMovie.youtubeId}/hqdefault.jpg`}
-                alt={selectedMovie.title}
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-contain object-center bg-black"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/15 to-black/15" />
-              <div className="absolute inset-0 flex items-center justify-center">
-                <span className="w-16 h-16 rounded-full bg-[#E11D48]/95 group-hover:bg-[#BE123C] text-white shadow-2xl flex items-center justify-center transition-transform group-hover:scale-110">
-                  <Play className="w-7 h-7 fill-white ml-1" />
-                </span>
-              </div>
-              <div className="absolute top-3 left-3 px-2.5 py-1 rounded-lg bg-black/65 backdrop-blur-sm text-[11px] font-bold text-white">
-                YouTube Embed · {selectedMovie.studio}
-              </div>
-            </button>
-          )}
-
-          {/* Video ke upar Full Screen Button (#ff5722) */}
-          {!isLandscapeFullscreen && (
-            <button
-              type="button"
+          <div
+            className={
+              isPlaying && !isLandscapeFullscreen
+                ? `fixed left-0 right-0 z-30 flex justify-center bg-black sm:bg-[#FDE8EC]/95 sm:px-6 shadow-[0_10px_28px_rgba(136,19,55,0.28)] border-b border-[#FDA4AF]/75 transition-[top,left] duration-200 ${
+                    uiVisible ? 'top-[66px] sm:top-[70px] lg:left-60' : 'top-0 lg:left-0'
+                  }`
+                : 'w-full h-full'
+            }
+          >
+            <div
+              id="myVideo"
+              ref={playerBoxRef}
               data-interactive="true"
-              onClick={(e) => {
-                e.stopPropagation();
-                handleRotateButton();
-              }}
-              className="absolute bottom-[15px] right-[15px] bg-[#ff5722] hover:bg-[#e64a19] text-white border-0 px-[18px] py-[10px] rounded-[20px] text-xs sm:text-sm font-bold shadow-lg z-[999] cursor-pointer active:scale-95 transition-transform"
+              data-landscape-stage={
+                isLandscapeFullscreen && !iframeOwnsFullscreen
+                  ? isCssRotated90
+                    ? 'rotated'
+                    : 'landscape'
+                  : undefined
+              }
+              style={fullscreenStageStyle}
+              className={
+                isLandscapeFullscreen && !iframeOwnsFullscreen
+                  ? 'bg-black flex items-center justify-center overflow-hidden'
+                  : isPlaying
+                    ? 'relative aspect-video w-full sm:max-w-3xl bg-black flex items-center justify-center overflow-hidden'
+                    : 'relative aspect-video w-full bg-black flex items-center justify-center overflow-hidden'
+              }
             >
-              Full Screen
-            </button>
-          )}
+              <div
+                data-rotated-inner={isCssRotated90 ? 'true' : undefined}
+                style={rotatedInnerStyle}
+                className={
+                  isCssRotated90
+                    ? 'relative bg-black flex items-center justify-center overflow-hidden'
+                    : 'relative w-full h-full bg-black flex items-center justify-center overflow-hidden'
+                }
+              >
+                {isPlaying ? (
+                  <YouTubePinchEmbed
+                    videoLink={selectedMovie.videoLink}
+                    youtubeId={selectedMovie.youtubeId}
+                    title={selectedMovie.title}
+                    autoplay
+                    isFullscreen={isLandscapeFullscreen && !iframeOwnsFullscreen}
+                    onToggleRotate={handleRotateButton}
+                    onEnterFullscreen={() => {
+                      void enterLandscapeFullscreen();
+                    }}
+                    onExitFullscreen={() => {
+                      void exitLandscapeFullscreen();
+                    }}
+                    pinchZoom={pinchZoom}
+                    pan={pan}
+                    zoomToast={zoomToast}
+                    onPinchZoomChange={setPinchZoom}
+                    onPanChange={setPan}
+                    onFlashZoomToast={flashZoomToast}
+                    playKey={playSession}
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    onClick={startPlayback}
+                    aria-label={`Play ${selectedMovie.title}`}
+                    className="relative w-full h-full group cursor-pointer block text-left bg-black"
+                  >
+                    <img
+                      src={`https://i.ytimg.com/vi/${selectedMovie.youtubeId}/hqdefault.jpg`}
+                      alt={selectedMovie.title}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-contain object-center bg-black"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/15 to-black/15" />
+                    <div className="absolute inset-0 flex items-center justify-center">
+                      <span className="w-16 h-16 rounded-full bg-[#E11D48]/95 group-hover:bg-[#BE123C] text-white shadow-2xl flex items-center justify-center transition-transform group-hover:scale-110">
+                        <Play className="w-7 h-7 fill-white ml-1" />
+                      </span>
+                    </div>
+                    <div className="absolute top-3 left-3 px-2.5 py-1 rounded-lg bg-black/65 backdrop-blur-sm text-[11px] font-bold text-white">
+                      YouTube Embed · {selectedMovie.studio}
+                    </div>
+                  </button>
+                )}
+
+                {/* Video ke upar Full Screen Button (#ff5722) */}
+                {!isLandscapeFullscreen && (
+                  <button
+                    type="button"
+                    data-interactive="true"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleRotateButton();
+                    }}
+                    className="absolute bottom-[15px] right-[15px] bg-[#ff5722] hover:bg-[#e64a19] text-white border-0 px-[18px] py-[10px] rounded-[20px] text-xs sm:text-sm font-bold shadow-lg z-[999] cursor-pointer active:scale-95 transition-transform"
+                  >
+                    Full Screen
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
         </div>
 
         {/* YouTube-Style Title, Like, Comment & Share Directly Below the 16:9 Player */}
-        <div className="bg-[#FFF5F7] px-3.5 sm:px-4 py-3 border-t border-[#FECDD3] space-y-2.5">
+        <div className="bg-[#FFF5F7] sm:rounded-b-2xl px-3.5 sm:px-4 py-3 border-t border-[#FECDD3] space-y-2.5">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
               <h3 className="font-display text-sm sm:text-base font-extrabold text-[#4C0519] leading-snug">
@@ -403,7 +455,7 @@ export function MoviesSection({ uiVisible }: MoviesSectionProps) {
               {!isPlaying && (
                 <button
                   type="button"
-                  onClick={() => setIsPlaying(true)}
+                  onClick={startPlayback}
                   className="px-4 py-2 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] text-white text-xs font-extrabold flex items-center gap-1.5 shadow-sm cursor-pointer transition-colors"
                 >
                   <Play className="w-3.5 h-3.5 fill-white" />

@@ -2,7 +2,7 @@ export type TabId = 'home' | 'shorts' | 'create' | 'shop' | 'profile' | 'owner';
 
 export type VideoFormat = 'full' | 'short';
 
-export type VideoQuality = '360p' | '720p' | '1080p';
+export type VideoQuality = 'Auto' | '480p' | '720p' | '1080p';
 
 export type ModerationStatus = 'approved' | 'warning' | 'rejected';
 

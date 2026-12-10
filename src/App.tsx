@@ -842,7 +842,7 @@ export default function App() {
   return (
     <div
       {...screenTouchProps}
-      className="darshan-canvas-bg min-h-screen w-full text-[#4C0519] relative overflow-x-hidden"
+      className="darshan-canvas-bg min-h-screen w-full text-[#4C0519] relative overflow-x-clip"
     >
       {/* Top Bar: DarshanDhana Brand, Search, Owner Panel, Coins, Manual City Weather, Google Login */}
       <TopBar
