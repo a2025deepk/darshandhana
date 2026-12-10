@@ -3,17 +3,15 @@ import {
   ChevronRight,
   Clapperboard,
   Heart,
-  Maximize2,
   MessageCircle,
-  Minimize2,
   Play,
   Send,
   Share2,
-  X,
 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { formatCompactCount } from '../data/initialData';
 import { useAutoLandscapePlayer } from '../hooks/useAutoLandscapePlayer';
+import { YouTubePinchEmbed } from './YouTubePinchLayer';
 
 export interface MovieTrailerItem {
   id: string;
@@ -166,17 +164,26 @@ export function MoviesSection({ uiVisible }: MoviesSectionProps) {
   const railRef = useRef<HTMLDivElement | null>(null);
   const playerBoxRef = useRef<HTMLDivElement | null>(null);
 
-  // YouTube-style Auto-Landscape Fullscreen (Uncropped 100% video frame, hides nav bars & triggers native fullscreen!)
+  // Uses YouTube Player's own native bottom-right 4-corner Fullscreen button + Auto-Rotate Landscape + 2-Finger Pinch-to-Zoom!
   const {
     isLandscapeFullscreen,
+    iframeOwnsFullscreen,
     fullscreenStageStyle,
-    toggleLandscapeFullscreen,
+    pinchZoom,
+    pan,
+    zoomToast,
+    setPinchZoom,
+    setPan,
+    flashZoomToast,
+    resetPinchZoom,
   } = useAutoLandscapePlayer({
     enabled: isPlaying,
     containerRef: playerBoxRef,
+    isYouTubeEmbed: true,
   });
 
   const handleSelectMovie = (movie: MovieTrailerItem) => {
+    resetPinchZoom();
     setSelectedMovie(movie);
     setIsPlaying(true);
   };
@@ -277,62 +284,23 @@ export function MoviesSection({ uiVisible }: MoviesSectionProps) {
           ref={playerBoxRef}
           style={fullscreenStageStyle}
           className={
-            isLandscapeFullscreen
+            isLandscapeFullscreen && !iframeOwnsFullscreen
               ? 'bg-black flex items-center justify-center overflow-hidden'
               : 'relative aspect-video w-full bg-black overflow-hidden'
           }
         >
           {isPlaying ? (
-            <>
-              <div className="w-full h-full flex items-center justify-center bg-black">
-                <iframe
-                  key={selectedMovie.youtubeId}
-                  src={`https://www.youtube.com/embed/${selectedMovie.youtubeId}?autoplay=1&rel=0&modestbranding=1&playsinline=1&fs=1`}
-                  title={selectedMovie.title}
-                  className="w-full h-full border-0"
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen; web-share"
-                  allowFullScreen
-                />
-              </div>
-
-              {/* Minimal Floating Fullscreen / Close Controls (hide on 1-tap!) */}
-              {uiVisible && (
-                <div className="absolute top-2.5 right-2.5 z-20 flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={toggleLandscapeFullscreen}
-                    title={
-                      isLandscapeFullscreen
-                        ? 'Exit Landscape Fullscreen'
-                        : 'Chauda (Landscape) Full Screen'
-                    }
-                    className="px-2.5 py-1.5 rounded-lg bg-black/75 hover:bg-[#E11D48] text-white text-[11px] font-bold flex items-center gap-1 backdrop-blur-sm cursor-pointer transition-colors"
-                  >
-                    {isLandscapeFullscreen ? (
-                      <>
-                        <Minimize2 className="w-3.5 h-3.5" />
-                        <span>Exit Full</span>
-                      </>
-                    ) : (
-                      <>
-                        <Maximize2 className="w-3.5 h-3.5" />
-                        <span>Landscape Full</span>
-                      </>
-                    )}
-                  </button>
-                  {!isLandscapeFullscreen && (
-                    <button
-                      type="button"
-                      onClick={() => setIsPlaying(false)}
-                      aria-label="Stop trailer player"
-                      className="w-8 h-8 rounded-lg bg-black/75 hover:bg-[#E11D48] text-white flex items-center justify-center cursor-pointer transition-colors"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-              )}
-            </>
+            <YouTubePinchEmbed
+              youtubeId={selectedMovie.youtubeId}
+              title={selectedMovie.title}
+              autoplay
+              pinchZoom={pinchZoom}
+              pan={pan}
+              zoomToast={zoomToast}
+              onPinchZoomChange={setPinchZoom}
+              onPanChange={setPan}
+              onFlashZoomToast={flashZoomToast}
+            />
           ) : (
             <button
               type="button"
@@ -426,17 +394,6 @@ export function MoviesSection({ uiVisible }: MoviesSectionProps) {
               <Share2 className="w-4 h-4" />
               <span>{shareCopied ? 'Link Copied!' : 'Share'}</span>
             </button>
-
-            {isPlaying && (
-              <button
-                type="button"
-                onClick={toggleLandscapeFullscreen}
-                className="ml-auto px-3 py-2 rounded-xl bg-[#FFE4E8] hover:bg-[#FECDD3] text-[#881337] text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-              >
-                <Maximize2 className="w-3.5 h-3.5" />
-                <span>Landscape</span>
-              </button>
-            )}
           </div>
 
           {/* Inline YouTube-Style Comments Panel for Movie Trailer */}

@@ -1,14 +1,11 @@
 import {
   GripHorizontal,
-  Maximize2,
-  Minimize2,
   MoveHorizontal,
   Pause,
   Play,
   RotateCcw,
   RotateCw,
   SlidersHorizontal,
-  Smartphone,
   Volume2,
   VolumeX,
   ZoomIn,
@@ -18,6 +15,29 @@ import { useEffect, useRef, useState } from 'react';
 import { formatTimecode, LOCAL_ADS } from '../data/initialData';
 import { useAutoLandscapePlayer } from '../hooks/useAutoLandscapePlayer';
 import { LocalAd, VideoItem, VideoQuality } from '../types';
+import { YouTubePinchEmbed } from './YouTubePinchLayer';
+
+/** Exact YouTube-style 4-corner Fullscreen icon (enter / exit) */
+function FourCornerFullscreenIcon({ isFullscreen }: { isFullscreen: boolean }) {
+  if (isFullscreen) {
+    return (
+      <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="square">
+        <path d="M9 4v5H4" />
+        <path d="M15 4v5h5" />
+        <path d="M9 20v-5H4" />
+        <path d="M15 20v-5h5" />
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="square">
+      <path d="M4 9V4h5" />
+      <path d="M20 9V4h-5" />
+      <path d="M4 15v5h5" />
+      <path d="M20 15v5h-5" />
+    </svg>
+  );
+}
 
 interface VideoPlayerSurfaceProps {
   video: VideoItem;
@@ -59,6 +79,7 @@ export function VideoPlayerSurface({
   const [extraHeightPx, setExtraHeightPx] = useState(0);
   const [showToolsTray, setShowToolsTray] = useState(false);
   const [rewarded, setRewarded] = useState(false);
+  const [fsControlsVisible, setFsControlsVisible] = useState(false);
 
   // 5-Minute Unstoppable Mid-Roll Short Video Ad state
   const [activeMidRollAd, setActiveMidRollAd] = useState<LocalAd | null>(null);
@@ -75,20 +96,77 @@ export function VideoPlayerSurface({
   const pinchStartZoomRef = useRef<number>(1);
   const dragStartYRef = useRef<number | null>(null);
   const dragStartHeightRef = useRef<number>(0);
+  const fsHideTimerRef = useRef<number | null>(null);
 
   const playbackRate = SPEEDS[speedIdx];
   const isLongVideo = video.format === 'full';
   const adPlaying = activeMidRollAd !== null && adRemainingSec > 0;
 
-  // YouTube-style Auto-Landscape Fullscreen (Uncropped object-contain, NO auto-zoom!)
+  // YouTube embeds use YouTube Player's OWN native bottom-right 4-corner fullscreen button;
+  // HTML5/curated videos use the bottom-right 4-corner fullscreen button -> Auto-Rotate Chauda (Landscape) Full Screen + 2-Finger Pinch-to-Zoom!
   const {
     isLandscapeFullscreen: landscapeFullscreen,
+    iframeOwnsFullscreen,
     fullscreenStageStyle,
+    pinchZoom,
+    pan,
+    zoomToast,
+    setPinchZoom,
+    setPan,
+    flashZoomToast,
+    resetPinchZoom,
     toggleLandscapeFullscreen,
   } = useAutoLandscapePlayer({
     enabled: isLongVideo && !compactControls,
     containerRef,
+    isYouTubeEmbed: Boolean(video.youtubeId),
   });
+
+  // Like YouTube: the moment Landscape Fullscreen starts, hide ALL buttons so ONLY video is visible!
+  useEffect(() => {
+    if (fsHideTimerRef.current) {
+      window.clearTimeout(fsHideTimerRef.current);
+      fsHideTimerRef.current = null;
+    }
+    if (landscapeFullscreen) {
+      setFsControlsVisible(false);
+      setShowToolsTray(false);
+    } else {
+      setFsControlsVisible(false);
+    }
+  }, [landscapeFullscreen]);
+
+  const controlsVisible = landscapeFullscreen ? fsControlsVisible : uiVisible;
+
+  const handleFullscreenSurfaceClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!landscapeFullscreen || video.youtubeId) return;
+    const target = e.target as HTMLElement | null;
+    const clickedButton = Boolean(target?.closest('button, input'));
+
+    if (fsHideTimerRef.current) {
+      window.clearTimeout(fsHideTimerRef.current);
+      fsHideTimerRef.current = null;
+    }
+
+    if (clickedButton) {
+      // Keep controls briefly visible after tapping a control, then auto-hide like YouTube
+      fsHideTimerRef.current = window.setTimeout(() => {
+        setFsControlsVisible(false);
+      }, 2800);
+      return;
+    }
+
+    e.stopPropagation();
+    setFsControlsVisible((prev) => {
+      const next = !prev;
+      if (next) {
+        fsHideTimerRef.current = window.setTimeout(() => {
+          setFsControlsVisible(false);
+        }, 2800);
+      }
+      return next;
+    });
+  };
 
   // Main video sound MUST pause/mute while the short video ad plays, while main video keeps playing!
   const effectiveMainMuted = isMuted || adPlaying;
@@ -103,7 +181,8 @@ export function VideoPlayerSurface({
     setActiveMidRollAd(null);
     setAdRemainingSec(0);
     lastTriggeredBucketRef.current = 0;
-  }, [video.id, autoPlay]);
+    resetPinchZoom();
+  }, [video.id, autoPlay, resetPinchZoom]);
 
   const launchMidRollAd = (bucketIndex: number) => {
     const ad = LOCAL_ADS[bucketIndex % LOCAL_ADS.length];
@@ -296,34 +375,6 @@ export function VideoPlayerSurface({
     return cleanupAudio;
   }, [isPlaying, effectiveMainMuted, video.videoUrl, video.youtubeId, video.sceneTone]);
 
-  // Two-finger pinch-to-zoom
-  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
-    if (e.touches.length === 2) {
-      const dx = e.touches[0].clientX - e.touches[1].clientX;
-      const dy = e.touches[0].clientY - e.touches[1].clientY;
-      pinchStartDistRef.current = Math.hypot(dx, dy);
-      pinchStartZoomRef.current = zoom;
-    }
-  };
-
-  const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
-    if (e.touches.length === 2 && pinchStartDistRef.current) {
-      const dx = e.touches[0].clientX - e.touches[1].clientX;
-      const dy = e.touches[0].clientY - e.touches[1].clientY;
-      const dist = Math.hypot(dx, dy);
-      const scaleRatio = dist / pinchStartDistRef.current;
-      const nextZoom = Math.max(
-        1,
-        Math.min(2.5, Number((pinchStartZoomRef.current * scaleRatio).toFixed(2)))
-      );
-      setZoom(nextZoom);
-    }
-  };
-
-  const handleTouchEnd = () => {
-    pinchStartDistRef.current = null;
-  };
-
   // Drag-to-expand video height handle
   const handleResizePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
@@ -360,10 +411,11 @@ export function VideoPlayerSurface({
         ? 'contrast-[1.06] saturate-[1.08]'
         : '';
 
+  const combinedZoom = Number((zoom * pinchZoom).toFixed(3));
   const mediaTransform =
-    zoom === 1 && wideStretch === 1
+    combinedZoom === 1 && wideStretch === 1 && pan.x === 0 && pan.y === 0
       ? undefined
-      : `scale(${(zoom * wideStretch).toFixed(3)}, ${zoom.toFixed(3)})`;
+      : `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${(combinedZoom * wideStretch).toFixed(3)}, ${combinedZoom.toFixed(3)})`;
 
   const handleSeek = (nextSec: number) => {
     const clamped = Math.max(0, Math.min(video.durationSec, nextSec));
@@ -377,36 +429,34 @@ export function VideoPlayerSurface({
     <div className="w-full">
       <div
         ref={containerRef}
-        onTouchStart={handleTouchStart}
-        onTouchMove={handleTouchMove}
-        onTouchEnd={handleTouchEnd}
+        onClick={handleFullscreenSurfaceClick}
         style={
-          landscapeFullscreen
+          landscapeFullscreen && !iframeOwnsFullscreen
             ? fullscreenStageStyle
             : extraHeightPx > 0
               ? { paddingBottom: `${extraHeightPx}px` }
               : undefined
         }
         className={`${
-          landscapeFullscreen
+          landscapeFullscreen && !iframeOwnsFullscreen
             ? 'bg-black flex items-center justify-center'
             : `relative w-full ${extraHeightPx === 0 ? aspectClass : 'aspect-video'} bg-black`
         } overflow-hidden select-none transition-[padding] duration-75`}
       >
-        {/* 1) YouTube Embed Video — Uncropped 100% Full Frame (No Auto Zoom!) */}
+        {/* 1) YouTube Embed Video — Pure Native YouTube Player with its OWN bottom-right 4-corner Fullscreen button + Pinch-to-Zoom! */}
         {video.youtubeId ? (
-          <div
-            className={`w-full h-full bg-black transition-transform duration-150 ${qualityFilterClass}`}
-            style={mediaTransform ? { transform: mediaTransform } : undefined}
-          >
-            <iframe
-              src={`https://www.youtube.com/embed/${video.youtubeId}?autoplay=${autoPlay ? 1 : 0}&mute=${effectiveMainMuted ? 1 : 0}&playsinline=1&rel=0&modestbranding=1&fs=1`}
-              title={video.title}
-              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen; web-share"
-              allowFullScreen
-              className="w-full h-full border-0"
-            />
-          </div>
+          <YouTubePinchEmbed
+            youtubeId={video.youtubeId}
+            title={video.title}
+            autoplay={autoPlay}
+            muted={effectiveMainMuted}
+            pinchZoom={pinchZoom}
+            pan={pan}
+            zoomToast={zoomToast}
+            onPinchZoomChange={setPinchZoom}
+            onPanChange={setPan}
+            onFlashZoomToast={flashZoomToast}
+          />
         ) : video.videoUrl ? (
           /* 2) Real Recorded / Uploaded HTML5 Video — object-fit: contain so nothing is cropped! */
           <video
@@ -505,79 +555,63 @@ export function VideoPlayerSurface({
           </div>
         )}
 
-        {/* Measured Scrim (fades out cleanly on 1-tap!) */}
+        {/* YouTube-style top-center Pinch-to-Zoom indicator for non-YouTube videos ("Zoomed to fill" / "Original" / "1.8x") */}
+        {!video.youtubeId && zoomToast && (
+          <div className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 z-30 px-3.5 py-1.5 rounded-lg bg-black/75 text-white text-xs sm:text-sm font-semibold tracking-tight shadow-lg">
+            {zoomToast}
+          </div>
+        )}
+
+        {/* Measured Scrim (vanishes completely in Landscape Fullscreen so ONLY video is visible!) */}
         {!video.youtubeId && (
           <div
             aria-hidden="true"
             className={`absolute inset-0 bg-gradient-to-t from-black/75 via-black/10 to-black/25 pointer-events-none transition-opacity duration-200 ${
-              uiVisible ? 'opacity-100' : 'opacity-0'
+              controlsVisible ? 'opacity-100' : 'opacity-0'
             }`}
           />
         )}
 
-        {/* Top-Right Quality + Zoom/Wide + Rotate Fullscreen Controls (hide on 1-tap!) */}
-        <div
-          aria-hidden={!uiVisible}
-          className={`absolute top-2.5 right-2.5 z-20 flex items-center gap-1.5 transition-all duration-200 ${
-            uiVisible
-              ? 'opacity-100 translate-y-0 pointer-events-auto'
-              : 'opacity-0 -translate-y-3 pointer-events-none'
-          }`}
-        >
-          {isLongVideo && (
-            <button
-              type="button"
-              onClick={toggleLandscapeFullscreen}
-              title="Rotate / Wide Landscape Fullscreen"
-              className={`px-2.5 py-1.5 rounded-lg text-white text-[11px] font-bold backdrop-blur-sm flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
-                landscapeFullscreen
-                  ? 'bg-[#E11D48]'
-                  : 'bg-black/60 hover:bg-[#E11D48]'
-              }`}
-            >
-              {landscapeFullscreen ? (
-                <>
-                  <Minimize2 className="w-3.5 h-3.5" />
-                  <span>Exit Wide</span>
-                </>
-              ) : (
-                <>
-                  <Smartphone className="w-3.5 h-3.5 rotate-90" />
-                  <span>Rotate Full</span>
-                </>
-              )}
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => {
-              const nextIdx = (QUALITIES.indexOf(quality) + 1) % QUALITIES.length;
-              setQuality(QUALITIES[nextIdx]);
-            }}
-            title="Switch video quality (360p / 720p / 1080p)"
-            className="px-2.5 py-1.5 rounded-lg bg-black/60 hover:bg-[#E11D48] text-white font-mono-num text-[11px] font-bold backdrop-blur-sm transition-colors cursor-pointer whitespace-nowrap"
-          >
-            {quality}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setShowToolsTray((s) => !s)}
-            aria-label="Video zoom, width slide & quality tools"
-            className={`px-2.5 py-1.5 rounded-lg text-white text-[11px] font-bold backdrop-blur-sm flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
-              showToolsTray || zoom > 1 || wideStretch > 1
-                ? 'bg-[#E11D48]'
-                : 'bg-black/60 hover:bg-black/80'
+        {/* Top-Right Quality + Zoom/Wide Controls (ONLY in normal portrait view, completely hidden in Landscape Fullscreen!) */}
+        {!video.youtubeId && !landscapeFullscreen && (
+          <div
+            aria-hidden={!controlsVisible}
+            className={`absolute top-2.5 right-2.5 z-20 flex items-center gap-1.5 transition-all duration-200 ${
+              controlsVisible
+                ? 'opacity-100 translate-y-0 pointer-events-auto'
+                : 'opacity-0 -translate-y-3 pointer-events-none'
             }`}
           >
-            <SlidersHorizontal className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Zoom / Wide</span>
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={() => {
+                const nextIdx = (QUALITIES.indexOf(quality) + 1) % QUALITIES.length;
+                setQuality(QUALITIES[nextIdx]);
+              }}
+              title="Switch video quality (360p / 720p / 1080p)"
+              className="px-2.5 py-1.5 rounded-lg bg-black/60 hover:bg-[#E11D48] text-white font-mono-num text-[11px] font-bold backdrop-blur-sm transition-colors cursor-pointer whitespace-nowrap"
+            >
+              {quality}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowToolsTray((s) => !s)}
+              aria-label="Video zoom, width slide & quality tools"
+              className={`px-2.5 py-1.5 rounded-lg text-white text-[11px] font-bold backdrop-blur-sm flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
+                showToolsTray || zoom > 1 || wideStretch > 1
+                  ? 'bg-[#E11D48]'
+                  : 'bg-black/60 hover:bg-black/80'
+              }`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Zoom / Wide</span>
+            </button>
+          </div>
+        )}
 
         {/* Zoom + Wide Stretch + 3 Quality Interactive Tray */}
-        {showToolsTray && uiVisible && (
+        {showToolsTray && controlsVisible && !landscapeFullscreen && (
           <div
             data-interactive="true"
             className="absolute top-12 right-2.5 z-30 w-64 rounded-2xl bg-[#2A0812]/92 backdrop-blur-md border border-rose-300/30 p-3.5 text-white space-y-3 shadow-2xl"
@@ -676,12 +710,12 @@ export function VideoPlayerSurface({
           </div>
         )}
 
-        {/* Center Play / Seek Controls */}
+        {/* Center Play / Seek Controls (auto-hidden in Landscape Fullscreen so ONLY video shows!) */}
         {!video.youtubeId && (
           <div
-            aria-hidden={!uiVisible}
+            aria-hidden={!controlsVisible}
             className={`absolute inset-0 flex items-center justify-center gap-5 transition-all duration-200 pointer-events-none ${
-              uiVisible ? 'opacity-100 scale-100' : 'opacity-0 scale-90'
+              controlsVisible ? 'opacity-100 scale-100' : 'opacity-0 scale-90'
             }`}
           >
             {!compactControls && (
@@ -690,7 +724,7 @@ export function VideoPlayerSurface({
                 onClick={() => handleSeek(currentTime - 10)}
                 aria-label="Rewind 10 seconds"
                 className={`w-11 h-11 rounded-full bg-black/50 hover:bg-black/70 text-white backdrop-blur-sm flex items-center justify-center transition-transform active:scale-95 cursor-pointer ${
-                  uiVisible ? 'pointer-events-auto' : 'pointer-events-none'
+                  controlsVisible ? 'pointer-events-auto' : 'pointer-events-none'
                 }`}
               >
                 <RotateCcw className="w-5 h-5" />
@@ -702,7 +736,7 @@ export function VideoPlayerSurface({
               onClick={() => setIsPlaying((p) => !p)}
               aria-label={isPlaying ? 'Pause video' : 'Play video'}
               className={`w-14 h-14 rounded-full bg-[#E11D48]/92 hover:bg-[#BE123C] text-white shadow-xl backdrop-blur-sm flex items-center justify-center transition-transform active:scale-95 cursor-pointer ${
-                uiVisible ? 'pointer-events-auto' : 'pointer-events-none'
+                controlsVisible ? 'pointer-events-auto' : 'pointer-events-none'
               }`}
             >
               {isPlaying ? (
@@ -718,7 +752,7 @@ export function VideoPlayerSurface({
                 onClick={() => handleSeek(currentTime + 10)}
                 aria-label="Forward 10 seconds"
                 className={`w-11 h-11 rounded-full bg-black/50 hover:bg-black/70 text-white backdrop-blur-sm flex items-center justify-center transition-transform active:scale-95 cursor-pointer ${
-                  uiVisible ? 'pointer-events-auto' : 'pointer-events-none'
+                  controlsVisible ? 'pointer-events-auto' : 'pointer-events-none'
                 }`}
               >
                 <RotateCw className="w-5 h-5" />
@@ -727,12 +761,12 @@ export function VideoPlayerSurface({
           </div>
         )}
 
-        {/* Bottom Scrubber & Utility Bar */}
+        {/* Bottom Scrubber & Utility Bar (auto-hidden in Landscape Fullscreen; tap video to show/hide!) */}
         {!video.youtubeId && (
           <div
-            aria-hidden={!uiVisible}
+            aria-hidden={!controlsVisible}
             className={`absolute bottom-0 left-0 right-0 px-3 pb-2.5 pt-4 transition-all duration-200 ${
-              uiVisible
+              controlsVisible
                 ? 'opacity-100 translate-y-0 pointer-events-auto'
                 : 'opacity-0 translate-y-4 pointer-events-none'
             }`}
@@ -791,10 +825,11 @@ export function VideoPlayerSurface({
                   <button
                     type="button"
                     onClick={handleFullscreen}
-                    aria-label="Toggle fullscreen"
-                    className="w-8 h-8 rounded-lg hover:bg-white/15 flex items-center justify-center cursor-pointer"
+                    aria-label={landscapeFullscreen ? 'Exit Full Screen' : 'Full Screen Landscape'}
+                    title={landscapeFullscreen ? 'Exit Full Screen' : 'Full Screen Landscape'}
+                    className="w-9 h-9 rounded-lg hover:bg-white/15 text-white flex items-center justify-center cursor-pointer transition-transform active:scale-95"
                   >
-                    <Maximize2 className="w-4 h-4" />
+                    <FourCornerFullscreenIcon isFullscreen={landscapeFullscreen} />
                   </button>
                 )}
               </div>
@@ -802,8 +837,8 @@ export function VideoPlayerSurface({
           </div>
         )}
 
-        {/* Slim progress bar when UI buttons are hidden */}
-        {!uiVisible && !video.youtubeId && (
+        {/* Slim progress bar only in normal portrait view when UI hidden; ZERO bars in Landscape Fullscreen! */}
+        {!controlsVisible && !video.youtubeId && !landscapeFullscreen && (
           <div
             aria-hidden="true"
             className="absolute bottom-0 left-0 right-0 h-0.5 bg-white/15 pointer-events-none"

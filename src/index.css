@@ -107,12 +107,16 @@
   }
 }
 
-/* True Full Screen Video Mode: hide all app headers, nav bars & chrome so video gets 100% screen */
+/* True Immersive Full Screen Video Mode: hide all app headers, nav bars & chrome so video gets 100% edge-to-edge screen */
 html[data-video-fullscreen="true"],
 html[data-video-fullscreen="true"] body {
   background-color: #000000 !important;
   overflow: hidden !important;
+  width: 100% !important;
   height: 100% !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  touch-action: manipulation;
 }
 
 html[data-video-fullscreen="true"] header,
@@ -123,4 +127,43 @@ html[data-video-fullscreen="true"] [role="status"] {
   visibility: hidden !important;
   pointer-events: none !important;
 }
+
+/* Native Android / Browser Immersive Fullscreen element fills 100% physical screen including system bar area */
+:fullscreen:not([data-force-landscape="true"]),
+:-webkit-full-screen:not([data-force-landscape="true"]),
+:-moz-full-screen:not([data-force-landscape="true"]) {
+  width: 100% !important;
+  height: 100% !important;
+  max-width: 100% !important;
+  max-height: 100% !important;
+  background-color: #000000 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+/* Force Landscape (Chauda) Full Screen even when Phone Auto-Rotate is OFF & WebView ignores orientation.lock */
+:fullscreen[data-force-landscape="true"],
+:-webkit-full-screen[data-force-landscape="true"],
+:-moz-full-screen[data-force-landscape="true"] {
+  position: fixed !important;
+  inset: auto !important;
+  right: auto !important;
+  bottom: auto !important;
+  top: 50% !important;
+  left: 50% !important;
+  width: 100dvh !important;
+  height: 100vw !important;
+  max-width: none !important;
+  max-height: none !important;
+  background-color: #000000 !important;
+  transform: translate(-50%, -50%) rotate(90deg) !important;
+  transform-origin: center center !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+::backdrop {
+  background-color: #000000 !important;
+}
+
 
