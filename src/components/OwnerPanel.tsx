@@ -84,7 +84,7 @@ export function OwnerPanel({
   const [statusFilter, setStatusFilter] = useState<'all' | ModerationStatus>('all');
   const [search, setSearch] = useState('');
   const [rejectReason, setRejectReason] = useState(REJECT_REASONS[0]);
-  const [activeSubTab, setActiveSubTab] = useState<'videos' | 'creators' | 'giveaway' | 'controls'>('controls');
+  const [activeSubTab, setActiveSubTab] = useState<'all' | 'videos' | 'creators' | 'giveaway' | 'controls'>('all');
   const [newPinInput, setNewPinInput] = useState('');
 
   const liveCount = videos.filter((v) => v.moderationStatus === 'approved').length;
@@ -114,28 +114,25 @@ export function OwnerPanel({
   });
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {/* Owner Header */}
-      <div className="rounded-3xl bg-gradient-to-r from-[#4C0519] via-[#881337] to-[#BE123C] text-white p-5 sm:p-6 shadow-lg">
-        <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="rounded-3xl bg-gradient-to-r from-[#4C0519] via-[#881337] to-[#BE123C] text-white p-4 sm:p-6 shadow-lg">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2 text-xs font-bold text-rose-200">
               <ShieldCheck className="w-4 h-4" />
               <span>DarshanDhana Owner Control Center</span>
             </div>
-            <h1 className="font-display text-xl sm:text-2xl font-extrabold mt-1">
-              Video Moderation, Safety & Monthly Giveaway
+            <h1 className="font-display text-lg sm:text-2xl font-extrabold mt-0.5">
+              Video Control, Customer Block, Theme &amp; App ON/OFF
             </h1>
-            <p className="text-xs sm:text-sm text-rose-100 mt-1 max-w-xl">
-              Sabhi creators aur videos par full control: adult ya bharamak video par warning dein, post cancel/reject karein, aur har mahine 1st/2nd/3rd giveaway declare karein.
-            </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
             {onLockOwnerMode && (
               <button
                 type="button"
                 onClick={onLockOwnerMode}
-                className="px-3.5 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+                className="px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
               >
                 <Lock className="w-3.5 h-3.5" />
                 <span>Lock &amp; Close</span>
@@ -145,7 +142,7 @@ export function OwnerPanel({
               <button
                 type="button"
                 onClick={onSignIn}
-                className="px-4 py-2.5 rounded-xl bg-white text-[#881337] hover:bg-rose-50 text-xs font-extrabold flex items-center gap-1.5 shadow-sm cursor-pointer"
+                className="px-4 py-2 rounded-xl bg-white text-[#881337] hover:bg-rose-50 text-xs font-extrabold flex items-center gap-1.5 shadow-sm cursor-pointer"
               >
                 <LogIn className="w-4 h-4" />
                 <span>Owner Google Login</span>
@@ -154,84 +151,113 @@ export function OwnerPanel({
           </div>
         </div>
 
-        {/* Summary KPI Strip */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5">
-          <div className="rounded-2xl bg-white/12 border border-white/15 p-3">
-            <div className="text-[11px] text-rose-200">Total Creators</div>
-            <div className="font-mono-num text-xl font-extrabold mt-0.5">{channels.length}</div>
-          </div>
-          <div className="rounded-2xl bg-white/12 border border-white/15 p-3">
-            <div className="text-[11px] text-rose-200">Live Videos</div>
-            <div className="font-mono-num text-xl font-extrabold mt-0.5">{liveCount}</div>
-          </div>
-          <div className="rounded-2xl bg-white/12 border border-white/15 p-3">
-            <div className="text-[11px] text-rose-200">Warned / Rejected</div>
-            <div className="font-mono-num text-xl font-extrabold mt-0.5">
-              {warnedCount} / {rejectedCount}
-            </div>
-          </div>
-          <div className="rounded-2xl bg-white/12 border border-white/15 p-3">
-            <div className="text-[11px] text-rose-200">Platform Views</div>
-            <div className="font-mono-num text-xl font-extrabold mt-0.5">
-              {formatCompactCount(totalViews)}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Sub-navigation Tabs */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-2xl bg-[#FFE4E8] border border-[#FECDD3]">
+        {/* Summary KPI Strip (Clickable Quick Jump) */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mt-3.5">
           <button
             type="button"
-            onClick={() => setActiveSubTab('controls')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer transition-colors ${
-              activeSubTab === 'controls'
-                ? 'bg-[#E11D48] text-white'
-                : 'text-[#881337] hover:bg-[#FECDD3]/60'
-            }`}
+            onClick={() => setActiveSubTab('creators')}
+            className="rounded-2xl bg-white/12 hover:bg-white/20 border border-white/15 p-2.5 text-left transition-colors cursor-pointer"
           >
-            <Palette className="w-3.5 h-3.5" />
-            <span>App ON/OFF &amp; Theme</span>
+            <div className="text-[11px] text-rose-200">Creators / Block</div>
+            <div className="font-mono-num text-lg font-extrabold mt-0.5">{channels.length}</div>
           </button>
           <button
             type="button"
             onClick={() => setActiveSubTab('videos')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-extrabold cursor-pointer transition-colors ${
-              activeSubTab === 'videos'
-                ? 'bg-[#E11D48] text-white'
-                : 'text-[#881337] hover:bg-[#FECDD3]/60'
+            className="rounded-2xl bg-white/12 hover:bg-white/20 border border-white/15 p-2.5 text-left transition-colors cursor-pointer"
+          >
+            <div className="text-[11px] text-rose-200">Live Videos</div>
+            <div className="font-mono-num text-lg font-extrabold mt-0.5">{liveCount}</div>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveSubTab('videos')}
+            className="rounded-2xl bg-white/12 hover:bg-white/20 border border-white/15 p-2.5 text-left transition-colors cursor-pointer"
+          >
+            <div className="text-[11px] text-rose-200">Warned / Rejected</div>
+            <div className="font-mono-num text-lg font-extrabold mt-0.5">
+              {warnedCount} / {rejectedCount}
+            </div>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveSubTab('controls')}
+            className="rounded-2xl bg-white/12 hover:bg-white/20 border border-white/15 p-2.5 text-left transition-colors cursor-pointer"
+          >
+            <div className="text-[11px] text-rose-200">App Status · Views</div>
+            <div className="font-mono-num text-sm sm:text-base font-extrabold mt-0.5 truncate">
+              {appSettings.appEnabled ? 'ON' : 'OFF'} · {formatCompactCount(totalViews)}
+            </div>
+          </button>
+        </div>
+      </div>
+
+      {/* Sub-navigation Filter Buttons: 'Sabhi' shows everything together on 1 screen! */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 p-1.5 rounded-2xl bg-[#FFE4E8] border border-[#FECDD3]">
+          <button
+            type="button"
+            onClick={() => setActiveSubTab('all')}
+            className={`col-span-2 sm:col-span-1 px-3 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+              activeSubTab === 'all'
+                ? 'bg-[#4C0519] text-white shadow-sm'
+                : 'bg-white/80 text-[#4C0519] hover:bg-[#FECDD3]/60'
             }`}
           >
-            Video Control ({videos.length})
+            <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+            <span>Sabhi Controls (All)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveSubTab('controls')}
+            className={`px-3 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+              activeSubTab === 'controls'
+                ? 'bg-[#E11D48] text-white shadow-sm'
+                : 'bg-white/70 text-[#881337] hover:bg-[#FECDD3]/60'
+            }`}
+          >
+            <Palette className="w-3.5 h-3.5 shrink-0" />
+            <span>Theme / Festival / ON-OFF</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveSubTab('videos')}
+            className={`px-3 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+              activeSubTab === 'videos'
+                ? 'bg-[#E11D48] text-white shadow-sm'
+                : 'bg-white/70 text-[#881337] hover:bg-[#FECDD3]/60'
+            }`}
+          >
+            <Trash2 className="w-3.5 h-3.5 shrink-0" />
+            <span>Video Control ({videos.length})</span>
           </button>
           <button
             type="button"
             onClick={() => setActiveSubTab('creators')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer transition-colors ${
+            className={`px-3 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
               activeSubTab === 'creators'
-                ? 'bg-[#E11D48] text-white'
-                : 'text-[#881337] hover:bg-[#FECDD3]/60'
+                ? 'bg-[#E11D48] text-white shadow-sm'
+                : 'bg-white/70 text-[#881337] hover:bg-[#FECDD3]/60'
             }`}
           >
-            <Users className="w-3.5 h-3.5" />
-            <span>Creators ({channels.length})</span>
+            <Users className="w-3.5 h-3.5 shrink-0" />
+            <span>Creators / Block ({channels.length})</span>
           </button>
           <button
             type="button"
             onClick={() => setActiveSubTab('giveaway')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer transition-colors ${
+            className={`col-span-2 sm:col-span-1 px-3 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
               activeSubTab === 'giveaway'
-                ? 'bg-[#E11D48] text-white'
-                : 'text-[#881337] hover:bg-[#FECDD3]/60'
+                ? 'bg-[#E11D48] text-white shadow-sm'
+                : 'bg-white/70 text-[#881337] hover:bg-[#FECDD3]/60'
             }`}
           >
-            <Trophy className="w-3.5 h-3.5" />
+            <Trophy className="w-3.5 h-3.5 shrink-0" />
             <span>Monthly Giveaway</span>
           </button>
         </div>
 
-        {(activeSubTab === 'videos' || activeSubTab === 'creators') && (
+        {(activeSubTab === 'all' || activeSubTab === 'videos' || activeSubTab === 'creators') && (
           <div className="relative flex-1 max-w-xs">
             <Search className="w-4 h-4 text-[#9F1239] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
@@ -246,7 +272,7 @@ export function OwnerPanel({
       </div>
 
       {/* Sub-Tab 0: Owner App ON/OFF Switch, Hindu Festival Mode & Custom Theme Colours */}
-      {activeSubTab === 'controls' && (
+      {(activeSubTab === 'all' || activeSubTab === 'controls') && (
         <div className="space-y-4">
           {/* 1. App ON / OFF Master Control */}
           <section className="rounded-3xl bg-[#FFF5F7]/95 border border-[#FECDD3] p-5 shadow-sm space-y-4">
@@ -592,8 +618,14 @@ export function OwnerPanel({
       )}
 
       {/* Sub-Tab 1: Video Moderation Control */}
-      {activeSubTab === 'videos' && (
+      {(activeSubTab === 'all' || activeSubTab === 'videos') && (
         <div className="space-y-4">
+          <div className="flex items-center gap-2 pt-2">
+            <Trash2 className="w-4 h-4 text-[#E11D48]" />
+            <h2 className="font-display text-base sm:text-lg font-extrabold text-[#4C0519]">
+              Video Control — Approve, Pin, Warn, Reject &amp; Delete ({videos.length})
+            </h2>
+          </div>
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#FFF5F7]/95 border border-[#FECDD3] p-3.5">
             <div className="flex flex-wrap items-center gap-1.5">
               {(['all', 'approved', 'warning', 'rejected'] as const).map((st) => (
@@ -742,8 +774,15 @@ export function OwnerPanel({
       )}
 
       {/* Sub-Tab 2: Creators / Users Management (Views, Likes, Subscribers & Private Earning visible ONLY to Owner) */}
-      {activeSubTab === 'creators' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+      {(activeSubTab === 'all' || activeSubTab === 'creators') && (
+        <div className="space-y-3">
+          <div className="flex items-center gap-2 pt-2">
+            <Users className="w-4 h-4 text-[#E11D48]" />
+            <h2 className="font-display text-base sm:text-lg font-extrabold text-[#4C0519]">
+              Creators / Customers — Warning, Block &amp; Private Earning ({channels.length})
+            </h2>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {filteredChannels.map((ch) => {
             const chVideos = videos.filter(
               (v) => v.handle === ch.handle && v.moderationStatus !== 'rejected'
@@ -850,11 +889,12 @@ export function OwnerPanel({
               </div>
             );
           })}
+          </div>
         </div>
       )}
 
       {/* Sub-Tab 3: Monthly Giveaway Control */}
-      {activeSubTab === 'giveaway' && (
+      {(activeSubTab === 'all' || activeSubTab === 'giveaway') && (
         <div className="rounded-3xl bg-[#FFF5F7]/95 border border-[#FECDD3] p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
