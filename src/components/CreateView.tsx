@@ -6,7 +6,6 @@ import {
   Film,
   FolderOpen,
   Image as ImageIcon,
-  Link2,
   Maximize2,
   Mic,
   MicOff,
@@ -32,7 +31,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ASSET_IMAGES,
   checkContentSafety,
-  extractYouTubeId,
   formatTimecode,
   VIDEO_CATEGORIES,
 } from '../data/initialData';
@@ -42,6 +40,7 @@ import {
   deleteCreatorDraft,
   loadAllCreatorDrafts,
   saveCreatorDraft,
+  savePublishedMediaBlob,
   VideoEditConfig,
 } from '../services/draftStorage';
 import { CreatorChannel, VideoFormat, VideoItem } from '../types';
@@ -78,7 +77,7 @@ const FILTER_PRESETS: Array<{
 
 const SPEED_OPTIONS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
-type SourceMode = 'camera' | 'upload' | 'youtube';
+type SourceMode = 'upload' | 'camera';
 
 function getFilterCss(filter: VideoEditConfig['filter']): string {
   return FILTER_PRESETS.find((f) => f.id === filter)?.css ?? 'none';
@@ -121,7 +120,7 @@ export function CreateView({
   onPublish,
   onPolicyViolation,
 }: CreateViewProps) {
-  const [sourceMode, setSourceMode] = useState<SourceMode>('youtube');
+  const [sourceMode, setSourceMode] = useState<SourceMode>('upload');
   const [format, setFormat] = useState<VideoFormat>('full');
   const [title, setTitle] = useState('');
   const [caption, setCaption] = useState('');
@@ -157,8 +156,6 @@ export function CreateView({
   const [activeDraftId, setActiveDraftId] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
 
-  const [youtubeUrl, setYoutubeUrl] = useState('');
-  const [thumbnailUrlInput, setThumbnailUrlInput] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [policyWarning, setPolicyWarning] = useState<string | null>(null);
 
@@ -673,7 +670,7 @@ export function CreateView({
   // Save Draft for Uploading Later
   const handleSaveDraft = async () => {
     setError(null);
-    if (!videoBlob && !audioBlob && !title.trim() && !youtubeUrl.trim()) {
+    if (!videoBlob && !audioBlob && !title.trim()) {
       setError('Draft save karne ke liye pehle video/audio record karein, file chunein ya title likhein.');
       return;
     }
@@ -770,17 +767,7 @@ export function CreateView({
     }
   };
 
-  const trimmedVideoLink = youtubeUrl.trim();
-  const trimmedThumbLink = thumbnailUrlInput.trim();
-  const parsedYouTubeId = extractYouTubeId(trimmedVideoLink);
-  const isDirectVideoUrl =
-    !parsedYouTubeId && /^https?:\/\/.+/i.test(trimmedVideoLink);
-  const activeThumbPreview =
-    (/^https?:\/\/.+/i.test(trimmedThumbLink) ? trimmedThumbLink : null) ??
-    customThumbnail ??
-    (sourceMode === 'youtube' && parsedYouTubeId
-      ? `https://img.youtube.com/vi/${parsedYouTubeId}/hqdefault.jpg`
-      : COVER_OPTIONS[coverIdx].url);
+  const activeThumbPreview = customThumbnail ?? COVER_OPTIONS[coverIdx].url;
 
   const effectiveDuration =
     videoDuration > 0
@@ -810,11 +797,9 @@ export function CreateView({
       return;
     }
 
-    if (!parsedYouTubeId && !isDirectVideoUrl) {
-      setError(
-        'Firestore me publish karne ke liye "Video URL / Link" tab me valid YouTube ya direct https://...mp4 link paste karein (Storage band hai).'
-      );
-      setSourceMode('youtube');
+    if (!videoFileUrl && !audioFileUrl) {
+      setError('Pehle Phone Gallery se Video chunein ya Phone Camera se Video record karein.');
+      setSourceMode('upload');
       return;
     }
 
@@ -871,15 +856,10 @@ export function CreateView({
       views: 1,
       likes: 1,
       comments: [],
-      thumbnail: /^https?:\/\/.+/i.test(trimmedThumbLink)
-        ? trimmedThumbLink
-        : parsedYouTubeId
-          ? `https://img.youtube.com/vi/${parsedYouTubeId}/hqdefault.jpg`
-          : cover.url,
+      thumbnail: customThumbnail || cover.url,
       avatarBg: activeChannel?.avatarBg ?? '#E11D48',
       avatarInitials: activeChannel?.avatarInitials ?? 'DD',
-      videoUrl: trimmedVideoLink || undefined,
-      youtubeId: parsedYouTubeId ?? undefined,
+      videoUrl: videoFileUrl || audioFileUrl,
       publishedAt: 'Just now',
       sceneTone: cover.tone,
       coinReward: isShort ? 10 : 20,
@@ -890,6 +870,11 @@ export function CreateView({
       country: finalCountry,
     };
 
+    const mediaBlobToSave = videoBlob ?? audioBlob;
+    if (mediaBlobToSave) {
+      void savePublishedMediaBlob(newVideo.id, mediaBlobToSave);
+    }
+
     if (activeDraftId) {
       const draftIdToRemove = activeDraftId;
       setActiveDraftId(null);
@@ -898,7 +883,7 @@ export function CreateView({
         .catch(() => {});
     }
 
-    onPublish(newVideo, null);
+    onPublish(newVideo, mediaBlobToSave);
   };
 
   return (
@@ -1268,49 +1253,34 @@ export function CreateView({
             </button>
           </div>
 
-          {/* 3 Source Tabs: Video Link / URL (Firestore Free) | Camera | Video/Audio */}
-          <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-[#FFE4E8] border border-[#FECDD3]">
-            <button
-              type="button"
-              onClick={() => {
-                stopCameraStream();
-                setSourceMode('youtube');
-              }}
-              className={`min-h-[42px] py-2 px-2 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-                sourceMode === 'youtube'
-                  ? 'bg-[#E11D48] text-white shadow-sm'
-                  : 'text-[#881337] hover:bg-[#FECDD3]/60'
-              }`}
-            >
-              <Link2 className="w-4 h-4 shrink-0" />
-              <span className="whitespace-nowrap">Video URL / Link</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setSourceMode('camera')}
-              className={`min-h-[42px] py-2 px-2 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-                sourceMode === 'camera'
-                  ? 'bg-[#E11D48] text-white shadow-sm'
-                  : 'text-[#881337] hover:bg-[#FECDD3]/60'
-              }`}
-            >
-              <Camera className="w-4 h-4 shrink-0" />
-              <span className="whitespace-nowrap">Camera</span>
-            </button>
+          {/* 2 Direct Source Tabs: Phone Gallery (Default) | Phone Camera — Zero URL / Link */}
+          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-[#FFE4E8] border border-[#FECDD3]">
             <button
               type="button"
               onClick={() => {
                 stopCameraStream();
                 setSourceMode('upload');
               }}
-              className={`min-h-[42px] py-2 px-2 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+              className={`min-h-[44px] py-2 px-3 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
                 sourceMode === 'upload'
                   ? 'bg-[#E11D48] text-white shadow-sm'
                   : 'text-[#881337] hover:bg-[#FECDD3]/60'
               }`}
             >
               <Upload className="w-4 h-4 shrink-0" />
-              <span className="whitespace-nowrap">Video/Audio</span>
+              <span className="whitespace-nowrap">Phone Gallery</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSourceMode('camera')}
+              className={`min-h-[44px] py-2 px-3 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                sourceMode === 'camera'
+                  ? 'bg-[#E11D48] text-white shadow-sm'
+                  : 'text-[#881337] hover:bg-[#FECDD3]/60'
+              }`}
+            >
+              <Camera className="w-4 h-4 shrink-0" />
+              <span className="whitespace-nowrap">Phone Camera</span>
             </button>
           </div>
 
@@ -1543,44 +1513,46 @@ export function CreateView({
             </div>
           )}
 
-          {/* SOURCE PANEL 2: VIDEO + AUDIO UPLOADER */}
+          {/* SOURCE PANEL 2: DIRECT PHONE GALLERY VIDEO + AUDIO PICKER */}
           {sourceMode === 'upload' && (
             <div className="space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {/* Upload Video File */}
-                <label className="min-h-[110px] flex flex-col items-center justify-center gap-1.5 p-4 rounded-2xl border-2 border-dashed border-[#FDA4AF] bg-white hover:bg-[#FFF1F2] transition-colors cursor-pointer text-center">
-                  <Film className="w-6 h-6 text-[#E11D48]" />
-                  <span className="text-xs sm:text-sm font-extrabold text-[#4C0519]">
-                    {fileName ? `Video: ${fileName}` : 'Upload Video (MP4 / WebM)'}
-                  </span>
-                  <span className="text-[11px] text-[#881337]">
-                    Gallery se video chunein
-                  </span>
-                  <input
-                    type="file"
-                    accept="video/*"
-                    onChange={handleVideoFileChange}
-                    className="hidden"
-                  />
-                </label>
+              {/* Primary Prominent Phone Gallery Video Button */}
+              <label className="min-h-[144px] flex flex-col items-center justify-center gap-2 p-5 rounded-2xl border-2 border-dashed border-[#E11D48] bg-white hover:bg-[#FFF1F2] transition-colors cursor-pointer text-center shadow-sm">
+                <span className="w-14 h-14 rounded-full bg-[#E11D48] text-white flex items-center justify-center shadow-md">
+                  <Film className="w-7 h-7" />
+                </span>
+                <span className="text-sm sm:text-base font-extrabold text-[#4C0519]">
+                  {fileName ? `Selected: ${fileName}` : 'Phone Gallery se Video Chunein'}
+                </span>
+                <span className="text-xs text-[#881337]">
+                  Yahan tap karein aur seedha apne phone ki gallery se koi bhi video select karein (bina link ke)
+                </span>
+                <input
+                  type="file"
+                  accept="video/*"
+                  onChange={handleVideoFileChange}
+                  className="hidden"
+                />
+              </label>
 
-                {/* Upload Audio / Song / Bhajan File */}
-                <label className="min-h-[110px] flex flex-col items-center justify-center gap-1.5 p-4 rounded-2xl border-2 border-dashed border-[#FDA4AF] bg-white hover:bg-[#FFF1F2] transition-colors cursor-pointer text-center">
-                  <Music className="w-6 h-6 text-[#E11D48]" />
-                  <span className="text-xs sm:text-sm font-extrabold text-[#4C0519]">
-                    {audioFileName ? `Audio: ${audioFileName}` : 'Upload Audio / Music (MP3)'}
-                  </span>
-                  <span className="text-[11px] text-[#881337]">
-                    Video ke saath song/audio mix karein
-                  </span>
-                  <input
-                    type="file"
-                    accept="audio/*"
-                    onChange={handleAudioFileChange}
-                    className="hidden"
-                  />
-                </label>
-              </div>
+              {/* Optional Audio / Song / Bhajan File */}
+              <label className="min-h-[72px] flex items-center justify-center gap-2.5 p-3.5 rounded-2xl border border-dashed border-[#FDA4AF] bg-white hover:bg-[#FFF1F2] transition-colors cursor-pointer text-center">
+                <Music className="w-5 h-5 text-[#E11D48] shrink-0" />
+                <div className="text-left">
+                  <div className="text-xs sm:text-sm font-extrabold text-[#4C0519]">
+                    {audioFileName ? `Audio: ${audioFileName}` : 'Optional: Phone se Song / Audio Jodein (MP3)'}
+                  </div>
+                  <div className="text-[11px] text-[#881337]">
+                    Video ke saath background music ya bhajan mix karein
+                  </div>
+                </div>
+                <input
+                  type="file"
+                  accept="audio/*"
+                  onChange={handleAudioFileChange}
+                  className="hidden"
+                />
+              </label>
 
               {/* Uploaded Video Preview Player */}
               {videoFileUrl && (
@@ -1618,88 +1590,8 @@ export function CreateView({
             </div>
           )}
 
-          {/* SOURCE PANEL 3: VIDEO URL / LINK (Saves directly to Firestore — Free, No Firebase Storage!) */}
-          {sourceMode === 'youtube' && (
-            <div className="rounded-2xl bg-white border border-[#FDA4AF] p-4 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <label htmlFor="yt-link" className="text-xs font-extrabold text-[#4C0519]">
-                  Video URL / Link Paste Karein (YouTube ya Direct MP4 Link — Firestore Save)
-                </label>
-                <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setYoutubeUrl('https://www.youtube.com/watch?v=aqz-KE-bpKQ');
-                      if (!title.trim()) setTitle('Trial YouTube Video — Big Buck Bunny HD');
-                    }}
-                    className="text-xs font-extrabold text-[#E11D48] hover:underline cursor-pointer"
-                  >
-                    Sample YouTube
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setYoutubeUrl(
-                        'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4'
-                      );
-                      if (!title.trim()) setTitle('Direct MP4 Video Link Test');
-                    }}
-                    className="text-xs font-extrabold text-[#881337] hover:underline cursor-pointer"
-                  >
-                    Sample MP4
-                  </button>
-                </div>
-              </div>
-              <input
-                id="yt-link"
-                type="url"
-                value={youtubeUrl}
-                onChange={(e) => setYoutubeUrl(e.target.value)}
-                placeholder="https://youtu.be/... ya https://example.com/video.mp4"
-                className="w-full h-11 px-3.5 rounded-xl bg-[#FFF5F7] border border-[#FDA4AF] text-sm text-[#4C0519] focus:outline-none focus:ring-2 focus:ring-[#E11D48]"
-              />
-              <div className="space-y-1">
-                <label htmlFor="thumb-link" className="text-[11px] font-bold text-[#881337]">
-                  Thumbnail Image URL (Optional — YouTube me auto aa jata hai)
-                </label>
-                <input
-                  id="thumb-link"
-                  type="url"
-                  value={thumbnailUrlInput}
-                  onChange={(e) => setThumbnailUrlInput(e.target.value)}
-                  placeholder="https://example.com/thumbnail.jpg (optional)"
-                  className="w-full h-10 px-3.5 rounded-xl bg-[#FFF5F7] border border-[#FECDD3] text-xs text-[#4C0519] focus:outline-none focus:ring-2 focus:ring-[#E11D48]"
-                />
-              </div>
-              <p className="text-[11px] text-[#881337]">
-                Bina Storage ke seedha Firestore <strong>videos</strong> collection me Title + Video URL save hoga aur Home me dikhega.
-              </p>
-              {parsedYouTubeId && (
-                <div className="rounded-xl overflow-hidden aspect-video bg-black border border-[#FECDD3]">
-                  <iframe
-                    src={`https://www.youtube.com/embed/${parsedYouTubeId}?rel=0`}
-                    title="YouTube preview"
-                    className="w-full h-full border-0"
-                    allowFullScreen
-                  />
-                </div>
-              )}
-              {isDirectVideoUrl && (
-                <div className="rounded-xl overflow-hidden aspect-video bg-black border border-[#FECDD3]">
-                  <video
-                    src={trimmedVideoLink}
-                    controls
-                    playsInline
-                    className="w-full h-full object-contain bg-black"
-                  />
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* AUDIO TRACK BAR (Add Music / Record Voiceover — available for BOTH Camera & Upload modes!) */}
-          {sourceMode !== 'youtube' && (
-            <div className="rounded-2xl bg-white border border-[#FECDD3] p-3.5 space-y-2.5">
+          {/* AUDIO TRACK BAR (Add Music / Record Voiceover) */}
+          <div className="rounded-2xl bg-white border border-[#FECDD3] p-3.5 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Music className="w-4 h-4 text-[#E11D48]" />
@@ -1764,11 +1656,10 @@ export function CreateView({
                   Video ke saath gaana/bhajan ya voiceover jodne ke liye Audio upload ya record karein.
                 </p>
               )}
-            </div>
-          )}
+          </div>
 
           {/* BAD VIDEO? QUICK EDIT / RETAKE / DELETE ACTION BAR */}
-          {sourceMode !== 'youtube' && (videoFileUrl || audioFileUrl) && (
+          {(videoFileUrl || audioFileUrl) && (
             <div className="rounded-2xl bg-[#FFF1F2] border border-[#FDA4AF] p-3 space-y-2.5">
               <div className="flex items-center justify-between gap-2 text-xs">
                 <span className="font-extrabold text-[#4C0519]">
@@ -1830,7 +1721,7 @@ export function CreateView({
           )}
 
           {/* VIDEO & AUDIO EDITOR STUDIO (Trim, Speed, Filters, Volume Mixer) */}
-          {sourceMode !== 'youtube' && editorOpen && (videoFileUrl || audioFileUrl) && (
+          {editorOpen && (videoFileUrl || audioFileUrl) && (
             <div className="rounded-2xl bg-white border border-[#FDA4AF] p-4 space-y-4">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
@@ -2117,8 +2008,7 @@ export function CreateView({
               </div>
             </div>
 
-            {sourceMode !== 'youtube' && (
-              <div>
+            <div>
                 <span className="block text-[11px] font-bold text-[#881337] mb-1.5">
                   Ya Ready Cover Chunein:
                 </span>
@@ -2147,7 +2037,6 @@ export function CreateView({
                   ))}
                 </div>
               </div>
-            )}
           </div>
 
           {/* Mandatory Publish Metadata */}

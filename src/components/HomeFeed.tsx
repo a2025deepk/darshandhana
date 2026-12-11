@@ -296,7 +296,7 @@ export function HomeFeed({
               <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
               <span>Aapke Published Videos ({publishedTopVideos.length})</span>
             </div>
-            <span className="text-[11px] font-bold text-emerald-300">Firestore · Saved</span>
+            <span className="text-[11px] font-bold text-emerald-300">Permanent · Live</span>
           </div>
           {publishedTopVideos.map((video) => {
             if (activePinnedVideo?.id === video.id) return null;

@@ -53,6 +53,18 @@ import {
   updateVideoLikeInCloud,
 } from './services/firestoreService';
 import {
+  deletePublishedMediaBlob,
+  deletePublishedVideoRecord,
+  loadAllPublishedMediaUrls,
+  loadAllPublishedVideoRecords,
+  savePublishedVideoRecord,
+} from './services/draftStorage';
+import {
+  deleteVideoFromServer,
+  fetchServerPublishedVideos,
+  saveVideoPermanentlyToServer,
+} from './services/publishedApi';
+import {
   AppSettings,
   ClaimedOffer,
   CommentItem,
@@ -75,6 +87,7 @@ const STORAGE_KEYS = {
   channels: 'darshandhana_channels_v2',
   giveaways: 'darshandhana_giveaways_v2',
   appSettings: 'darshandhana_app_settings_v1',
+  uploadedVideos: 'darshandhana_uploaded_videos_v1',
 } as const;
 
 function readJson<T>(key: string, fallback: T): T {
@@ -123,9 +136,15 @@ export default function App() {
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [firestoreOnline, setFirestoreOnline] = useState(false);
 
-  // Curated local catalog + Live Firestore `videos` collection (Zero Storage — Pure Firestore!)
-  const [localVideos, setLocalVideos] = useState<VideoItem[]>(INITIAL_VIDEOS);
+  // Phone-Uploaded Videos (Free Built-in Server + IndexedDB + Firestore — ZERO paid Firebase Storage!)
+  const [localVideos, setLocalVideos] = useState<VideoItem[]>(() => {
+    const savedUploads = readJson<VideoItem[]>(STORAGE_KEYS.uploadedVideos, []);
+    const seen = new Set(savedUploads.map((v) => v.id));
+    return [...savedUploads, ...INITIAL_VIDEOS.filter((v) => !seen.has(v.id))];
+  });
+  const [serverVideos, setServerVideos] = useState<VideoItem[]>([]);
   const [cloudVideos, setCloudVideos] = useState<VideoItem[]>([]);
+  const [publishedMediaUrls, setPublishedMediaUrls] = useState<Record<string, string>>({});
   const [latestPublishedId, setLatestPublishedId] = useState<string | null>(null);
   const [cloudCommentsMap, setCloudCommentsMap] = useState<Record<string, CommentItem[]>>({});
 
@@ -165,8 +184,47 @@ export default function App() {
     ...readJson<Partial<AppSettings>>(STORAGE_KEYS.appSettings, {}),
   }));
 
+  const localBlobUrlsRef = useRef<Map<string, string>>(new Map());
   const skipNextProfileSyncRef = useRef<boolean>(false);
   const profileHydratedRef = useRef<boolean>(false);
+
+  // Hydrate phone-uploaded videos from free built-in server (/api/published-videos) + IndexedDB on load
+  useEffect(() => {
+    let active = true;
+    void fetchServerPublishedVideos().then((remoteList) => {
+      if (!active || remoteList.length === 0) return;
+      setServerVideos(remoteList);
+    });
+    void Promise.all([loadAllPublishedMediaUrls(), loadAllPublishedVideoRecords()]).then(
+      ([urlMap, records]) => {
+        if (!active) return;
+        const mergedUrls: Record<string, string> = { ...urlMap };
+        const idbVideos: VideoItem[] = [];
+        for (const rec of records) {
+          idbVideos.push(rec.video);
+          if (rec.blobUrl) {
+            mergedUrls[rec.video.id] = rec.blobUrl;
+          }
+        }
+        Object.entries(mergedUrls).forEach(([id, url]) => {
+          if (!localBlobUrlsRef.current.has(id)) {
+            localBlobUrlsRef.current.set(id, url);
+          }
+        });
+        setPublishedMediaUrls((prev) => ({ ...mergedUrls, ...prev }));
+        if (idbVideos.length > 0) {
+          setLocalVideos((prev) => {
+            const existingIds = new Set(prev.map((v) => v.id));
+            const missingFromLocal = idbVideos.filter((v) => !existingIds.has(v.id));
+            return missingFromLocal.length > 0 ? [...missingFromLocal, ...prev] : prev;
+          });
+        }
+      }
+    );
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Modals / Drawers
   const [weatherModalOpen, setWeatherModalOpen] = useState(false);
@@ -401,7 +459,7 @@ export default function App() {
     return unsub;
   }, [authReady, firestoreOnline, activeCommentVideoId, cloudVideoIdSet]);
 
-  // LocalStorage preferences only (UI preferences — NOT video storage!)
+  // Persist user preferences + uploaded video records across refreshes
   useEffect(() => {
     try {
       window.localStorage.setItem(STORAGE_KEYS.weather, JSON.stringify(weather));
@@ -419,6 +477,25 @@ export default function App() {
     } catch {
       // Ignore storage quota errors
     }
+    try {
+      const userUploadsToSave = localVideos
+        .filter((v) => v.id.startsWith('upload-'))
+        .map((v) => ({
+          ...v,
+          videoUrl: v.videoUrl?.startsWith('blob:') ? undefined : v.videoUrl,
+        }));
+      try {
+        window.localStorage.setItem(STORAGE_KEYS.uploadedVideos, JSON.stringify(userUploadsToSave));
+      } catch {
+        const compactUploads = userUploadsToSave.map((v) => ({
+          ...v,
+          thumbnail: v.thumbnail.startsWith('data:') ? ASSET_IMAGES.villageDance : v.thumbnail,
+        }));
+        window.localStorage.setItem(STORAGE_KEYS.uploadedVideos, JSON.stringify(compactUploads));
+      }
+    } catch {
+      // Ignore
+    }
   }, [
     weather,
     coins,
@@ -429,6 +506,7 @@ export default function App() {
     localChannels,
     localGiveaways,
     appSettings,
+    localVideos,
   ]);
 
   // Apply dynamic Owner Theme & Hindu Festival Colours live across the entire app
@@ -446,30 +524,66 @@ export default function App() {
     }
   }, [appSettings]);
 
-  // Merge Live Firestore `videos` Collection First + Curated Catalog (Zero Storage — Pure Firestore!)
+  // Merge Phone-Uploaded Server Videos + Firestore Videos + Local/Curated Videos
   const videos = useMemo(() => {
     const mergedMap = new Map<string, VideoItem>();
 
-    // 1. Live Firestore `videos` collection first (Title + Video URL / Link)
+    // 1. Server-saved phone uploads (permanent /uploads/... streaming without paid Firebase Storage!)
+    for (const sv of serverVideos) {
+      const localMatch = localVideos.find((lv) => lv.id === sv.id);
+      const preferredThumb = sv.thumbnail?.startsWith('/uploads/')
+        ? sv.thumbnail
+        : localMatch?.thumbnail?.startsWith('data:')
+          ? localMatch.thumbnail
+          : sv.thumbnail || localMatch?.thumbnail || ASSET_IMAGES.villageDance;
+      mergedMap.set(sv.id, {
+        ...sv,
+        videoUrl:
+          sv.videoUrl ??
+          localBlobUrlsRef.current.get(sv.id) ??
+          publishedMediaUrls[sv.id] ??
+          localMatch?.videoUrl,
+        thumbnail: preferredThumb,
+        comments: cloudCommentsMap[sv.id] ?? sv.comments ?? [],
+      });
+    }
+
+    // 2. Live Firestore `videos` collection
     for (const v of cloudVideos) {
+      const existing = mergedMap.get(v.id);
+      const localMatch = localVideos.find((lv) => lv.id === v.id);
       mergedMap.set(v.id, {
         ...v,
-        thumbnail: v.thumbnail || ASSET_IMAGES.villageDance,
+        videoUrl:
+          existing?.videoUrl ??
+          v.videoUrl ??
+          localBlobUrlsRef.current.get(v.id) ??
+          publishedMediaUrls[v.id] ??
+          localMatch?.videoUrl,
+        thumbnail:
+          existing?.thumbnail ||
+          v.thumbnail ||
+          localMatch?.thumbnail ||
+          ASSET_IMAGES.villageDance,
         comments: cloudCommentsMap[v.id] ?? v.comments,
       });
     }
 
-    // 2. Curated catalog videos below
+    // 3. Local & curated videos
     for (const v of localVideos) {
       if (!mergedMap.has(v.id)) {
         mergedMap.set(v.id, {
           ...v,
           thumbnail: v.thumbnail || ASSET_IMAGES.villageDance,
+          videoUrl:
+            localBlobUrlsRef.current.get(v.id) ??
+            publishedMediaUrls[v.id] ??
+            v.videoUrl,
         });
       }
     }
     return Array.from(mergedMap.values());
-  }, [cloudVideos, localVideos, cloudCommentsMap]);
+  }, [serverVideos, cloudVideos, localVideos, cloudCommentsMap, publishedMediaUrls]);
 
   // Merge Cloud + Local Channels (attach private email/phone ONLY to current user's channels)
   const channels = useMemo(() => {
@@ -682,11 +796,41 @@ export default function App() {
   );
 
   const handlePublishVideo = useCallback(
-    (newVideo: VideoItem) => {
+    (newVideo: VideoItem, mediaBlob?: Blob | null) => {
+      if (newVideo.videoUrl) {
+        localBlobUrlsRef.current.set(newVideo.id, newVideo.videoUrl);
+        setPublishedMediaUrls((prev) => ({ ...prev, [newVideo.id]: newVideo.videoUrl! }));
+      }
       const enriched: VideoItem = {
         ...newVideo,
         ownerUid: authUser?.uid || 'guest_creator',
       };
+
+      // 1. Show IMMEDIATELY on Home + persist synchronously so refresh never loses it
+      setLocalVideos((prev) => {
+        const next = [enriched, ...prev.filter((v) => v.id !== enriched.id)];
+        try {
+          const uploadsOnly = next
+            .filter((v) => v.id.startsWith('upload-'))
+            .map((v) => ({
+              ...v,
+              videoUrl: v.videoUrl?.startsWith('blob:') ? undefined : v.videoUrl,
+            }));
+          try {
+            window.localStorage.setItem(STORAGE_KEYS.uploadedVideos, JSON.stringify(uploadsOnly));
+          } catch {
+            const compact = uploadsOnly.map((v) => ({
+              ...v,
+              thumbnail: v.thumbnail.startsWith('data:') ? ASSET_IMAGES.villageDance : v.thumbnail,
+            }));
+            window.localStorage.setItem(STORAGE_KEYS.uploadedVideos, JSON.stringify(compact));
+          }
+        } catch {
+          // Ignore quota errors
+        }
+        return next;
+      });
+      setServerVideos((prev) => [enriched, ...prev.filter((v) => v.id !== enriched.id)]);
 
       setLatestPublishedId(enriched.id);
       setWatchingVideoId(null);
@@ -700,23 +844,44 @@ export default function App() {
       window.requestAnimationFrame(() => window.scrollTo(0, 0));
       window.setTimeout(() => window.scrollTo(0, 0), 80);
 
-      showToast('Firestore me Video Title & Link save ho raha hai...');
+      showToast('Phone Gallery se Video upload ho raha hai... Home par live dikh gaya!');
 
-      // Save strictly to Firestore `videos` collection (NO Storage!)
+      // 2. Save offline copy in IndexedDB
+      void savePublishedVideoRecord(enriched, mediaBlob ?? null);
+
+      // 3. Upload Phone Gallery video to free built-in app server (/uploads/...) & sync metadata to Firestore
       void (async () => {
+        const savedOnServer = await saveVideoPermanentlyToServer(enriched, mediaBlob ?? null);
+        if (savedOnServer) {
+          setServerVideos((prev) => [
+            savedOnServer,
+            ...prev.filter((v) => v.id !== savedOnServer.id),
+          ]);
+          setLocalVideos((prev) =>
+            prev.map((v) =>
+              v.id === savedOnServer.id
+                ? {
+                    ...v,
+                    videoUrl: savedOnServer.videoUrl ?? v.videoUrl,
+                    thumbnail: savedOnServer.thumbnail || v.thumbnail,
+                  }
+                : v
+            )
+          );
+        }
+
         try {
           const uid = authUser?.uid || (await ensureFirebaseUid());
           await publishVideoToCloud(uid, {
             ...enriched,
             ownerUid: uid,
+            videoUrl: savedOnServer?.videoUrl,
+            thumbnail: savedOnServer?.thumbnail ?? enriched.thumbnail,
           });
-          showToast('Video Firestore me save ho gaya! Home screen par live dikh raha hai.');
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : '';
-          if (msg.toLowerCase().includes('permission')) {
-            showToast('Firestore Permission Denied! Firebase Console -> Firestore Rules allow karein.');
-          } else {
-            showToast('Firestore me save nahi ho paya. Apna Internet aur Firestore Rules check karein.');
+          showToast('Video Phone se Upload & Permanent Save ho gaya!');
+        } catch {
+          if (savedOnServer) {
+            showToast('Video Phone se Permanent Upload ho gaya! Home par hamesha dikhega.');
           }
         }
       })();
@@ -807,13 +972,17 @@ export default function App() {
   const handleDeleteVideo = useCallback(
     (videoId: string) => {
       setLocalVideos((prev) => prev.filter((v) => v.id !== videoId));
+      setServerVideos((prev) => prev.filter((v) => v.id !== videoId));
       setCloudVideos((prev) => prev.filter((v) => v.id !== videoId));
+      void deletePublishedMediaBlob(videoId);
+      void deletePublishedVideoRecord(videoId);
+      void deleteVideoFromServer(videoId);
       if (latestPublishedId === videoId) setLatestPublishedId(null);
       if (watchingVideoId === videoId) setWatchingVideoId(null);
       if (cloudVideoIdSet.has(videoId)) {
         void deleteVideoInCloud(videoId).catch(() => {});
       }
-      showToast('Video Firestore se delete ho gaya');
+      showToast('Video delete ho gaya');
     },
     [latestPublishedId, watchingVideoId, cloudVideoIdSet, showToast]
   );
@@ -1529,7 +1698,12 @@ export default function App() {
           <HomeFeed
             videos={fullVideos}
             allApprovedVideos={approvedVideos}
-            firestoreVideos={cloudVideos.filter((v) => v.moderationStatus !== 'rejected')}
+            firestoreVideos={approvedVideos.filter(
+              (v) =>
+                v.id.startsWith('upload-') ||
+                cloudVideoIdSet.has(v.id) ||
+                serverVideos.some((sv) => sv.id === v.id)
+            )}
             latestPublishedId={latestPublishedId}
             ads={LOCAL_ADS}
             city={weather.city}
