@@ -2,6 +2,9 @@ import {
   AlertTriangle,
   Ban,
   CheckCircle2,
+  Eye,
+  Heart,
+  IndianRupee,
   LogIn,
   Pin,
   Search,
@@ -11,7 +14,10 @@ import {
   Users,
 } from 'lucide-react';
 import { useState } from 'react';
-import { formatCompactCount } from '../data/initialData';
+import {
+  calculateChannelMonetization,
+  formatCompactCount,
+} from '../data/initialData';
 import {
   CreatorChannel,
   GiveawayRecord,
@@ -346,62 +352,115 @@ export function OwnerPanel({
         </div>
       )}
 
-      {/* Sub-Tab 2: Creators / Users Management */}
+      {/* Sub-Tab 2: Creators / Users Management (Views, Likes, Subscribers & Private Earning visible ONLY to Owner) */}
       {activeSubTab === 'creators' && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {filteredChannels.map((ch) => (
-            <div
-              key={ch.id}
-              className="rounded-2xl bg-[#FFF5F7]/95 border border-[#FECDD3] p-4 flex items-center justify-between gap-3"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <div
-                  className="w-11 h-11 rounded-full flex items-center justify-center font-display text-xs font-extrabold text-white shrink-0"
-                  style={{ backgroundColor: ch.avatarBg }}
-                >
-                  {ch.avatarInitials}
-                </div>
-                <div className="min-w-0">
-                  <div className="font-display text-sm font-extrabold text-[#4C0519] truncate">
-                    {ch.name}
-                  </div>
-                  <div className="text-xs text-[#881337] font-mono-num">
-                    {ch.handle} · {formatCompactCount(ch.subscribers)} subs
-                  </div>
-                  {(ch.email || ch.phone) && (
-                    <div className="text-[11px] font-mono-num text-[#6B122B] truncate">
-                      {ch.email}
-                      {ch.phone ? ` · ${ch.phone}` : ''}
-                    </div>
-                  )}
-                  <div className="text-[11px] font-bold mt-0.5 text-[#BE123C]">
-                    Warnings: {ch.warnings} · {ch.suspended ? 'Posting Blocked' : 'Active'}
-                  </div>
-                </div>
-              </div>
+          {filteredChannels.map((ch) => {
+            const chVideos = videos.filter(
+              (v) => v.handle === ch.handle && v.moderationStatus !== 'rejected'
+            );
+            const chViews = chVideos.reduce((acc, v) => acc + v.views, 0);
+            const chLikes = chVideos.reduce((acc, v) => acc + v.likes, 0);
+            const chEarning = calculateChannelMonetization(chViews, chLikes, ch.subscribers);
 
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => onWarnChannel(ch.handle)}
-                  className="px-2.5 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-bold cursor-pointer"
-                >
-                  Warn
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onToggleSuspendChannel(ch.handle)}
-                  className={`px-2.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
-                    ch.suspended
-                      ? 'bg-emerald-700 text-white'
-                      : 'bg-red-700 text-white'
-                  }`}
-                >
-                  {ch.suspended ? 'Unblock' : 'Block Post'}
-                </button>
+            return (
+              <div
+                key={ch.id}
+                className="rounded-2xl bg-[#FFF5F7]/95 border border-[#FECDD3] p-4 flex flex-col justify-between gap-3"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div
+                      className="w-11 h-11 rounded-full flex items-center justify-center font-display text-xs font-extrabold text-white shrink-0"
+                      style={{ backgroundColor: ch.avatarBg }}
+                    >
+                      {ch.avatarInitials}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="font-display text-sm font-extrabold text-[#4C0519] truncate">
+                        {ch.name}
+                      </div>
+                      <div className="text-xs text-[#881337] font-mono-num truncate">
+                        {ch.handle} · {ch.category}
+                      </div>
+                      {(ch.email || ch.phone) && (
+                        <div className="text-[11px] font-mono-num text-[#6B122B] truncate">
+                          {ch.email}
+                          {ch.phone ? ` · ${ch.phone}` : ''}
+                        </div>
+                      )}
+                      <div className="text-[11px] font-bold mt-0.5 text-[#BE123C]">
+                        Warnings: {ch.warnings} · {ch.suspended ? 'Posting Blocked' : 'Active'}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => onWarnChannel(ch.handle)}
+                      className="px-2.5 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-bold cursor-pointer"
+                    >
+                      Warn
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onToggleSuspendChannel(ch.handle)}
+                      className={`px-2.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
+                        ch.suspended
+                          ? 'bg-emerald-700 text-white'
+                          : 'bg-red-700 text-white'
+                      }`}
+                    >
+                      {ch.suspended ? 'Unblock' : 'Block Post'}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Live Channel Stats (Views, Likes, Subscribers) + Owner-Only Private Earning */}
+                <div className="grid grid-cols-4 gap-1.5 pt-2.5 border-t border-[#FECDD3] text-center">
+                  <div className="rounded-xl bg-white border border-[#FECDD3] py-1.5 px-1">
+                    <div className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#881337]">
+                      <Eye className="w-3 h-3 text-[#E11D48]" />
+                      <span>Views</span>
+                    </div>
+                    <div className="font-mono-num text-xs font-extrabold text-[#4C0519]">
+                      {formatCompactCount(chViews)}
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-white border border-[#FECDD3] py-1.5 px-1">
+                    <div className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#881337]">
+                      <Heart className="w-3 h-3 text-[#E11D48]" />
+                      <span>Likes</span>
+                    </div>
+                    <div className="font-mono-num text-xs font-extrabold text-[#4C0519]">
+                      {formatCompactCount(chLikes)}
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-white border border-[#FECDD3] py-1.5 px-1">
+                    <div className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#881337]">
+                      <Users className="w-3 h-3 text-[#E11D48]" />
+                      <span>Subs</span>
+                    </div>
+                    <div className="font-mono-num text-xs font-extrabold text-[#4C0519]">
+                      {formatCompactCount(ch.subscribers)}
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-emerald-50 border border-emerald-200 py-1.5 px-1">
+                    <div className="inline-flex items-center gap-0.5 text-[10px] font-bold text-emerald-800">
+                      <IndianRupee className="w-3 h-3 text-emerald-700" />
+                      <span>Earning</span>
+                    </div>
+                    <div className="font-mono-num text-xs font-extrabold text-emerald-800">
+                      {chEarning.isUnlocked
+                        ? `₹${chEarning.estimatedRupees.toLocaleString('en-IN')}`
+                        : '₹0'}
+                    </div>
+                  </div>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -414,7 +473,7 @@ export function OwnerPanel({
                 Monthly Giveaway Payout (1 Time / Month)
               </h2>
               <p className="text-xs sm:text-sm text-[#881337]">
-                Top 3 creators ranked by views receive 1st (₹5,000), 2nd (₹2,500), and 3rd (₹1,000) prizes.
+                Top 3 creators ranked by live views receive 1st (Gold Crown), 2nd (Silver Crown), and 3rd (Bronze Crown) monthly giveaway recognition.
               </p>
             </div>
             <button

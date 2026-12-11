@@ -73,6 +73,7 @@ export function VideoPlayerSurface({
   const [isPlaying, setIsPlaying] = useState(autoPlay);
   const [isMuted, setIsMuted] = useState(true);
   const [currentTime, setCurrentTime] = useState(0);
+  const [mediaDuration, setMediaDuration] = useState<number>(video.durationSec);
   const [speedIdx, setSpeedIdx] = useState(0);
   const [quality, setQuality] = useState<VideoQuality>('Auto');
   const { autoQuality, reportBuffering } = useAutoNetworkQuality();
@@ -181,6 +182,7 @@ export function VideoPlayerSurface({
 
   useEffect(() => {
     setCurrentTime(0);
+    setMediaDuration(video.durationSec);
     setIsPlaying(autoPlay);
     setRewarded(false);
     setZoom(1);
@@ -289,7 +291,12 @@ export function VideoPlayerSurface({
     el.muted = effectiveMainMuted;
     el.playbackRate = playbackRate;
     if (isPlaying) {
-      el.play().catch(() => {});
+      el.play().catch(() => {
+        // Fallback to muted autoplay if mobile browser blocks unmuted play
+        el.muted = true;
+        setIsMuted(true);
+        el.play().catch(() => {});
+      });
     } else {
       el.pause();
     }
@@ -409,8 +416,9 @@ export function VideoPlayerSurface({
     void toggleLandscapeFullscreen();
   };
 
+  const effectiveDuration = mediaDuration > 0 ? mediaDuration : video.durationSec;
   const progressPct =
-    video.durationSec > 0 ? Math.min(100, (currentTime / video.durationSec) * 100) : 0;
+    effectiveDuration > 0 ? Math.min(100, (currentTime / effectiveDuration) * 100) : 0;
 
   const qualityFilterClass =
     effectiveQuality === '480p'
@@ -426,7 +434,7 @@ export function VideoPlayerSurface({
       : `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${(combinedZoom * wideStretch).toFixed(3)}, ${combinedZoom.toFixed(3)})`;
 
   const handleSeek = (nextSec: number) => {
-    const clamped = Math.max(0, Math.min(video.durationSec, nextSec));
+    const clamped = Math.max(0, Math.min(effectiveDuration, nextSec));
     setCurrentTime(clamped);
     if (videoElRef.current && externalVideoLink) {
       videoElRef.current.currentTime = clamped;
@@ -522,6 +530,12 @@ export function VideoPlayerSurface({
               reportBuffering();
               if (isPlaying && videoElRef.current) {
                 videoElRef.current.play().catch(() => {});
+              }
+            }}
+            onLoadedMetadata={(e) => {
+              const dur = e.currentTarget.duration;
+              if (Number.isFinite(dur) && dur > 0) {
+                setMediaDuration(dur);
               }
             }}
             onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}

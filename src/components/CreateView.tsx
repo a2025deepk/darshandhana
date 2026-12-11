@@ -345,7 +345,7 @@ export function CreateView({
             Creator Studio — Record, Upload or YouTube Link
           </h1>
           <p className="text-xs text-[#881337]">
-            Camera + Mic recording, local file upload, or Trial YouTube Link embed (+50 Coins)
+            Camera + Mic recording, local file upload, or Trial YouTube Link embed
           </p>
         </div>
         <Video className="w-6 h-6 text-[#BE123C]" />
@@ -797,7 +797,7 @@ export function CreateView({
           type="submit"
           className="w-full h-12 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] text-white font-display font-extrabold text-sm shadow-md transition-colors cursor-pointer"
         >
-          Publish {format === 'short' ? '9:16 Short Video' : '16:9 Full Video'} (+50 Coins)
+          Publish {format === 'short' ? '9:16 Short Video' : '16:9 Full Video'}
         </button>
       </form>
     </div>

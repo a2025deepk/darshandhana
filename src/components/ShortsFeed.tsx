@@ -256,6 +256,9 @@ export function ShortsFeed({
                 {isSubscribed ? 'Subscribed' : 'Subscribe'}
               </button>
             </div>
+            <div className="font-mono-num text-[11px] font-semibold text-rose-100/95 drop-shadow mb-1">
+              {formatCompactCount(activeShort.views)} views · {formatCompactCount(activeShort.likes + (isLiked ? 1 : 0))} likes · {formatCompactCount(activeShort.subscribers + (isSubscribed ? 1 : 0))} subs
+            </div>
             <p className="text-xs sm:text-sm text-rose-50/95 line-clamp-2 drop-shadow">
               {activeShort.caption}
             </p>

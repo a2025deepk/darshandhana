@@ -129,6 +129,10 @@ html[data-video-fullscreen="true"] [role="status"] {
   pointer-events: none !important;
 }
 
+html[data-video-fullscreen="true"] [data-pinned-dock="true"] {
+  z-index: 99999 !important;
+}
+
 /* Fullscreen Stage & Inner Rotated Stage: video/iframe fills 100% of its stage cleanly! */
 html[data-video-fullscreen="true"] [data-landscape-stage] video,
 html[data-video-fullscreen="true"] [data-landscape-stage] iframe,

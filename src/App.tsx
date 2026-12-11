@@ -159,6 +159,13 @@ export default function App() {
       authUser.email?.toLowerCase() === OWNER_EMAIL.toLowerCase()
   );
 
+  // If Owner signs out while on the owner tab, immediately return to public Home
+  useEffect(() => {
+    if (activeTab === 'owner' && !isOwnerAuthenticated) {
+      setActiveTab('home');
+    }
+  }, [activeTab, isOwnerAuthenticated]);
+
   // 1. Auth Readiness & Firestore Reachability Gate
   useEffect(() => {
     let active = true;
@@ -464,7 +471,7 @@ export default function App() {
   const handleSignIn = useCallback(async () => {
     try {
       const result = await signInWithGoogle();
-      showToast(`Welcome, ${result.user.displayName ?? result.user.email ?? 'Creator'}!`);
+      showToast(`Welcome, ${result.user.displayName ?? 'Creator'}!`);
     } catch (err) {
       const code = (err as { code?: string })?.code ?? '';
       if (code === 'auth/popup-closed-by-user') return;
@@ -571,11 +578,10 @@ export default function App() {
   );
 
   const handleCoinEarned = useCallback(
-    (_videoId: string, amount: number) => {
-      setCoins((c) => c + amount);
-      showToast(`+${amount} DarshanDhana Coins earned!`);
+    (_videoId: string, _amount: number) => {
+      // No public Rs/Coin popups while watching videos
     },
-    [showToast]
+    []
   );
 
   const handlePublishVideo = useCallback(
@@ -588,7 +594,6 @@ export default function App() {
         ownerUid: authUser?.uid,
       };
       setLocalVideos((prev) => [enriched, ...prev]);
-      setCoins((c) => c + 50);
       setWatchingVideoId(null);
       setActiveTab(newVideo.format === 'short' ? 'shorts' : 'home');
       setSelectedCategory('All');
@@ -597,12 +602,12 @@ export default function App() {
         void publishVideoToCloud(authUser.uid, enriched)
           .then(() =>
             showToast(
-              `${newVideo.format === 'short' ? '9:16 Short' : '16:9 Full Video'} saved to Firebase! +50 Coins`
+              `${newVideo.format === 'short' ? '9:16 Short' : '16:9 Full Video'} saved to Firebase!`
             )
           )
           .catch(() =>
             showToast(
-              `${newVideo.format === 'short' ? '9:16 Short' : '16:9 Full Video'} published locally (+50 Coins)`
+              `${newVideo.format === 'short' ? '9:16 Short' : '16:9 Full Video'} published locally!`
             )
           );
       } else {
@@ -755,7 +760,7 @@ export default function App() {
 
     if (top3.length === 0) return;
 
-    const prizes = ['₹5,000 + Gold Crown', '₹2,500 + Silver Crown', '₹1,000 + Bronze Crown'];
+    const prizes = ['1st Place · Gold Crown', '2nd Place · Silver Crown', '3rd Place · Bronze Crown'];
     const now = new Date();
     const monthLabel = now.toLocaleString('en-IN', { month: 'long', year: 'numeric' });
     const record: GiveawayRecord = {
@@ -783,11 +788,6 @@ export default function App() {
 
   const handleClaimOffer = useCallback(
     (ad: LocalAd) => {
-      if (coins < ad.coinCost) {
-        showToast(`Need ${ad.coinCost - coins} more coins to redeem ${ad.brand}`);
-        return;
-      }
-      setCoins((c) => c - ad.coinCost);
       const claim: ClaimedOffer = {
         id: `claim-${Date.now()}`,
         adId: ad.id,
@@ -802,7 +802,7 @@ export default function App() {
       }
       showToast(`Coupon ${ad.couponCode} unlocked for ${ad.brand} (${weather.city})!`);
     },
-    [coins, weather.city, authUser, showToast]
+    [weather.city, authUser, showToast]
   );
 
   const handleAdAction = useCallback(
@@ -832,25 +832,32 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
-  const handleSelectTab = useCallback((tab: TabId) => {
-    setActiveTab(tab);
-    setWatchingVideoId(null);
-    if (tab !== 'profile') setViewingChannelHandle(null);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, []);
+  const handleSelectTab = useCallback(
+    (tab: TabId) => {
+      if (tab === 'owner' && !isOwnerAuthenticated) {
+        return;
+      }
+      setActiveTab(tab);
+      setWatchingVideoId(null);
+      if (tab !== 'profile') setViewingChannelHandle(null);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [isOwnerAuthenticated]
+  );
 
   return (
     <div
       {...screenTouchProps}
       className="darshan-canvas-bg min-h-screen w-full text-[#4C0519] relative overflow-x-clip"
     >
-      {/* Top Bar: DarshanDhana Brand, Search, Owner Panel, Coins, Manual City Weather, Google Login */}
+      {/* Top Bar: DarshanDhana Brand, Search, Coins, Manual City Weather, Google Login */}
       <TopBar
         uiVisible={uiVisible}
         coins={coins}
         weather={weather}
         searchQuery={searchQuery}
         isOwnerActive={activeTab === 'owner'}
+        isOwnerAuthenticated={isOwnerAuthenticated}
         authUser={
           authUser
             ? {
@@ -876,6 +883,7 @@ export default function App() {
       <NavigationChrome
         activeTab={activeTab}
         uiVisible={uiVisible}
+        isOwnerAuthenticated={isOwnerAuthenticated}
         onSelectTab={handleSelectTab}
       />
 
@@ -964,7 +972,7 @@ export default function App() {
             onOpenWeather={() => setWeatherModalOpen(true)}
             onOpenChannel={handleOpenChannel}
           />
-        ) : activeTab === 'owner' ? (
+        ) : activeTab === 'owner' && isOwnerAuthenticated ? (
           <OwnerPanel
             videos={videos}
             channels={channels}
@@ -999,6 +1007,7 @@ export default function App() {
                   }
                 : null
             }
+            isOwnerAuthenticated={isOwnerAuthenticated}
             onSignIn={handleSignIn}
             onSignOut={handleSignOut}
             onSelectActiveChannel={setActiveChannelId}

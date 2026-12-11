@@ -2,15 +2,18 @@ import {
   Bookmark,
   CheckCircle2,
   Clapperboard,
+  Eye,
   Film,
   Heart,
   IndianRupee,
+  Lock,
   LogIn,
   LogOut,
   MapPin,
   Play,
   Plus,
   ShieldCheck,
+  Users,
 } from 'lucide-react';
 import { useState } from 'react';
 import {
@@ -40,6 +43,7 @@ interface ProfileViewProps {
   savedIds: Set<string>;
   subscribedHandles: Set<string>;
   authUser: ProfileAuthUser | null;
+  isOwnerAuthenticated: boolean;
   onSignIn: () => void;
   onSignOut: () => void;
   onSelectActiveChannel: (id: string) => void;
@@ -53,6 +57,33 @@ interface ProfileViewProps {
 
 const AVATAR_COLORS = ['#E11D48', '#BE123C', '#9F1239', '#C2410C', '#15803D', '#7C3AED'];
 
+function maskEmail(email?: string | null): string {
+  if (!email) return 'd***@gmail.com';
+  const trimmed = email.trim();
+  const atIndex = trimmed.indexOf('@');
+  if (atIndex <= 0) return 'd***@gmail.com';
+  const domain = trimmed.slice(atIndex);
+  return `${trimmed[0]}***${domain}`;
+}
+
+function maskDisplayName(name?: string | null): string {
+  if (!name || !name.trim()) return 'Darshan S***';
+  const parts = name.trim().split(/\s+/);
+  if (parts.length >= 2) {
+    return `${parts[0]} ${parts[1][0]}***`;
+  }
+  const single = parts[0];
+  return single.length > 2 ? `${single.slice(0, Math.min(7, single.length - 1))}***` : `${single[0]}***`;
+}
+
+function maskPhone(phone?: string | null): string {
+  if (!phone) return '';
+  const digits = phone.replace(/\D/g, '');
+  if (digits.length < 4) return '******';
+  const prefix = phone.trim().startsWith('+') ? '+91 ' : '';
+  return `${prefix}******${digits.slice(-4)}`;
+}
+
 export function ProfileView({
   coins,
   weather,
@@ -64,6 +95,7 @@ export function ProfileView({
   savedIds,
   subscribedHandles,
   authUser,
+  isOwnerAuthenticated,
   onSignIn,
   onSignOut,
   onSelectActiveChannel,
@@ -77,7 +109,7 @@ export function ProfileView({
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [newName, setNewName] = useState('');
   const [newHandle, setNewHandle] = useState('');
-  const [newEmail, setNewEmail] = useState(authUser?.email ?? '');
+  const [newEmail, setNewEmail] = useState(isOwnerAuthenticated ? (authUser?.email ?? '') : '');
   const [newPhone, setNewPhone] = useState('');
   const [newCategory, setNewCategory] = useState<string>('Village Life');
   const [newBio, setNewBio] = useState('');
@@ -106,6 +138,10 @@ export function ProfileView({
     (currentChannel && subscribedHandles.has(currentChannel.handle) ? 1 : 0);
 
   const monetization = calculateChannelMonetization(totalViews, totalLikes, displaySubs);
+
+  // Earning is strictly PRIVATE: visible ONLY to the channel's own account OR the verified app Owner!
+  const canSeeChannelEarning =
+    (!isViewingExternal && Boolean(currentChannel?.isUserOwned)) || isOwnerAuthenticated;
 
   const likedVideos = videos.filter((v) => likedIds.has(v.id) && v.moderationStatus !== 'rejected');
   const savedVideos = videos.filter((v) => savedIds.has(v.id) && v.moderationStatus !== 'rejected');
@@ -186,11 +222,19 @@ export function ProfileView({
                   )}
                 </div>
                 <div className="min-w-0">
-                  <div className="font-display text-sm font-extrabold text-[#4C0519] truncate">
-                    {authUser.displayName ?? 'DarshanDhana Creator'}
+                  <div className="font-display text-sm font-extrabold text-[#4C0519] truncate flex items-center gap-1.5">
+                    <span>
+                      {isOwnerAuthenticated
+                        ? (authUser.displayName ?? 'DarshanDhana Owner')
+                        : maskDisplayName(authUser.displayName)}
+                    </span>
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#FFE4E8] text-[#881337] text-[10px] font-bold">
+                      <Lock className="w-2.5 h-2.5" />
+                      {isOwnerAuthenticated ? 'Owner Verified' : 'Private'}
+                    </span>
                   </div>
                   <div className="text-xs text-[#881337] truncate">
-                    {authUser.email} · Cloud Sync Active
+                    {isOwnerAuthenticated ? authUser.email : maskEmail(authUser.email)} · Cloud Sync Active
                   </div>
                 </div>
               </div>
@@ -207,10 +251,10 @@ export function ProfileView({
             <>
               <div>
                 <div className="font-display text-sm font-extrabold text-[#4C0519]">
-                  Sign in with Google to Sync Your Channels & Coins
+                  Sign in with Google to Sync Your Channels
                 </div>
                 <p className="text-xs text-[#881337] mt-0.5">
-                  Apne videos, channels, likes, coupons aur coins Firebase Cloud me save rakhne ke liye login karein.
+                  Apne videos, channels, likes aur private earning Firebase Cloud me save rakhne ke liye login karein.
                 </p>
               </div>
               <button
@@ -257,13 +301,40 @@ export function ProfileView({
                 <p className="text-xs sm:text-sm font-semibold text-[#881337]">
                   {currentChannel.handle} · {currentChannel.category}
                 </p>
-                {!isViewingExternal && (currentChannel.email || currentChannel.phone) && (
-                  <p className="text-[11px] font-mono-num text-[#9F1239] mt-0.5">
-                    {currentChannel.email}
-                    {currentChannel.phone ? ` · ${currentChannel.phone}` : ''}
-                  </p>
-                )}
-                <p className="text-xs text-[#6B122B] mt-1 max-w-lg">{currentChannel.bio}</p>
+                <div className="mt-1.5 rounded-xl bg-white/80 border border-[#FECDD3] px-3 py-2 text-[11px] text-[#6B122B] space-y-0.5 max-w-sm">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="font-semibold text-[#881337]">User:</span>
+                    <span className="font-bold text-[#4C0519]">
+                      {isOwnerAuthenticated
+                        ? (authUser?.displayName || currentChannel.name)
+                        : maskDisplayName(currentChannel.name)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="font-semibold text-[#881337]">Email:</span>
+                    <span id="fullEmail" className="font-mono-num font-bold text-[#4C0519]">
+                      {isOwnerAuthenticated
+                        ? (authUser?.email || currentChannel.email || 'Verified Owner')
+                        : maskEmail(currentChannel.email || authUser?.email)}
+                    </span>
+                  </div>
+                  {currentChannel.phone && (
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="font-semibold text-[#881337]">Phone:</span>
+                      <span className="font-mono-num font-bold text-[#4C0519]">
+                        {isOwnerAuthenticated ? currentChannel.phone : maskPhone(currentChannel.phone)}
+                      </span>
+                    </div>
+                  )}
+                  <div className="flex items-center justify-between gap-3 pt-0.5">
+                    <span className="font-semibold text-[#881337]">Profile:</span>
+                    <span className="inline-flex items-center gap-1 font-extrabold text-[#BE123C]">
+                      <Lock className="w-3 h-3" />
+                      <span>Private</span>
+                    </span>
+                  </div>
+                </div>
+                <p className="text-xs text-[#6B122B] mt-1.5 max-w-lg">{currentChannel.bio}</p>
               </div>
             </div>
 
@@ -290,16 +361,49 @@ export function ProfileView({
                     <Plus className="w-4 h-4" />
                     <span>Create Separate Channel</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={onOpenOwner}
-                    className="px-3.5 py-2.5 rounded-xl bg-[#FFE4E8] hover:bg-[#FECDD3] text-[#881337] text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <ShieldCheck className="w-4 h-4" />
-                    <span>Owner Panel</span>
-                  </button>
+                  {isOwnerAuthenticated && (
+                    <button
+                      type="button"
+                      onClick={onOpenOwner}
+                      className="px-3.5 py-2.5 rounded-xl bg-[#FFE4E8] hover:bg-[#FECDD3] text-[#881337] text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <ShieldCheck className="w-4 h-4" />
+                      <span>Owner Panel</span>
+                    </button>
+                  )}
                 </>
               )}
+            </div>
+          </div>
+
+          {/* Live Channel Stats Strip: Views, Likes & Subscribers for every ID / Created Channel */}
+          <div className="grid grid-cols-3 gap-2.5 pt-3 border-t border-[#FECDD3]">
+            <div className="rounded-2xl bg-white border border-[#FECDD3] p-3 text-center">
+              <div className="inline-flex items-center justify-center gap-1 text-[11px] font-bold text-[#881337]">
+                <Eye className="w-3.5 h-3.5 text-[#E11D48]" />
+                <span>Views</span>
+              </div>
+              <div className="font-mono-num text-base sm:text-lg font-extrabold text-[#4C0519] mt-0.5">
+                {formatCompactCount(totalViews)}
+              </div>
+            </div>
+            <div className="rounded-2xl bg-white border border-[#FECDD3] p-3 text-center">
+              <div className="inline-flex items-center justify-center gap-1 text-[11px] font-bold text-[#881337]">
+                <Heart className="w-3.5 h-3.5 text-[#E11D48]" />
+                <span>Likes</span>
+              </div>
+              <div className="font-mono-num text-base sm:text-lg font-extrabold text-[#4C0519] mt-0.5">
+                {formatCompactCount(totalLikes)}
+              </div>
+            </div>
+            <div className="rounded-2xl bg-white border border-[#FECDD3] p-3 text-center">
+              <div className="inline-flex items-center justify-center gap-1 text-[11px] font-bold text-[#881337]">
+                <Users className="w-3.5 h-3.5 text-[#E11D48]" />
+                <span>Subscribers</span>
+              </div>
+              <div className="font-mono-num text-base sm:text-lg font-extrabold text-[#4C0519] mt-0.5">
+                {formatCompactCount(displaySubs)}
+              </div>
             </div>
           </div>
 
@@ -454,83 +558,62 @@ export function ProfileView({
         </form>
       )}
 
-      {/* Channel Monetization & Earning Progress (1000 views, 500 likes, 100 subscribers!) */}
-      <section className="rounded-3xl bg-[#FFF5F7]/95 border border-[#FECDD3] p-5 shadow-sm space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-1.5 text-xs font-bold text-[#BE123C]">
-              <IndianRupee className="w-4 h-4" />
-              <span>Channel Earning Status</span>
+      {/* Private Channel Earning (Direct 1,000 Views ke baad — ONLY visible to Channel Creator & Owner!) */}
+      {canSeeChannelEarning && (
+        <section className="rounded-3xl bg-[#FFF5F7]/95 border border-[#FECDD3] p-5 shadow-sm space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-1.5 text-xs font-bold text-[#BE123C]">
+                <Lock className="w-3.5 h-3.5" />
+                <span>Private Channel Earning (Sirf Aapko aur Owner ko dikhega)</span>
+              </div>
+              <h2 className="font-display text-lg font-extrabold text-[#4C0519] mt-0.5 flex items-center gap-1.5">
+                {monetization.isUnlocked ? (
+                  <>
+                    <IndianRupee className="w-4 h-4 text-emerald-700" />
+                    <span>Earning Chalu! ₹{monetization.estimatedRupees.toLocaleString('en-IN')}</span>
+                  </>
+                ) : (
+                  <span>Direct 1,000 Views ke baad Earning Start Hogi</span>
+                )}
+              </h2>
             </div>
-            <h2 className="font-display text-lg font-extrabold text-[#4C0519] mt-0.5">
-              {monetization.isUnlocked
-                ? `Earning Chalu! Estimated ₹${monetization.estimatedRupees.toLocaleString('en-IN')}`
-                : 'Complete Milestones to Start Earning'}
-            </h2>
+
+            <span
+              className={`px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 ${
+                monetization.isUnlocked
+                  ? 'bg-emerald-700 text-white'
+                  : 'bg-[#FFE4E8] text-[#881337]'
+              }`}
+            >
+              {monetization.isUnlocked ? <CheckCircle2 className="w-4 h-4" /> : <Lock className="w-3.5 h-3.5" />}
+              <span>{monetization.isUnlocked ? 'Earning Active' : 'Private · Below 1K Views'}</span>
+            </span>
           </div>
 
-          <span
-            className={`px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 ${
-              monetization.isUnlocked
-                ? 'bg-emerald-700 text-white'
-                : 'bg-[#FFE4E8] text-[#881337]'
-            }`}
-          >
-            {monetization.isUnlocked && <CheckCircle2 className="w-4 h-4" />}
-            <span>{monetization.isUnlocked ? 'Monetization Active' : 'In Progress'}</span>
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          {/* 1,000 Views Milestone */}
           <div className="p-3.5 rounded-2xl bg-white border border-[#FECDD3] space-y-2">
             <div className="flex justify-between text-xs font-bold text-[#4C0519]">
-              <span>Views Goal</span>
+              <span>Direct Earning Target (1,000 Views)</span>
               <span className="font-mono-num text-[#BE123C]">
-                {formatCompactCount(totalViews)} / {MONETIZATION_RULES.minViews.toLocaleString()}
+                {formatCompactCount(totalViews)} / {MONETIZATION_RULES.minViews.toLocaleString()} views
               </span>
             </div>
-            <div className="w-full h-2 rounded-full bg-[#FFE4E8] overflow-hidden">
+            <div className="w-full h-2.5 rounded-full bg-[#FFE4E8] overflow-hidden">
               <div
-                className="h-full bg-[#E11D48] rounded-full"
+                className={`h-full rounded-full transition-all ${
+                  monetization.isUnlocked ? 'bg-emerald-600' : 'bg-[#E11D48]'
+                }`}
                 style={{ width: `${monetization.viewsPct}%` }}
               />
             </div>
+            <p className="text-[11px] text-[#881337]">
+              {monetization.isUnlocked
+                ? 'Aapke channel ne 1,000+ views cross kar liye hain. Yeh earning amount bilkul private hai.'
+                : `Earning start hone ke liye ${(MONETIZATION_RULES.minViews - totalViews).toLocaleString()} aur views chahiye.`}
+            </p>
           </div>
-
-          {/* 500 Likes Milestone */}
-          <div className="p-3.5 rounded-2xl bg-white border border-[#FECDD3] space-y-2">
-            <div className="flex justify-between text-xs font-bold text-[#4C0519]">
-              <span>Likes Goal</span>
-              <span className="font-mono-num text-[#BE123C]">
-                {formatCompactCount(totalLikes)} / {MONETIZATION_RULES.minLikes}
-              </span>
-            </div>
-            <div className="w-full h-2 rounded-full bg-[#FFE4E8] overflow-hidden">
-              <div
-                className="h-full bg-[#E11D48] rounded-full"
-                style={{ width: `${monetization.likesPct}%` }}
-              />
-            </div>
-          </div>
-
-          {/* 100 Subscribers Milestone */}
-          <div className="p-3.5 rounded-2xl bg-white border border-[#FECDD3] space-y-2">
-            <div className="flex justify-between text-xs font-bold text-[#4C0519]">
-              <span>Subscribers Goal</span>
-              <span className="font-mono-num text-[#BE123C]">
-                {formatCompactCount(displaySubs)} / {MONETIZATION_RULES.minSubscribers}
-              </span>
-            </div>
-            <div className="w-full h-2 rounded-full bg-[#FFE4E8] overflow-hidden">
-              <div
-                className="h-full bg-[#E11D48] rounded-full"
-                style={{ width: `${monetization.subsPct}%` }}
-              />
-            </div>
-          </div>
-        </div>
-      </section>
+        </section>
+      )}
 
       {/* Channel Videos */}
       <section className="rounded-3xl bg-[#FFF5F7]/95 border border-[#FECDD3] p-5 space-y-3">
@@ -584,7 +667,9 @@ export function ProfileView({
                     ) : (
                       <Play className="w-3 h-3" />
                     )}
-                    <span>{formatCompactCount(v.views)} views</span>
+                    <span>
+                      {formatCompactCount(v.views)} views · {formatCompactCount(v.likes + (likedIds.has(v.id) ? 1 : 0))} likes
+                    </span>
                   </div>
                 </div>
               </button>
@@ -604,9 +689,6 @@ export function ProfileView({
                   Liked Videos ({likedVideos.length})
                 </h2>
               </div>
-              <span className="font-mono-num text-xs font-bold text-[#881337]">
-                {coins.toLocaleString('en-IN')} Coins
-              </span>
             </div>
             {likedVideos.length === 0 ? (
               <p className="text-xs text-[#881337]">Videos you like will appear here.</p>

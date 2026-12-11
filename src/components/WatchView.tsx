@@ -2,19 +2,17 @@ import {
   ArrowLeft,
   BellRing,
   Bookmark,
+  Eye,
   Heart,
-  IndianRupee,
   MapPin,
   MessageCircle,
   PlaySquare,
   Send,
   Share2,
+  Users,
 } from 'lucide-react';
 import { useState } from 'react';
-import {
-  calculateChannelMonetization,
-  formatCompactCount,
-} from '../data/initialData';
+import { formatCompactCount } from '../data/initialData';
 import { LocalAd, VideoItem } from '../types';
 import { LocalAdBanner } from './LocalAdBanner';
 import { VideoPlayerSurface } from './VideoPlayerSurface';
@@ -65,7 +63,6 @@ export function WatchView({
 
   const displayLikes = video.likes + (isLiked ? 1 : 0);
   const displaySubs = video.subscribers + (isSubscribed ? 1 : 0);
-  const earning = calculateChannelMonetization(video.views, displayLikes, displaySubs);
 
   const locationText = [video.city, video.state, video.country].filter(Boolean).join(', ');
 
@@ -151,7 +148,20 @@ export function WatchView({
                 {video.title}
               </h1>
               <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-[#881337] mt-1.5">
-                <span className="font-mono-num">{formatCompactCount(video.views)} views</span>
+                <span className="inline-flex items-center gap-1 font-mono-num font-bold text-[#4C0519]">
+                  <Eye className="w-3.5 h-3.5 text-[#E11D48]" />
+                  {formatCompactCount(video.views)} views
+                </span>
+                <span aria-hidden="true">·</span>
+                <span className="inline-flex items-center gap-1 font-mono-num font-bold text-[#4C0519]">
+                  <Heart className="w-3.5 h-3.5 text-[#E11D48]" />
+                  {formatCompactCount(displayLikes)} likes
+                </span>
+                <span aria-hidden="true">·</span>
+                <span className="inline-flex items-center gap-1 font-mono-num font-bold text-[#4C0519]">
+                  <Users className="w-3.5 h-3.5 text-[#E11D48]" />
+                  {formatCompactCount(displaySubs)} subscribers
+                </span>
                 <span aria-hidden="true">·</span>
                 <span>{video.publishedAt}</span>
                 <span aria-hidden="true">·</span>
@@ -259,13 +269,6 @@ export function WatchView({
                 <Bookmark className={`w-4 h-4 ${isSaved ? 'fill-white' : ''}`} />
                 <span>{isSaved ? 'Saved' : 'Save'}</span>
               </button>
-
-              {earning.isUnlocked && (
-                <span className="ml-auto inline-flex items-center gap-1 text-xs font-bold text-emerald-700 font-mono-num">
-                  <IndianRupee className="w-3.5 h-3.5" />
-                  <span>Earning Active · Est. ₹{earning.estimatedRupees.toLocaleString('en-IN')}</span>
-                </span>
-              )}
             </div>
 
             <p className="text-sm text-[#5F0B22] leading-relaxed">{video.caption}</p>

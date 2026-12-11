@@ -49,7 +49,7 @@ export function ShopView({
     .sort((a, b) => b.views - a.views)
     .slice(0, 3);
 
-  const prizes = ['₹5,000 + Gold Crown', '₹2,500 + Silver Crown', '₹1,000 + Bronze Crown'];
+  const prizes = ['1st Place · Gold Crown', '2nd Place · Silver Crown', '3rd Place · Bronze Crown'];
 
   return (
     <div className="space-y-5">
@@ -62,16 +62,16 @@ export function ShopView({
               <span>Monthly Creator Giveaway (1 Time / Month)</span>
             </div>
             <h1 className="font-display text-xl sm:text-2xl font-extrabold text-[#4C0519] mt-1">
-              Top 3 Views Leaderboard — 1st, 2nd & 3rd Prize
+              Top 3 Views Leaderboard — 1st, 2nd & 3rd Winner
             </h1>
             <p className="text-xs sm:text-sm text-[#7A1B35] mt-0.5">
-              Har mahine sabse zyada views laane wale top 3 creators ko seedha giveaway reward milta hai.
+              Har mahine sabse zyada views laane wale top 3 creators ko monthly giveaway reward milta hai.
             </p>
           </div>
 
           <div className="rounded-2xl bg-white/85 border border-[#FDA4AF] px-4 py-2 text-right">
-            <div className="text-[11px] font-bold text-[#9F1239]">Monthly Pool</div>
-            <div className="font-mono-num text-lg font-extrabold text-[#BE123C]">₹8,500 Total</div>
+            <div className="text-[11px] font-bold text-[#9F1239]">Monthly Leaderboard</div>
+            <div className="font-mono-num text-base font-extrabold text-[#BE123C]">Top 3 Creators</div>
           </div>
         </div>
 
@@ -142,17 +142,11 @@ export function ShopView({
             <span>DarshanDhana Local Deals</span>
           </div>
           <h2 className="font-display text-xl font-extrabold text-[#4C0519] mt-1">
-            Redeem Coins in {city}
+            Local Offers in {city}
           </h2>
         </div>
 
         <div className="flex items-center gap-3">
-          <div className="rounded-2xl bg-[#FFE4E8] border border-[#FDA4AF] px-4 py-2 text-right">
-            <div className="text-[11px] font-bold text-[#881337]">Your Balance</div>
-            <div className="font-mono-num text-lg font-extrabold text-[#4C0519]">
-              {coins.toLocaleString('en-IN')} Coins
-            </div>
-          </div>
           <button
             type="button"
             onClick={onOpenWeather}
@@ -167,7 +161,6 @@ export function ShopView({
       {/* Local Offers Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {ads.map((ad) => {
-          const canAfford = coins >= ad.coinCost;
           const alreadyClaimed = claimedOffers.some((c) => c.adId === ad.id && c.city === city);
 
           return (
@@ -200,15 +193,14 @@ export function ShopView({
                 </div>
 
                 <div className="flex items-center justify-between gap-3 pt-3 border-t border-[#FECDD3]">
-                  <span className="font-mono-num text-sm font-extrabold text-[#BE123C]">
-                    {ad.coinCost} Coins
+                  <span className="font-mono-num text-xs font-extrabold text-[#BE123C]">
+                    Free City Coupon
                   </span>
 
                   <button
                     type="button"
-                    disabled={!canAfford && !alreadyClaimed}
                     onClick={() => onClaimOffer(ad)}
-                    className={`px-4 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed ${
+                    className={`px-4 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                       alreadyClaimed
                         ? 'bg-emerald-700 text-white'
                         : 'bg-[#E11D48] hover:bg-[#BE123C] text-white'
@@ -222,7 +214,7 @@ export function ShopView({
                     ) : (
                       <>
                         <Ticket className="w-4 h-4" />
-                        <span>Redeem Offer</span>
+                        <span>Claim Coupon</span>
                       </>
                     )}
                   </button>

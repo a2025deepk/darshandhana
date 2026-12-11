@@ -9,14 +9,15 @@ import {
 } from 'lucide-react';
 import { Fragment, useState } from 'react';
 import {
-  calculateChannelMonetization,
   formatCompactCount,
   VIDEO_CATEGORIES,
 } from '../data/initialData';
 import { LocalAd, VideoItem } from '../types';
 import { LocalAdBanner } from './LocalAdBanner';
 import { MoviesSection } from './MoviesSection';
+import { TenMinFeatureSection } from './TenMinFeatureSection';
 import { VideoPlayerSurface } from './VideoPlayerSurface';
+import { WildlifeSeaSection } from './WildlifeSeaSection';
 
 interface HomeFeedProps {
   videos: VideoItem[];
@@ -58,6 +59,8 @@ export function HomeFeed({
   const [sortMode, setSortMode] = useState<'top' | 'latest'>('top');
   const [inlinePlayingId, setInlinePlayingId] = useState<string | null>(null);
   const [stopMovieSignal, setStopMovieSignal] = useState(0);
+  const [stopNatureSignal, setStopNatureSignal] = useState(0);
+  const [stopTenMinSignal, setStopTenMinSignal] = useState(0);
 
   // Sort videos: Top Views puts pinned & highest-view videos on top ("sabse jayada video top video jyada")
   const sortedVideos = [...videos].sort((a, b) => {
@@ -104,7 +107,34 @@ export function HomeFeed({
       <MoviesSection
         uiVisible={uiVisible}
         stopSignal={stopMovieSignal}
-        onPlaybackStart={() => setInlinePlayingId(null)}
+        onPlaybackStart={() => {
+          setInlinePlayingId(null);
+          setStopNatureSignal((n) => n + 1);
+          setStopTenMinSignal((n) => n + 1);
+        }}
+      />
+
+      {/* GAYA KA LAST TRAIN - 10 MINUTE Video + Synchronized Bhajan/Music Sound Player */}
+      <TenMinFeatureSection
+        stopSignal={stopTenMinSignal}
+        onPlaybackStart={() => {
+          setInlinePlayingId(null);
+          setStopMovieSignal((n) => n + 1);
+          setStopNatureSignal((n) => n + 1);
+        }}
+      />
+
+      {/* WILDLIFE DARSHAN & SEA ANIMALS DARSHAN — 12 Direct HD MP4 Videos (No YouTube) */}
+      <WildlifeSeaSection
+        uiVisible={uiVisible}
+        city={city}
+        stopSignal={stopNatureSignal}
+        onPlaybackStart={() => {
+          setInlinePlayingId(null);
+          setStopMovieSignal((n) => n + 1);
+          setStopTenMinSignal((n) => n + 1);
+        }}
+        onCoinEarned={onCoinEarned}
       />
 
       {/* Category Scroller + Sort Mode Bar (hides cleanly on 1-tap!) */}
@@ -288,11 +318,6 @@ export function HomeFeed({
                     if (video.id === inlinePlayingId) return null;
                     const isLiked = likedIds.has(video.id);
                     const displayLikes = video.likes + (isLiked ? 1 : 0);
-                    const earningInfo = calculateChannelMonetization(
-                      video.views,
-                      displayLikes,
-                      video.subscribers
-                    );
 
                     return (
                       <article
@@ -330,9 +355,7 @@ export function HomeFeed({
                               </span>
 
                               <span className="font-mono-num text-[11px] font-bold text-rose-100 bg-black/55 backdrop-blur-sm px-2.5 py-1 rounded-lg">
-                                {earningInfo.isUnlocked
-                                  ? `Earning On · ₹${earningInfo.estimatedRupees.toLocaleString('en-IN')}`
-                                  : `${formatCompactCount(video.views)} / 1K views`}
+                                {formatCompactCount(video.views)} views
                               </span>
                             </div>
 
@@ -347,6 +370,8 @@ export function HomeFeed({
                                 type="button"
                                 onClick={() => {
                                   setStopMovieSignal((n) => n + 1);
+                                  setStopNatureSignal((n) => n + 1);
+                                  setStopTenMinSignal((n) => n + 1);
                                   setInlinePlayingId(video.id);
                                 }}
                                 aria-label={`Play ${video.title}`}
@@ -431,13 +456,13 @@ export function HomeFeed({
                                   onClick={() => onWatchVideo(video)}
                                   className="min-w-0 text-left cursor-pointer"
                                 >
-                                  <div className="flex items-center gap-1.5 text-xs sm:text-sm font-extrabold text-white drop-shadow">
+                                  <div className="flex flex-wrap items-center gap-1.5 text-xs sm:text-sm font-extrabold text-white drop-shadow">
                                     <span className="truncate">{video.handle}</span>
                                     <span aria-hidden="true" className="text-rose-200/80">
                                       ·
                                     </span>
-                                    <span className="font-mono-num text-[11px] font-medium text-rose-100/90 whitespace-nowrap">
-                                      {formatCompactCount(video.views)} views
+                                    <span className="font-mono-num text-[11px] font-medium text-rose-100/95 whitespace-nowrap">
+                                      {formatCompactCount(video.views)} views · {formatCompactCount(displayLikes)} likes · {formatCompactCount(video.subscribers)} subs
                                     </span>
                                   </div>
                                   <p className="text-xs sm:text-sm text-rose-50/95 line-clamp-2 drop-shadow mt-0.5">
@@ -517,7 +542,7 @@ export function HomeFeed({
                     </div>
                   </div>
                   <span className="font-mono-num text-xs font-extrabold text-[#BE123C] shrink-0">
-                    {idx === 0 ? '₹5,000' : idx === 1 ? '₹2,500' : '₹1,000'}
+                    {idx === 0 ? '1st · Gold' : idx === 1 ? '2nd · Silver' : '3rd · Bronze'}
                   </span>
                 </button>
               ))}
@@ -526,15 +551,15 @@ export function HomeFeed({
 
           <div className="rounded-3xl bg-[#FFF5F7]/95 border border-[#FECDD3] p-4 shadow-sm space-y-2">
             <h3 className="font-display text-sm font-extrabold text-[#4C0519]">
-              Creator Earning Criteria
+              Creator Earning Rule
             </h3>
             <p className="text-xs text-[#7A1B35] leading-relaxed">
-              Channel earning chalu hone ke liye minimum milestone:
+              Direct 1,000 views ke baad channel earning start ho jaati hai:
             </p>
             <div className="space-y-1 text-xs font-bold text-[#4C0519] font-mono-num pt-1">
-              <div>• 1,000+ Views — Earning Start</div>
-              <div>• 500+ Likes — Active Engagement</div>
-              <div>• 100+ Subscribers — Creator Verified</div>
+              <div>• Direct 1,000+ Views — Earning Start</div>
+              <div>• Private Earning — Sirf Creator &amp; Owner ko dikhegi</div>
+              <div>• Har Channel par Views, Likes &amp; Subscribers Live</div>
             </div>
           </div>
         </aside>

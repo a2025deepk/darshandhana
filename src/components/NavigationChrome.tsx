@@ -4,6 +4,7 @@ import { TabId } from '../types';
 interface NavigationChromeProps {
   activeTab: TabId;
   uiVisible: boolean;
+  isOwnerAuthenticated: boolean;
   onSelectTab: (tab: TabId) => void;
 }
 
@@ -19,20 +20,22 @@ const MOBILE_NAV_ITEMS: Array<{
   { id: 'profile', label: 'Channel', icon: User },
 ];
 
-const DESKTOP_NAV_ITEMS: Array<{
+const OWNER_NAV_ITEM: {
   id: TabId;
   label: string;
   icon: typeof Home;
-}> = [
-  ...MOBILE_NAV_ITEMS,
-  { id: 'owner', label: 'Owner Panel', icon: ShieldCheck },
-];
+} = { id: 'owner', label: 'Owner Panel', icon: ShieldCheck };
 
 export function NavigationChrome({
   activeTab,
   uiVisible,
+  isOwnerAuthenticated,
   onSelectTab,
 }: NavigationChromeProps) {
+  const desktopNavItems = isOwnerAuthenticated
+    ? [...MOBILE_NAV_ITEMS, OWNER_NAV_ITEM]
+    : MOBILE_NAV_ITEMS;
+
   return (
     <>
       {/* Desktop Left Navigation Rail */}
@@ -45,7 +48,7 @@ export function NavigationChrome({
         }`}
       >
         <nav className="space-y-1.5" aria-label="Main navigation">
-          {DESKTOP_NAV_ITEMS.map((item) => {
+          {desktopNavItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
             const isCreate = item.id === 'create';

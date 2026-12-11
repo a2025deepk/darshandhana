@@ -15,6 +15,7 @@ interface TopBarProps {
   weather: WeatherState;
   searchQuery: string;
   isOwnerActive: boolean;
+  isOwnerAuthenticated: boolean;
   authUser: TopBarUser | null;
   onSignIn: () => void;
   onOpenProfile: () => void;
@@ -31,6 +32,7 @@ export function TopBar({
   weather,
   searchQuery,
   isOwnerActive,
+  isOwnerAuthenticated,
   authUser,
   onSignIn,
   onOpenProfile,
@@ -59,19 +61,14 @@ export function TopBar({
             onClick={onGoHome}
             className="flex items-center gap-2 min-h-[40px] shrink-0 text-left focus-visible:outline-2 focus-visible:outline-[#BE123C] rounded-xl pr-1 cursor-pointer"
           >
-            {/* Faceted Ruby-Red Gem Emblem matching Soft Light Red theme */}
-            <svg
-              viewBox="0 0 36 36"
-              className="w-8 h-8 shrink-0 drop-shadow-sm"
-              aria-hidden="true"
-            >
-              <polygon points="18,2 32,12 27,31 9,31 4,12" fill="#E11D48" />
-              <polygon points="18,2 32,12 18,16" fill="#FDA4AF" />
-              <polygon points="18,2 4,12 18,16" fill="#FB7185" />
-              <polygon points="4,12 18,16 9,31" fill="#BE123C" />
-              <polygon points="32,12 18,16 27,31" fill="#F43F5E" />
-              <polygon points="18,16 27,31 9,31" fill="#881337" />
-            </svg>
+            {/* User's compact circular DarshanDhana logo */}
+            <span className="w-9 h-9 rounded-full overflow-hidden bg-black ring-2 ring-[#E11D48]/70 shadow-sm shrink-0 flex items-center justify-center">
+              <img
+                src="/assets/aistudio/Screenshot_20261210_132047_f9f792fb.jpg"
+                alt="DarshanDhana Logo"
+                className="w-full h-full object-cover object-center scale-[1.22]"
+              />
+            </span>
             <span className="font-display text-base sm:text-xl font-extrabold tracking-tight text-[#4C0519] whitespace-nowrap">
               DarshanDhana
             </span>
@@ -119,38 +116,22 @@ export function TopBar({
               <Search className="w-4 h-4" />
             </button>
 
-            {/* Owner Moderation Panel Quick Trigger */}
-            <button
-              type="button"
-              onClick={onOpenOwner}
-              title="Owner Moderation & Control Panel"
-              className={`flex items-center gap-1.5 min-h-[38px] px-2.5 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                isOwnerActive
-                  ? 'bg-[#BE123C] text-white shadow-sm'
-                  : 'bg-[#FFE4E8] text-[#881337] hover:bg-[#FECDD3]'
-              }`}
-            >
-              <ShieldCheck className="w-4 h-4 shrink-0" />
-              <span className="hidden sm:inline">Owner</span>
-            </button>
-
-            {/* Coin Balance */}
-            <button
-              type="button"
-              onClick={onOpenShop}
-              title="DarshanDhana Coins & Monthly Giveaway"
-              className="flex items-center gap-1.5 min-h-[38px] px-2 py-1.5 rounded-xl hover:bg-[#FFE4E8] transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <span
-                aria-hidden="true"
-                className="w-5 h-5 rounded-full bg-gradient-to-br from-[#FDE047] via-[#F59E0B] to-[#B45309] border border-[#FEF08A] shadow-inner flex items-center justify-center text-[10px] font-extrabold text-[#5B2703]"
+            {/* Owner Moderation Panel Quick Trigger — visible ONLY to authenticated Owner */}
+            {isOwnerAuthenticated && (
+              <button
+                type="button"
+                onClick={onOpenOwner}
+                title="Owner Moderation & Control Panel"
+                className={`flex items-center gap-1.5 min-h-[38px] px-2.5 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  isOwnerActive
+                    ? 'bg-[#BE123C] text-white shadow-sm'
+                    : 'bg-[#FFE4E8] text-[#881337] hover:bg-[#FECDD3]'
+                }`}
               >
-                ₹
-              </span>
-              <span className="font-mono-num text-xs sm:text-sm font-bold text-[#4C0519]">
-                {coins.toLocaleString('en-IN')}
-              </span>
-            </button>
+                <ShieldCheck className="w-4 h-4 shrink-0" />
+                <span className="hidden sm:inline">Owner</span>
+              </button>
+            )}
 
             {/* Manual City Weather Widget */}
             <button
@@ -175,7 +156,11 @@ export function TopBar({
               <button
                 type="button"
                 onClick={onOpenProfile}
-                title={authUser.email ?? authUser.displayName ?? 'Firebase Account'}
+                title={
+                  isOwnerAuthenticated
+                    ? (authUser.email ?? authUser.displayName ?? 'Owner Account')
+                    : 'Private Profile'
+                }
                 className="w-9 h-9 rounded-xl overflow-hidden border-2 border-[#E11D48] bg-[#E11D48] text-white font-display text-xs font-extrabold flex items-center justify-center shrink-0 cursor-pointer"
               >
                 {authUser.photoURL ? (
@@ -187,9 +172,7 @@ export function TopBar({
                   />
                 ) : (
                   <span>
-                    {(authUser.displayName || authUser.email || 'U')
-                      .slice(0, 2)
-                      .toUpperCase()}
+                    {(authUser.displayName || 'U').slice(0, 2).toUpperCase()}
                   </span>
                 )}
               </button>
