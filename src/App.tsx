@@ -53,18 +53,6 @@ import {
   updateVideoLikeInCloud,
 } from './services/firestoreService';
 import {
-  deletePublishedMediaBlob,
-  deletePublishedVideoRecord,
-  loadAllPublishedMediaUrls,
-  loadAllPublishedVideoRecords,
-  savePublishedVideoRecord,
-} from './services/draftStorage';
-import {
-  deleteVideoFromServer,
-  fetchServerPublishedVideos,
-  saveVideoPermanentlyToServer,
-} from './services/publishedApi';
-import {
   AppSettings,
   ClaimedOffer,
   CommentItem,
@@ -87,7 +75,6 @@ const STORAGE_KEYS = {
   channels: 'darshandhana_channels_v2',
   giveaways: 'darshandhana_giveaways_v2',
   appSettings: 'darshandhana_app_settings_v1',
-  uploadedVideos: 'darshandhana_uploaded_videos_v1',
 } as const;
 
 function readJson<T>(key: string, fallback: T): T {
@@ -136,15 +123,9 @@ export default function App() {
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [firestoreOnline, setFirestoreOnline] = useState(false);
 
-  // Local + Server + Cloud State (preserve user-published videos permanently across refreshes!)
-  const [localVideos, setLocalVideos] = useState<VideoItem[]>(() => {
-    const savedUploads = readJson<VideoItem[]>(STORAGE_KEYS.uploadedVideos, []);
-    const seen = new Set(savedUploads.map((v) => v.id));
-    return [...savedUploads, ...INITIAL_VIDEOS.filter((v) => !seen.has(v.id))];
-  });
-  const [serverVideos, setServerVideos] = useState<VideoItem[]>([]);
+  // Curated local catalog + Live Firestore `videos` collection (Zero Storage — Pure Firestore!)
+  const [localVideos, setLocalVideos] = useState<VideoItem[]>(INITIAL_VIDEOS);
   const [cloudVideos, setCloudVideos] = useState<VideoItem[]>([]);
-  const [publishedMediaUrls, setPublishedMediaUrls] = useState<Record<string, string>>({});
   const [latestPublishedId, setLatestPublishedId] = useState<string | null>(null);
   const [cloudCommentsMap, setCloudCommentsMap] = useState<Record<string, CommentItem[]>>({});
 
@@ -184,48 +165,8 @@ export default function App() {
     ...readJson<Partial<AppSettings>>(STORAGE_KEYS.appSettings, {}),
   }));
 
-  // Ephemeral session blob URLs so recorded/uploaded files stay playable while metadata syncs in Firestore
-  const localBlobUrlsRef = useRef<Map<string, string>>(new Map());
   const skipNextProfileSyncRef = useRef<boolean>(false);
   const profileHydratedRef = useRef<boolean>(false);
-
-  // Hydrate permanently published videos from Server (/api/published-videos) + IndexedDB on app start
-  useEffect(() => {
-    let active = true;
-    void fetchServerPublishedVideos().then((remoteList) => {
-      if (!active || remoteList.length === 0) return;
-      setServerVideos(remoteList);
-    });
-    void Promise.all([loadAllPublishedMediaUrls(), loadAllPublishedVideoRecords()]).then(
-      ([urlMap, records]) => {
-        if (!active) return;
-        const mergedUrls: Record<string, string> = { ...urlMap };
-        const idbVideos: VideoItem[] = [];
-        for (const rec of records) {
-          idbVideos.push(rec.video);
-          if (rec.blobUrl) {
-            mergedUrls[rec.video.id] = rec.blobUrl;
-          }
-        }
-        Object.entries(mergedUrls).forEach(([id, url]) => {
-          if (!localBlobUrlsRef.current.has(id)) {
-            localBlobUrlsRef.current.set(id, url);
-          }
-        });
-        setPublishedMediaUrls((prev) => ({ ...mergedUrls, ...prev }));
-        if (idbVideos.length > 0) {
-          setLocalVideos((prev) => {
-            const existingIds = new Set(prev.map((v) => v.id));
-            const missingFromLocal = idbVideos.filter((v) => !existingIds.has(v.id));
-            return missingFromLocal.length > 0 ? [...missingFromLocal, ...prev] : prev;
-          });
-        }
-      }
-    );
-    return () => {
-      active = false;
-    };
-  }, []);
 
   // Modals / Drawers
   const [weatherModalOpen, setWeatherModalOpen] = useState(false);
@@ -308,24 +249,24 @@ export default function App() {
     };
   }, []);
 
-  // 2. Real-time Public Collections (Firestore videos, channels, giveaways) — always live on Home
+  // 2. Real-time Firestore `videos` collection subscription (Loads directly onto Home immediately!)
   useEffect(() => {
-    if (!authReady) return;
-    const uid = authUser?.uid ?? null;
-
     const unsubVideos = subscribePublicVideos(
       isFirebaseOwner,
       (items) => setCloudVideos(items),
       () => {
-        // Gracefully fall back if Firestore rules aren't published yet
+        // Firestore Rules in Firebase Console must allow read on /videos
       }
     );
+    return () => {
+      unsubVideos();
+    };
+  }, [isFirebaseOwner]);
 
-    if (!firestoreOnline) {
-      return () => {
-        unsubVideos();
-      };
-    }
+  // 2b. Real-time Public Collections (Channels, Giveaways, App Settings) once auth & Firestore are ready
+  useEffect(() => {
+    if (!authReady || !firestoreOnline) return;
+    const uid = authUser?.uid ?? null;
 
     const unsubChannels = subscribePublicChannels(
       isFirebaseOwner,
@@ -345,7 +286,6 @@ export default function App() {
     );
 
     return () => {
-      unsubVideos();
       unsubChannels();
       unsubGiveaways();
       unsubAppSettings();
@@ -461,7 +401,7 @@ export default function App() {
     return unsub;
   }, [authReady, firestoreOnline, activeCommentVideoId, cloudVideoIdSet]);
 
-  // LocalStorage fallback persistence (always kept up to date for offline/guest use)
+  // LocalStorage preferences only (UI preferences — NOT video storage!)
   useEffect(() => {
     try {
       window.localStorage.setItem(STORAGE_KEYS.weather, JSON.stringify(weather));
@@ -479,27 +419,6 @@ export default function App() {
     } catch {
       // Ignore storage quota errors
     }
-    // Persist user-published videos in its own try/catch so custom thumbnails can never block saving
-    try {
-      const userUploadsToSave = localVideos
-        .filter((v) => v.id.startsWith('upload-'))
-        .map((v) => ({
-          ...v,
-          videoUrl: v.videoUrl?.startsWith('blob:') ? undefined : v.videoUrl,
-        }));
-      try {
-        window.localStorage.setItem(STORAGE_KEYS.uploadedVideos, JSON.stringify(userUploadsToSave));
-      } catch {
-        // Fallback if a large base64 thumbnail exceeded localStorage quota
-        const compactUploads = userUploadsToSave.map((v) => ({
-          ...v,
-          thumbnail: v.thumbnail.startsWith('data:') ? ASSET_IMAGES.villageDance : v.thumbnail,
-        }));
-        window.localStorage.setItem(STORAGE_KEYS.uploadedVideos, JSON.stringify(compactUploads));
-      }
-    } catch {
-      // Ignore
-    }
   }, [
     weather,
     coins,
@@ -510,7 +429,6 @@ export default function App() {
     localChannels,
     localGiveaways,
     appSettings,
-    localVideos,
   ]);
 
   // Apply dynamic Owner Theme & Hindu Festival Colours live across the entire app
@@ -528,68 +446,30 @@ export default function App() {
     }
   }, [appSettings]);
 
-  // Merge Firestore Videos First + Server + Local Videos (Firestore videos always show directly on Home!)
+  // Merge Live Firestore `videos` Collection First + Curated Catalog (Zero Storage — Pure Firestore!)
   const videos = useMemo(() => {
     const mergedMap = new Map<string, VideoItem>();
 
-    // 1. Cloud Firestore videos first (Title + Video URL / Link directly from Firestore `videos` collection)
+    // 1. Live Firestore `videos` collection first (Title + Video URL / Link)
     for (const v of cloudVideos) {
-      const serverMatch = serverVideos.find((sv) => sv.id === v.id);
-      const localMatch = localVideos.find((lv) => lv.id === v.id);
-      const preferredThumb = v.thumbnail
-        ? v.thumbnail
-        : serverMatch?.thumbnail?.startsWith('/uploads/')
-          ? serverMatch.thumbnail
-          : localMatch?.thumbnail || ASSET_IMAGES.villageDance;
       mergedMap.set(v.id, {
         ...v,
-        videoUrl:
-          v.videoUrl ??
-          serverMatch?.videoUrl ??
-          localBlobUrlsRef.current.get(v.id) ??
-          publishedMediaUrls[v.id] ??
-          localMatch?.videoUrl,
-        thumbnail: preferredThumb,
+        thumbnail: v.thumbnail || ASSET_IMAGES.villageDance,
         comments: cloudCommentsMap[v.id] ?? v.comments,
       });
     }
 
-    // 2. Server-persisted published videos (for local camera/gallery recordings without paid Firebase Storage)
-    for (const sv of serverVideos) {
-      if (mergedMap.has(sv.id)) continue;
-      const localMatch = localVideos.find((lv) => lv.id === sv.id);
-      const preferredThumb = sv.thumbnail?.startsWith('/uploads/')
-        ? sv.thumbnail
-        : localMatch?.thumbnail?.startsWith('data:')
-          ? localMatch.thumbnail
-          : sv.thumbnail || localMatch?.thumbnail || ASSET_IMAGES.villageDance;
-      mergedMap.set(sv.id, {
-        ...sv,
-        videoUrl:
-          sv.videoUrl ??
-          localBlobUrlsRef.current.get(sv.id) ??
-          publishedMediaUrls[sv.id] ??
-          localMatch?.videoUrl,
-        thumbnail: preferredThumb,
-        comments: cloudCommentsMap[sv.id] ?? sv.comments ?? [],
-      });
-    }
-
-    // 3. Local & curated videos
+    // 2. Curated catalog videos below
     for (const v of localVideos) {
       if (!mergedMap.has(v.id)) {
         mergedMap.set(v.id, {
           ...v,
           thumbnail: v.thumbnail || ASSET_IMAGES.villageDance,
-          videoUrl:
-            localBlobUrlsRef.current.get(v.id) ??
-            publishedMediaUrls[v.id] ??
-            v.videoUrl,
         });
       }
     }
     return Array.from(mergedMap.values());
-  }, [cloudVideos, serverVideos, localVideos, cloudCommentsMap, publishedMediaUrls]);
+  }, [cloudVideos, localVideos, cloudCommentsMap]);
 
   // Merge Cloud + Local Channels (attach private email/phone ONLY to current user's channels)
   const channels = useMemo(() => {
@@ -802,41 +682,11 @@ export default function App() {
   );
 
   const handlePublishVideo = useCallback(
-    (newVideo: VideoItem, mediaBlob?: Blob | null) => {
-      if (newVideo.videoUrl) {
-        localBlobUrlsRef.current.set(newVideo.id, newVideo.videoUrl);
-        setPublishedMediaUrls((prev) => ({ ...prev, [newVideo.id]: newVideo.videoUrl! }));
-      }
+    (newVideo: VideoItem) => {
       const enriched: VideoItem = {
         ...newVideo,
-        ownerUid: authUser?.uid,
+        ownerUid: authUser?.uid || 'guest_creator',
       };
-
-      // 1. Update in-memory state + write synchronously to localStorage immediately (zero loss even on instant refresh!)
-      setLocalVideos((prev) => {
-        const next = [enriched, ...prev.filter((v) => v.id !== enriched.id)];
-        try {
-          const uploadsOnly = next
-            .filter((v) => v.id.startsWith('upload-'))
-            .map((v) => ({
-              ...v,
-              videoUrl: v.videoUrl?.startsWith('blob:') ? undefined : v.videoUrl,
-            }));
-          try {
-            window.localStorage.setItem(STORAGE_KEYS.uploadedVideos, JSON.stringify(uploadsOnly));
-          } catch {
-            const compact = uploadsOnly.map((v) => ({
-              ...v,
-              thumbnail: v.thumbnail.startsWith('data:') ? ASSET_IMAGES.villageDance : v.thumbnail,
-            }));
-            window.localStorage.setItem(STORAGE_KEYS.uploadedVideos, JSON.stringify(compact));
-          }
-        } catch {
-          // Ignore storage quota errors
-        }
-        return next;
-      });
-      setServerVideos((prev) => [enriched, ...prev.filter((v) => v.id !== enriched.id)]);
 
       setLatestPublishedId(enriched.id);
       setWatchingVideoId(null);
@@ -850,59 +700,23 @@ export default function App() {
       window.requestAnimationFrame(() => window.scrollTo(0, 0));
       window.setTimeout(() => window.scrollTo(0, 0), 80);
 
-      showToast('Video publish ho gaya! Home screen par permanent save ho raha hai...');
+      showToast('Firestore me Video Title & Link save ho raha hai...');
 
-      // 2. Save full record + Blob to IndexedDB (offline & refresh backup)
-      void savePublishedVideoRecord(enriched, mediaBlob ?? null);
-
-      // 3. For local recorded/picked files (without paid Firebase Storage), persist file to free app server
-      const serverPromise = saveVideoPermanentlyToServer(enriched, mediaBlob ?? null).then(
-        (savedOnServer) => {
-          if (savedOnServer) {
-            setServerVideos((prev) => [
-              savedOnServer,
-              ...prev.filter((v) => v.id !== savedOnServer.id),
-            ]);
-            setLocalVideos((prev) =>
-              prev.map((v) =>
-                v.id === savedOnServer.id
-                  ? {
-                      ...v,
-                      videoUrl: savedOnServer.videoUrl ?? v.videoUrl,
-                      thumbnail: savedOnServer.thumbnail || v.thumbnail,
-                    }
-                  : v
-              )
-            );
-          }
-          return savedOnServer;
-        }
-      );
-
-      // 4. Save Title + Video URL / Link directly to Firestore `videos` collection (NO Firebase Storage!)
+      // Save strictly to Firestore `videos` collection (NO Storage!)
       void (async () => {
         try {
           const uid = authUser?.uid || (await ensureFirebaseUid());
-          const serverSaved = await serverPromise;
-
-          const directLink =
-            enriched.videoUrl && !enriched.videoUrl.startsWith('blob:')
-              ? enriched.videoUrl
-              : serverSaved?.videoUrl;
-
-          const cloudReadyVideo: VideoItem = {
+          await publishVideoToCloud(uid, {
             ...enriched,
             ownerUid: uid,
-            videoUrl: directLink,
-            thumbnail: serverSaved?.thumbnail ?? enriched.thumbnail,
-          };
-
-          await publishVideoToCloud(uid, cloudReadyVideo);
-          showToast('Video Title & Link Firestore me PERMANENT save ho gaya!');
-        } catch {
-          const serverSaved = await serverPromise;
-          if (serverSaved) {
-            showToast('Video Home par save ho gaya (Firestore Rules allow karne par cloud sync bhi chalega).');
+          });
+          showToast('Video Firestore me save ho gaya! Home screen par live dikh raha hai.');
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : '';
+          if (msg.toLowerCase().includes('permission')) {
+            showToast('Firestore Permission Denied! Firebase Console -> Firestore Rules allow karein.');
+          } else {
+            showToast('Firestore me save nahi ho paya. Apna Internet aur Firestore Rules check karein.');
           }
         }
       })();
@@ -993,16 +807,13 @@ export default function App() {
   const handleDeleteVideo = useCallback(
     (videoId: string) => {
       setLocalVideos((prev) => prev.filter((v) => v.id !== videoId));
-      setServerVideos((prev) => prev.filter((v) => v.id !== videoId));
-      void deletePublishedMediaBlob(videoId);
-      void deletePublishedVideoRecord(videoId);
-      void deleteVideoFromServer(videoId);
+      setCloudVideos((prev) => prev.filter((v) => v.id !== videoId));
       if (latestPublishedId === videoId) setLatestPublishedId(null);
       if (watchingVideoId === videoId) setWatchingVideoId(null);
       if (cloudVideoIdSet.has(videoId)) {
         void deleteVideoInCloud(videoId).catch(() => {});
       }
-      showToast('Video deleted permanently');
+      showToast('Video Firestore se delete ho gaya');
     },
     [latestPublishedId, watchingVideoId, cloudVideoIdSet, showToast]
   );
@@ -1718,6 +1529,7 @@ export default function App() {
           <HomeFeed
             videos={fullVideos}
             allApprovedVideos={approvedVideos}
+            firestoreVideos={cloudVideos.filter((v) => v.moderationStatus !== 'rejected')}
             latestPublishedId={latestPublishedId}
             ads={LOCAL_ADS}
             city={weather.city}

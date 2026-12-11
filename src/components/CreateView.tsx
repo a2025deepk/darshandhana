@@ -42,7 +42,6 @@ import {
   deleteCreatorDraft,
   loadAllCreatorDrafts,
   saveCreatorDraft,
-  savePublishedMediaBlob,
   VideoEditConfig,
 } from '../services/draftStorage';
 import { CreatorChannel, VideoFormat, VideoItem } from '../types';
@@ -159,6 +158,7 @@ export function CreateView({
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
 
   const [youtubeUrl, setYoutubeUrl] = useState('');
+  const [thumbnailUrlInput, setThumbnailUrlInput] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [policyWarning, setPolicyWarning] = useState<string | null>(null);
 
@@ -771,10 +771,12 @@ export function CreateView({
   };
 
   const trimmedVideoLink = youtubeUrl.trim();
+  const trimmedThumbLink = thumbnailUrlInput.trim();
   const parsedYouTubeId = extractYouTubeId(trimmedVideoLink);
   const isDirectVideoUrl =
     !parsedYouTubeId && /^https?:\/\/.+/i.test(trimmedVideoLink);
   const activeThumbPreview =
+    (/^https?:\/\/.+/i.test(trimmedThumbLink) ? trimmedThumbLink : null) ??
     customThumbnail ??
     (sourceMode === 'youtube' && parsedYouTubeId
       ? `https://img.youtube.com/vi/${parsedYouTubeId}/hqdefault.jpg`
@@ -808,10 +810,11 @@ export function CreateView({
       return;
     }
 
-    if (sourceMode === 'youtube' && !parsedYouTubeId && !isDirectVideoUrl) {
+    if (!parsedYouTubeId && !isDirectVideoUrl) {
       setError(
-        'Valid Video URL / Link paste karein (YouTube link ya direct https://...mp4 video link).'
+        'Firestore me publish karne ke liye "Video URL / Link" tab me valid YouTube ya direct https://...mp4 link paste karein (Storage band hai).'
       );
+      setSourceMode('youtube');
       return;
     }
 
@@ -868,18 +871,15 @@ export function CreateView({
       views: 1,
       likes: 1,
       comments: [],
-      thumbnail: customThumbnail
-        ? customThumbnail
+      thumbnail: /^https?:\/\/.+/i.test(trimmedThumbLink)
+        ? trimmedThumbLink
         : parsedYouTubeId
           ? `https://img.youtube.com/vi/${parsedYouTubeId}/hqdefault.jpg`
           : cover.url,
       avatarBg: activeChannel?.avatarBg ?? '#E11D48',
       avatarInitials: activeChannel?.avatarInitials ?? 'DD',
-      videoUrl:
-        sourceMode === 'youtube'
-          ? trimmedVideoLink || undefined
-          : videoFileUrl || audioFileUrl,
-      youtubeId: sourceMode === 'youtube' ? parsedYouTubeId ?? undefined : undefined,
+      videoUrl: trimmedVideoLink || undefined,
+      youtubeId: parsedYouTubeId ?? undefined,
       publishedAt: 'Just now',
       sceneTone: cover.tone,
       coinReward: isShort ? 10 : 20,
@@ -890,11 +890,6 @@ export function CreateView({
       country: finalCountry,
     };
 
-    const mediaBlobToSave = sourceMode !== 'youtube' ? videoBlob ?? audioBlob : null;
-    if (mediaBlobToSave) {
-      void savePublishedMediaBlob(newVideo.id, mediaBlobToSave);
-    }
-
     if (activeDraftId) {
       const draftIdToRemove = activeDraftId;
       setActiveDraftId(null);
@@ -903,7 +898,7 @@ export function CreateView({
         .catch(() => {});
     }
 
-    onPublish(newVideo, mediaBlobToSave);
+    onPublish(newVideo, null);
   };
 
   return (
@@ -1663,8 +1658,21 @@ export function CreateView({
                 placeholder="https://youtu.be/... ya https://example.com/video.mp4"
                 className="w-full h-11 px-3.5 rounded-xl bg-[#FFF5F7] border border-[#FDA4AF] text-sm text-[#4C0519] focus:outline-none focus:ring-2 focus:ring-[#E11D48]"
               />
+              <div className="space-y-1">
+                <label htmlFor="thumb-link" className="text-[11px] font-bold text-[#881337]">
+                  Thumbnail Image URL (Optional — YouTube me auto aa jata hai)
+                </label>
+                <input
+                  id="thumb-link"
+                  type="url"
+                  value={thumbnailUrlInput}
+                  onChange={(e) => setThumbnailUrlInput(e.target.value)}
+                  placeholder="https://example.com/thumbnail.jpg (optional)"
+                  className="w-full h-10 px-3.5 rounded-xl bg-[#FFF5F7] border border-[#FECDD3] text-xs text-[#4C0519] focus:outline-none focus:ring-2 focus:ring-[#E11D48]"
+                />
+              </div>
               <p className="text-[11px] text-[#881337]">
-                Bina Firebase Storage ke seedha Firestore <strong>videos</strong> collection me Title + Video URL save hoga aur Home me dikhega.
+                Bina Storage ke seedha Firestore <strong>videos</strong> collection me Title + Video URL save hoga aur Home me dikhega.
               </p>
               {parsedYouTubeId && (
                 <div className="rounded-xl overflow-hidden aspect-video bg-black border border-[#FECDD3]">

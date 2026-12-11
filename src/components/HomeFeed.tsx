@@ -25,6 +25,7 @@ import { WildlifeSeaSection } from './WildlifeSeaSection';
 interface HomeFeedProps {
   videos: VideoItem[];
   allApprovedVideos: VideoItem[];
+  firestoreVideos: VideoItem[];
   latestPublishedId?: string | null;
   ads: LocalAd[];
   city: string;
@@ -46,6 +47,7 @@ interface HomeFeedProps {
 export function HomeFeed({
   videos,
   allApprovedVideos,
+  firestoreVideos,
   latestPublishedId = null,
   ads,
   city,
@@ -83,22 +85,14 @@ export function HomeFeed({
     }
   }, [latestPublishedId]);
 
-  // All newly published / uploaded videos (Full or Short) shown right at the VERY TOP of Home, newest first!
-  const publishedTopVideos = allApprovedVideos
-    .filter(
-      (v) =>
-        v.id.startsWith('upload-') ||
-        Boolean(v.ownerUid) ||
-        v.id === latestPublishedId ||
-        v.publishedAt === 'Just now'
-    )
-    .sort((a, b) => {
-      if (a.id === latestPublishedId) return -1;
-      if (b.id === latestPublishedId) return 1;
-      const aTs = Number(a.id.replace('upload-', '')) || 0;
-      const bTs = Number(b.id.replace('upload-', '')) || 0;
-      return bTs - aTs;
-    });
+  // All published videos shown at the VERY TOP of Home strictly from Firestore `videos` collection!
+  const publishedTopVideos = [...firestoreVideos].sort((a, b) => {
+    if (a.id === latestPublishedId) return -1;
+    if (b.id === latestPublishedId) return 1;
+    const aTs = Number(a.id.replace('upload-', '')) || 0;
+    const bTs = Number(b.id.replace('upload-', '')) || 0;
+    return bTs - aTs;
+  });
   const publishedTopIdSet = new Set(publishedTopVideos.map((v) => v.id));
 
   // Sort videos: Top Views puts pinned & highest-view videos on top ("sabse jayada video top video jyada")
@@ -333,7 +327,7 @@ export function HomeFeed({
                       <span className="font-mono-num text-[11px] font-bold text-white bg-black/60 backdrop-blur-sm px-2.5 py-1 rounded-lg">
                         {video.durationLabel} · {formatCompactCount(video.views)} views
                       </span>
-                      {onDeleteVideo && video.id.startsWith('upload-') && (
+                      {onDeleteVideo && (
                         <button
                           type="button"
                           onClick={(e) => {
