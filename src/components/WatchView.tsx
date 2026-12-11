@@ -114,18 +114,20 @@ export function WatchView({
               uiVisible ? 'top-[66px] sm:top-[70px]' : 'top-0 sm:top-1'
             }`}
           >
-            <div className="w-full sm:rounded-2xl overflow-hidden shadow-[0_14px_34px_rgba(136,19,55,0.22)] sm:border border-[#FDA4AF]/75 bg-black">
-              <VideoPlayerSurface
-                video={video}
-                uiVisible={uiVisible}
-                autoPlay
-                aspectClass="min-h-[268px] sm:min-h-[400px] aspect-[4/3] sm:aspect-video"
-                allowDragResize
-                enableMidRollAd
-                midRollAdCity={city}
-                triggerAdNonce={adTestNonce}
-                onCoinEarned={onCoinEarned}
-              />
+            <div className="w-full rounded-2xl overflow-hidden shadow-[0_14px_34px_rgba(136,19,55,0.24)] border border-[#FDA4AF]/75 bg-black p-2">
+              <div className="rounded-xl overflow-hidden bg-black">
+                <VideoPlayerSurface
+                  video={video}
+                  uiVisible={uiVisible}
+                  autoPlay
+                  aspectClass="min-h-[272px] sm:min-h-[400px] aspect-[4/3] sm:aspect-video"
+                  allowDragResize
+                  enableMidRollAd
+                  midRollAdCity={city}
+                  triggerAdNonce={adTestNonce}
+                  onCoinEarned={onCoinEarned}
+                />
+              </div>
             </div>
 
             {/* Pinned Ad fixed directly beneath the playing long video — never moves away while scrolling! */}

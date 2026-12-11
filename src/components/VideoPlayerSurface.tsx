@@ -467,7 +467,7 @@ export function VideoPlayerSurface({
         className={`${
           landscapeFullscreen && !iframeOwnsFullscreen
             ? `bg-black flex items-center justify-center ${video.youtubeId ? '' : 'touch-none'}`
-            : `relative w-full ${extraHeightPx === 0 ? aspectClass : 'aspect-video'} bg-black flex items-center justify-center`
+            : `relative w-full ${aspectClass} bg-black flex items-center justify-center`
         } overflow-hidden select-none transition-[padding] duration-75`}
       >
         <div
@@ -539,7 +539,7 @@ export function VideoPlayerSurface({
               }
             }}
             onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
-            className={`block w-full h-full object-contain object-center origin-center bg-black transition-transform duration-150 ${qualityFilterClass}`}
+            className={`block w-full h-full ${landscapeFullscreen ? 'object-contain' : 'object-cover'} object-center origin-center bg-black transition-transform duration-150 ${qualityFilterClass}`}
             style={mediaTransform ? { transform: mediaTransform } : undefined}
           />
         ) : (
@@ -552,7 +552,7 @@ export function VideoPlayerSurface({
               src={video.thumbnail}
               alt={video.title}
               referrerPolicy="no-referrer"
-              className="block w-full h-full object-contain object-center bg-black"
+              className={`block w-full h-full ${landscapeFullscreen ? 'object-contain' : 'object-cover'} object-center bg-black`}
             />
             {isPlaying && (
               <div
@@ -644,7 +644,7 @@ export function VideoPlayerSurface({
               e.stopPropagation();
               handleFullscreen();
             }}
-            className="absolute bottom-[15px] right-[15px] bg-[#ff5722] hover:bg-[#e64a19] text-white border-0 px-[18px] py-[10px] rounded-[20px] text-xs sm:text-sm font-bold shadow-lg z-[999] cursor-pointer active:scale-95 transition-transform"
+            className="absolute bottom-3 right-3 bg-[#ff5722] hover:bg-[#e64a19] text-white border-0 px-4 py-2 rounded-full text-xs sm:text-sm font-bold shadow-lg z-20 cursor-pointer active:scale-95 transition-transform"
           >
             Full Screen
           </button>

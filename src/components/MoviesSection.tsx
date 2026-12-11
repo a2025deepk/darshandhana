@@ -327,18 +327,18 @@ export function MoviesSection({
         </div>
       </div>
 
-      {/* YouTube-Style Pinned 16:9 Player: stays FIXED in one place at the top while videos/cards below scroll smoothly! */}
-      <div className="w-full sm:max-w-3xl sm:mx-auto sm:rounded-2xl bg-[#FFF5F7] sm:border border-[#FDA4AF]/70 sm:shadow-md">
+      {/* Cinema Black-Bezel Pinned Player matching user's approved tall rounded screen */}
+      <div className="w-full sm:max-w-3xl sm:mx-auto rounded-2xl bg-[#FFF5F7] border border-[#FDA4AF]/70 shadow-md overflow-hidden">
         {/* Height-matched placeholder in normal flow so content below never hides under the fixed playing video */}
         <div
-          className={`relative w-full aspect-video sm:rounded-t-2xl ${
-            isPlaying ? 'bg-transparent -mt-3 sm:mt-0' : 'bg-black overflow-hidden'
+          className={`relative w-full min-h-[288px] sm:min-h-[416px] aspect-[4/3] sm:aspect-video ${
+            isPlaying ? 'bg-transparent' : 'bg-black p-2 rounded-t-2xl overflow-hidden'
           }`}
         >
           <div
             className={
               isPlaying && !isLandscapeFullscreen
-                ? `fixed left-0 right-0 z-30 flex justify-center bg-black sm:bg-[#FDE8EC]/95 sm:px-6 shadow-[0_10px_28px_rgba(136,19,55,0.28)] border-b border-[#FDA4AF]/75 transition-[top,left] duration-200 ${
+                ? `fixed left-0 right-0 z-30 flex justify-center bg-[#FDE8EC]/95 px-2 sm:px-6 py-1.5 shadow-[0_10px_28px_rgba(136,19,55,0.28)] border-b border-[#FDA4AF]/75 transition-[top,left] duration-200 ${
                     uiVisible ? 'top-[66px] sm:top-[70px] lg:left-60' : 'top-0 lg:left-0'
                   }`
                 : 'w-full h-full'
@@ -360,8 +360,8 @@ export function MoviesSection({
                 isLandscapeFullscreen && !iframeOwnsFullscreen
                   ? 'bg-black flex items-center justify-center overflow-hidden'
                   : isPlaying
-                    ? 'relative min-h-[268px] sm:min-h-[400px] aspect-[4/3] sm:aspect-video w-full sm:max-w-4xl bg-black flex items-center justify-center overflow-hidden'
-                    : 'relative min-h-[268px] sm:min-h-[400px] aspect-[4/3] sm:aspect-video w-full bg-black flex items-center justify-center overflow-hidden'
+                    ? 'relative min-h-[272px] sm:min-h-[400px] aspect-[4/3] sm:aspect-video w-full sm:max-w-3xl bg-black rounded-2xl p-2 shadow-xl flex items-center justify-center overflow-hidden'
+                    : 'relative w-full h-full bg-black rounded-xl flex items-center justify-center overflow-hidden'
               }
             >
               <div
@@ -370,7 +370,9 @@ export function MoviesSection({
                 className={
                   isCssRotated90
                     ? 'relative bg-black flex items-center justify-center overflow-hidden'
-                    : 'relative w-full h-full bg-black flex items-center justify-center overflow-hidden'
+                    : `relative w-full h-full bg-black flex items-center justify-center overflow-hidden ${
+                        isLandscapeFullscreen ? '' : 'rounded-xl'
+                      }`
                 }
               >
                 {isPlaying ? (

@@ -206,18 +206,20 @@ export function WildlifeSeaSection({
             uiVisible ? 'top-[66px] sm:top-[70px] lg:left-60' : 'top-0 lg:left-0'
           }`}
         >
-          <div className="w-full sm:max-w-3xl bg-black">
-            <VideoPlayerSurface
-              key={activeVideo.id}
-              video={toVideoItem(activeVideo)}
-              uiVisible={uiVisible}
-              autoPlay
-              aspectClass="aspect-video"
-              allowDragResize={false}
-              enableMidRollAd={false}
-              midRollAdCity={city}
-              onCoinEarned={onCoinEarned}
-            />
+          <div className="w-full sm:max-w-3xl bg-black rounded-2xl p-2 shadow-xl">
+            <div className="rounded-xl overflow-hidden bg-black">
+              <VideoPlayerSurface
+                key={activeVideo.id}
+                video={toVideoItem(activeVideo)}
+                uiVisible={uiVisible}
+                autoPlay
+                aspectClass="min-h-[272px] sm:min-h-[400px] aspect-[4/3] sm:aspect-video"
+                allowDragResize={false}
+                enableMidRollAd={false}
+                midRollAdCity={city}
+                onCoinEarned={onCoinEarned}
+              />
+            </div>
             <div
               className={`px-3.5 py-2 flex items-center justify-between gap-2 text-white ${
                 activeVideo.section === 'sea' ? 'bg-[#001a33]' : 'bg-[#1A0810]'
