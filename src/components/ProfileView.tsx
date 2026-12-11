@@ -12,7 +12,6 @@ import {
   MapPin,
   Play,
   Plus,
-  ShieldCheck,
   Users,
 } from 'lucide-react';
 import { useState } from 'react';
@@ -109,7 +108,7 @@ export function ProfileView({
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [newName, setNewName] = useState('');
   const [newHandle, setNewHandle] = useState('');
-  const [newEmail, setNewEmail] = useState(isOwnerAuthenticated ? (authUser?.email ?? '') : '');
+  const [newEmail, setNewEmail] = useState('');
   const [newPhone, setNewPhone] = useState('');
   const [newCategory, setNewCategory] = useState<string>('Village Life');
   const [newBio, setNewBio] = useState('');
@@ -223,18 +222,14 @@ export function ProfileView({
                 </div>
                 <div className="min-w-0">
                   <div className="font-display text-sm font-extrabold text-[#4C0519] truncate flex items-center gap-1.5">
-                    <span>
-                      {isOwnerAuthenticated
-                        ? (authUser.displayName ?? 'DarshanDhana Owner')
-                        : maskDisplayName(authUser.displayName)}
-                    </span>
+                    <span>{maskDisplayName(authUser.displayName)}</span>
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#FFE4E8] text-[#881337] text-[10px] font-bold">
                       <Lock className="w-2.5 h-2.5" />
-                      {isOwnerAuthenticated ? 'Owner Verified' : 'Private'}
+                      Private
                     </span>
                   </div>
                   <div className="text-xs text-[#881337] truncate">
-                    {isOwnerAuthenticated ? authUser.email : maskEmail(authUser.email)} · Cloud Sync Active
+                    {maskEmail(authUser.email)} · Cloud Sync Active
                   </div>
                 </div>
               </div>
@@ -305,27 +300,21 @@ export function ProfileView({
                   <div className="flex items-center justify-between gap-3">
                     <span className="font-semibold text-[#881337]">User:</span>
                     <span className="font-bold text-[#4C0519]">
-                      {isOwnerAuthenticated
-                        ? (authUser?.displayName || currentChannel.name)
-                        : maskDisplayName(currentChannel.name)}
+                      {maskDisplayName(currentChannel.name)}
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-3">
                     <span className="font-semibold text-[#881337]">Email:</span>
-                    <span id="fullEmail" className="font-mono-num font-bold text-[#4C0519]">
-                      {isOwnerAuthenticated
-                        ? (authUser?.email || currentChannel.email || 'Verified Owner')
-                        : maskEmail(currentChannel.email || authUser?.email)}
+                    <span className="font-mono-num font-bold text-[#4C0519]">
+                      {maskEmail(currentChannel.email || authUser?.email)}
                     </span>
                   </div>
-                  {currentChannel.phone && (
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="font-semibold text-[#881337]">Phone:</span>
-                      <span className="font-mono-num font-bold text-[#4C0519]">
-                        {isOwnerAuthenticated ? currentChannel.phone : maskPhone(currentChannel.phone)}
-                      </span>
-                    </div>
-                  )}
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="font-semibold text-[#881337]">Phone:</span>
+                    <span className="font-mono-num font-bold text-[#4C0519]">
+                      {currentChannel.phone ? maskPhone(currentChannel.phone) : 'Hidden'}
+                    </span>
+                  </div>
                   <div className="flex items-center justify-between gap-3 pt-0.5">
                     <span className="font-semibold text-[#881337]">Profile:</span>
                     <span className="inline-flex items-center gap-1 font-extrabold text-[#BE123C]">
@@ -352,26 +341,14 @@ export function ProfileView({
                   {subscribedHandles.has(currentChannel.handle) ? 'Subscribed' : 'Subscribe'}
                 </button>
               ) : (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setShowCreateForm((s) => !s)}
-                    className="px-4 py-2.5 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Plus className="w-4 h-4" />
-                    <span>Create Separate Channel</span>
-                  </button>
-                  {isOwnerAuthenticated && (
-                    <button
-                      type="button"
-                      onClick={onOpenOwner}
-                      className="px-3.5 py-2.5 rounded-xl bg-[#FFE4E8] hover:bg-[#FECDD3] text-[#881337] text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <ShieldCheck className="w-4 h-4" />
-                      <span>Owner Panel</span>
-                    </button>
-                  )}
-                </>
+                <button
+                  type="button"
+                  onClick={() => setShowCreateForm((s) => !s)}
+                  className="px-4 py-2.5 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Create Separate Channel</span>
+                </button>
               )}
             </div>
           </div>

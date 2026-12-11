@@ -5,6 +5,11 @@
     --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     --font-body: 'DM Sans', system-ui, -apple-system, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+    --dd-bg: #FDE8EC;
+    --dd-bg-end: #FBD5DD;
+    --dd-accent: #E11D48;
+    --dd-surface: #FFF3F5;
+    --dd-text: #4C0519;
   }
 
   html,
@@ -65,6 +70,56 @@
   }
 }
 
+@keyframes ddSplashLogoZoom {
+  0% {
+    transform: scale(0.28);
+    opacity: 0;
+  }
+  62% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes ddSplashNameZoom {
+  0% {
+    transform: scale(0.55) translateY(10px);
+    opacity: 0;
+    letter-spacing: 0.16em;
+  }
+  100% {
+    transform: scale(1) translateY(0);
+    opacity: 1;
+    letter-spacing: -0.02em;
+  }
+}
+
+@keyframes ddSplashRingPulse {
+  0% {
+    transform: scale(0.75);
+    opacity: 0.75;
+  }
+  100% {
+    transform: scale(1.55);
+    opacity: 0;
+  }
+}
+
+@keyframes ddAppZoomIn {
+  0% {
+    transform: scale(0.94);
+    opacity: 0.7;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
 .animate-ken-burns {
   animation: kenBurnsSlow 14s ease-in-out infinite;
 }
@@ -82,6 +137,22 @@
   animation: tapRipple 0.55s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+.animate-dd-splash-logo {
+  animation: ddSplashLogoZoom 0.56s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-dd-splash-name {
+  animation: ddSplashNameZoom 0.52s cubic-bezier(0.16, 1, 0.3, 1) 0.08s both;
+}
+
+.animate-dd-splash-ring {
+  animation: ddSplashRingPulse 0.9s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-dd-app-zoom {
+  animation: ddAppZoomIn 0.36s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
@@ -91,13 +162,15 @@
   scrollbar-width: none;
 }
 
-/* Soft Light Rose-Red Canvas inspired by the Love in Red palette (hulka light red) */
+/* Dynamic App Canvas (defaults to Soft Light Rose-Red, dynamically controlled by Owner Theme/Festival Panel) */
 .darshan-canvas-bg {
-  background-color: #fde8ec;
+  background-color: var(--dd-bg, #fde8ec);
   background-image:
-    radial-gradient(circle at 10% 6%, rgba(251, 113, 133, 0.28) 0%, transparent 42%),
-    radial-gradient(circle at 90% 88%, rgba(225, 29, 72, 0.18) 0%, transparent 48%),
-    linear-gradient(155deg, #fff1f3 0%, #fde4e9 48%, #fbd5dd 100%);
+    radial-gradient(circle at 10% 6%, color-mix(in srgb, var(--dd-accent, #e11d48) 20%, transparent) 0%, transparent 42%),
+    radial-gradient(circle at 90% 88%, color-mix(in srgb, var(--dd-accent, #e11d48) 15%, transparent) 0%, transparent 48%),
+    linear-gradient(155deg, var(--dd-surface, #fff1f3) 0%, var(--dd-bg, #fde4e9) 48%, var(--dd-bg-end, #fbd5dd) 100%);
+  color: var(--dd-text, #4c0519);
+  transition: background-color 280ms ease, color 240ms ease;
 }
 
 @media (prefers-reduced-motion: reduce) {

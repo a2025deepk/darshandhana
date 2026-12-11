@@ -1,4 +1,4 @@
-import { Clapperboard, Home, Plus, ShieldCheck, ShoppingBag, User } from 'lucide-react';
+import { Clapperboard, Home, Plus, ShoppingBag, User } from 'lucide-react';
 import { TabId } from '../types';
 
 interface NavigationChromeProps {
@@ -20,28 +20,20 @@ const MOBILE_NAV_ITEMS: Array<{
   { id: 'profile', label: 'Channel', icon: User },
 ];
 
-const OWNER_NAV_ITEM: {
-  id: TabId;
-  label: string;
-  icon: typeof Home;
-} = { id: 'owner', label: 'Owner Panel', icon: ShieldCheck };
-
 export function NavigationChrome({
   activeTab,
   uiVisible,
-  isOwnerAuthenticated,
   onSelectTab,
 }: NavigationChromeProps) {
-  const desktopNavItems = isOwnerAuthenticated
-    ? [...MOBILE_NAV_ITEMS, OWNER_NAV_ITEM]
-    : MOBILE_NAV_ITEMS;
+  const desktopNavItems = MOBILE_NAV_ITEMS;
 
   return (
     <>
       {/* Desktop Left Navigation Rail */}
       <aside
         aria-hidden={!uiVisible}
-        className={`hidden lg:flex fixed top-20 left-5 bottom-5 z-30 w-52 flex-col justify-between rounded-3xl bg-[#FFF3F5]/95 backdrop-blur-md border border-[#FECDD3] shadow-[0_12px_28px_rgba(136,19,55,0.12)] p-3.5 transition-all duration-200 ease-out ${
+        style={{ backgroundColor: 'color-mix(in srgb, var(--dd-surface, #FFF3F5) 95%, transparent)' }}
+        className={`hidden lg:flex fixed top-20 left-5 bottom-5 z-30 w-52 flex-col justify-between rounded-3xl backdrop-blur-md border border-black/10 shadow-[0_12px_28px_rgba(0,0,0,0.1)] p-3.5 transition-all duration-200 ease-out ${
           uiVisible
             ? 'opacity-100 translate-x-0 pointer-events-auto'
             : 'opacity-0 -translate-x-full pointer-events-none'
@@ -57,17 +49,19 @@ export function NavigationChrome({
                 key={item.id}
                 type="button"
                 onClick={() => onSelectTab(item.id)}
+                style={isActive ? { backgroundColor: 'var(--dd-accent, #E11D48)' } : undefined}
                 className={`w-full flex items-center gap-3.5 px-3.5 py-3 rounded-2xl text-sm font-bold transition-all cursor-pointer whitespace-nowrap ${
                   isActive
-                    ? 'bg-[#E11D48] text-white shadow-sm'
+                    ? 'text-white shadow-sm'
                     : isCreate
-                      ? 'bg-[#FFE4E8] text-[#881337] hover:bg-[#FECDD3]'
-                      : 'text-[#6B122B] hover:bg-[#FFE4E8]'
+                      ? 'bg-black/5 text-[#4C0519] hover:bg-black/10'
+                      : 'text-[#6B122B] hover:bg-black/5'
                 }`}
               >
                 <span
+                  style={isCreate && !isActive ? { backgroundColor: 'var(--dd-accent, #E11D48)' } : undefined}
                   className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 ${
-                    isCreate && !isActive ? 'bg-[#E11D48] text-white' : ''
+                    isCreate && !isActive ? 'text-white' : ''
                   }`}
                 >
                   <Icon className="w-5 h-5" />
@@ -97,7 +91,10 @@ export function NavigationChrome({
             : 'opacity-0 translate-y-[120%] pointer-events-none'
         }`}
       >
-        <div className="mx-auto max-w-md rounded-2xl bg-[#FFF3F5]/95 backdrop-blur-md border border-[#FECDD3] shadow-[0_10px_28px_rgba(136,19,55,0.2)] grid grid-cols-5 items-center h-16 px-1">
+        <div
+          style={{ backgroundColor: 'color-mix(in srgb, var(--dd-surface, #FFF3F5) 95%, transparent)' }}
+          className="mx-auto max-w-md rounded-2xl backdrop-blur-md border border-black/10 shadow-[0_10px_28px_rgba(0,0,0,0.16)] grid grid-cols-5 items-center h-16 px-1"
+        >
           {MOBILE_NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
@@ -112,26 +109,27 @@ export function NavigationChrome({
               >
                 {isCreate ? (
                   <span
-                    className={`w-9 h-9 rounded-full flex items-center justify-center transition-transform group-active:scale-95 ${
-                      isActive
-                        ? 'bg-[#9F1239] text-white shadow-md'
-                        : 'bg-[#E11D48] text-white shadow-sm'
+                    style={{ backgroundColor: 'var(--dd-accent, #E11D48)' }}
+                    className={`w-9 h-9 rounded-full flex items-center justify-center transition-transform group-active:scale-95 text-white ${
+                      isActive ? 'shadow-md ring-2 ring-black/20' : 'shadow-sm'
                     }`}
                   >
                     <Icon className="w-5 h-5 stroke-[2.5]" />
                   </span>
                 ) : (
                   <Icon
+                    style={isActive ? { color: 'var(--dd-accent, #E11D48)' } : undefined}
                     className={`w-5 h-5 transition-colors ${
                       isActive
-                        ? 'text-[#E11D48] fill-[#E11D48]/15 stroke-[2.4]'
+                        ? 'stroke-[2.4]'
                         : 'text-[#6B122B] stroke-[2]'
                     }`}
                   />
                 )}
                 <span
+                  style={isActive ? { color: 'var(--dd-accent, #E11D48)' } : undefined}
                   className={`text-[10px] font-bold tracking-tight whitespace-nowrap ${
-                    isActive ? 'text-[#BE123C]' : 'text-[#6B122B]'
+                    isActive ? '' : 'text-[#6B122B]'
                   }`}
                 >
                   {item.label}

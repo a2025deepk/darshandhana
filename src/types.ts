@@ -118,3 +118,30 @@ export interface GiveawayRecord {
     prize: string;
   }>;
 }
+
+export type FestivalPresetId =
+  | 'default'
+  | 'diwali'
+  | 'holi'
+  | 'mahashivratri'
+  | 'navratri'
+  | 'ramnavami'
+  | 'janmashtami'
+  | 'chhath'
+  | 'ganesh'
+  | 'custom';
+
+export interface AppSettings {
+  appEnabled: boolean;
+  maintenanceMessage: string;
+  themePreset: FestivalPresetId;
+  bgColor: string;
+  bgColorEnd: string;
+  accentColor: string;
+  surfaceColor: string;
+  textColor: string;
+  festivalBannerEnabled: boolean;
+  festivalTitle: string;
+  festivalSubtitle: string;
+}
+

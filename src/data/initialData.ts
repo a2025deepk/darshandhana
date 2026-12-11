@@ -145,8 +145,6 @@ export const INITIAL_CHANNELS: CreatorChannel[] = [
     warnings: 0,
     suspended: false,
     isUserOwned: true,
-    email: 'creator@gmail.com',
-    phone: '+91 9876543210',
   },
 ];
 

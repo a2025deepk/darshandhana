@@ -21,14 +21,17 @@ import {
   OperationType,
 } from '../firebase';
 import {
+  AppSettings,
   ClaimedOffer,
   CommentItem,
   CreatorChannel,
+  FestivalPresetId,
   GiveawayRecord,
   ModerationStatus,
   VideoItem,
   WeatherState,
 } from '../types';
+import { DEFAULT_APP_SETTINGS } from '../data/festivalThemes';
 
 export interface CloudUserState {
   coins: number;
@@ -595,5 +598,85 @@ export async function saveGiveawayInCloud(uid: string, record: GiveawayRecord) {
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export function subscribeAppSettings(
+  onData: (settings: AppSettings) => void,
+  onError?: (err: unknown) => void
+) {
+  const path = 'appConfig/settings';
+  return onSnapshot(
+    doc(db, 'appConfig', 'settings'),
+    (snap) => {
+      if (!snap.exists()) return;
+      const data = snap.data();
+      onData({
+        appEnabled:
+          typeof data.appEnabled === 'boolean'
+            ? data.appEnabled
+            : DEFAULT_APP_SETTINGS.appEnabled,
+        maintenanceMessage: clampString(
+          String(data.maintenanceMessage ?? DEFAULT_APP_SETTINGS.maintenanceMessage),
+          260,
+          DEFAULT_APP_SETTINGS.maintenanceMessage
+        ),
+        themePreset: (data.themePreset ?? DEFAULT_APP_SETTINGS.themePreset) as FestivalPresetId,
+        bgColor: clampString(String(data.bgColor ?? DEFAULT_APP_SETTINGS.bgColor), 20, DEFAULT_APP_SETTINGS.bgColor),
+        bgColorEnd: clampString(
+          String(data.bgColorEnd ?? DEFAULT_APP_SETTINGS.bgColorEnd),
+          20,
+          DEFAULT_APP_SETTINGS.bgColorEnd
+        ),
+        accentColor: clampString(
+          String(data.accentColor ?? DEFAULT_APP_SETTINGS.accentColor),
+          20,
+          DEFAULT_APP_SETTINGS.accentColor
+        ),
+        surfaceColor: clampString(
+          String(data.surfaceColor ?? DEFAULT_APP_SETTINGS.surfaceColor),
+          20,
+          DEFAULT_APP_SETTINGS.surfaceColor
+        ),
+        textColor: clampString(
+          String(data.textColor ?? DEFAULT_APP_SETTINGS.textColor),
+          20,
+          DEFAULT_APP_SETTINGS.textColor
+        ),
+        festivalBannerEnabled: Boolean(data.festivalBannerEnabled),
+        festivalTitle: clampString(String(data.festivalTitle ?? ''), 100),
+        festivalSubtitle: clampString(String(data.festivalSubtitle ?? ''), 220),
+      });
+    },
+    (err) => {
+      onError?.(err);
+    }
+  );
+}
+
+export async function saveAppSettingsToCloud(uid: string, settings: AppSettings) {
+  const path = 'appConfig/settings';
+  try {
+    await setDoc(
+      doc(db, 'appConfig', 'settings'),
+      {
+        appEnabled: Boolean(settings.appEnabled),
+        maintenanceMessage: clampString(settings.maintenanceMessage, 260),
+        themePreset: settings.themePreset,
+        bgColor: clampString(settings.bgColor, 20, DEFAULT_APP_SETTINGS.bgColor),
+        bgColorEnd: clampString(settings.bgColorEnd, 20, DEFAULT_APP_SETTINGS.bgColorEnd),
+        accentColor: clampString(settings.accentColor, 20, DEFAULT_APP_SETTINGS.accentColor),
+        surfaceColor: clampString(settings.surfaceColor, 20, DEFAULT_APP_SETTINGS.surfaceColor),
+        textColor: clampString(settings.textColor, 20, DEFAULT_APP_SETTINGS.textColor),
+        festivalBannerEnabled: Boolean(settings.festivalBannerEnabled),
+        festivalTitle: clampString(settings.festivalTitle, 100),
+        festivalSubtitle: clampString(settings.festivalSubtitle, 220),
+        updatedBy: uid,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+  } catch (error) {
+    logFirestoreError(error, OperationType.WRITE, path);
   }
 }

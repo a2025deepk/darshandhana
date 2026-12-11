@@ -1,5 +1,5 @@
-import { LogIn, Search, ShieldCheck, X } from 'lucide-react';
-import { useState } from 'react';
+import { ArrowLeft, LogIn, Search, X } from 'lucide-react';
+import { useRef, useState } from 'react';
 import { WeatherState } from '../types';
 import { WeatherIcon } from './WeatherIcon';
 
@@ -14,6 +14,7 @@ interface TopBarProps {
   coins: number;
   weather: WeatherState;
   searchQuery: string;
+  canGoBack: boolean;
   isOwnerActive: boolean;
   isOwnerAuthenticated: boolean;
   authUser: TopBarUser | null;
@@ -23,56 +24,100 @@ interface TopBarProps {
   onOpenWeather: () => void;
   onOpenShop: () => void;
   onOpenOwner: () => void;
+  onSecretOwnerTrigger?: () => void;
+  onGoBack: () => void;
   onGoHome: () => void;
 }
 
 export function TopBar({
   uiVisible,
-  coins,
   weather,
   searchQuery,
-  isOwnerActive,
-  isOwnerAuthenticated,
+  canGoBack,
   authUser,
   onSignIn,
   onOpenProfile,
   onSearchChange,
   onOpenWeather,
-  onOpenShop,
-  onOpenOwner,
+  onSecretOwnerTrigger,
+  onGoBack,
   onGoHome,
 }: TopBarProps) {
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+  const logoTapRef = useRef<{ count: number; lastTap: number }>({ count: 0, lastTap: 0 });
+
+  const handleBrandClick = () => {
+    const now = Date.now();
+    if (now - logoTapRef.current.lastTap > 1400) {
+      logoTapRef.current.count = 1;
+    } else {
+      logoTapRef.current.count += 1;
+    }
+    logoTapRef.current.lastTap = now;
+
+    if (logoTapRef.current.count >= 5) {
+      logoTapRef.current.count = 0;
+      onSecretOwnerTrigger?.();
+      return;
+    }
+    onGoHome();
+  };
 
   return (
     <header
       aria-hidden={!uiVisible}
-      className={`fixed top-0 left-0 right-0 z-40 px-3 pt-2.5 sm:px-6 transition-all duration-200 ease-out ${
+      className={`fixed top-0 left-0 right-0 z-40 px-2.5 pt-2.5 sm:px-6 transition-all duration-200 ease-out ${
         uiVisible
           ? 'opacity-100 translate-y-0 pointer-events-auto'
           : 'opacity-0 -translate-y-full pointer-events-none'
       }`}
     >
-      <div className="mx-auto max-w-7xl rounded-2xl bg-[#FFF3F5]/95 backdrop-blur-md shadow-[0_8px_24px_rgba(136,19,55,0.14)] border border-[#FECDD3] px-3 sm:px-5 py-2 flex items-center justify-between gap-2.5">
-        {/* Brand Wordmark */}
+      <div
+        className="mx-auto max-w-7xl rounded-2xl backdrop-blur-md shadow-[0_8px_24px_rgba(0,0,0,0.12)] border border-black/10 px-2.5 sm:px-5 py-2 flex items-center justify-between gap-1.5 sm:gap-2.5 transition-colors duration-300"
+        style={{ backgroundColor: 'color-mix(in srgb, var(--dd-surface, #FFF3F5) 95%, transparent)' }}
+      >
+        {/* Left: In-App Back Button + Brand Wordmark */}
         {!mobileSearchOpen ? (
-          <button
-            type="button"
-            onClick={onGoHome}
-            className="flex items-center gap-2 min-h-[40px] shrink-0 text-left focus-visible:outline-2 focus-visible:outline-[#BE123C] rounded-xl pr-1 cursor-pointer"
-          >
-            {/* User's compact circular DarshanDhana logo */}
-            <span className="w-9 h-9 rounded-full overflow-hidden bg-black ring-2 ring-[#E11D48]/70 shadow-sm shrink-0 flex items-center justify-center">
-              <img
-                src="/assets/aistudio/Screenshot_20261210_132047_f9f792fb.jpg"
-                alt="DarshanDhana Logo"
-                className="w-full h-full object-cover object-center scale-[1.22]"
-              />
-            </span>
-            <span className="font-display text-base sm:text-xl font-extrabold tracking-tight text-[#4C0519] whitespace-nowrap">
-              DarshanDhana
-            </span>
-          </button>
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 min-w-0">
+            <button
+              type="button"
+              onClick={onGoBack}
+              aria-label="Go back"
+              title={canGoBack ? 'Pichhle page par jayein' : 'Home par hain'}
+              className={`min-h-[36px] min-w-[36px] px-2 sm:px-2.5 rounded-xl border flex items-center justify-center gap-1 text-xs font-extrabold transition-all active:scale-95 shrink-0 cursor-pointer ${
+                canGoBack
+                  ? 'bg-[#E11D48] hover:bg-[#BE123C] text-white border-[#BE123C] shadow-sm'
+                  : 'bg-[#FFE4E8] hover:bg-[#FECDD3] text-[#881337] border-[#FDA4AF]/70'
+              }`}
+            >
+              <ArrowLeft className="w-4 h-4 shrink-0" />
+              <span className="hidden sm:inline">Back</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleBrandClick}
+              className="flex items-center gap-1.5 sm:gap-2 min-h-[38px] shrink-0 text-left focus-visible:outline-2 focus-visible:outline-[#BE123C] rounded-xl pr-1 cursor-pointer"
+            >
+              {/* User's compact circular DarshanDhana logo */}
+              <span
+                className="w-8 h-8 sm:w-9 sm:h-9 rounded-full overflow-hidden bg-black ring-2 shadow-sm shrink-0 flex items-center justify-center"
+                style={{ borderColor: 'var(--dd-accent, #E11D48)' }}
+              >
+                <img
+                  src="/assets/aistudio/Screenshot_20261210_132047_f9f792fb.jpg"
+                  alt="DarshanDhana Logo"
+                  className="w-full h-full object-cover object-center scale-[1.22]"
+                />
+              </span>
+              <span
+                className="font-display text-sm sm:text-xl font-extrabold tracking-tight whitespace-nowrap"
+                style={{ color: 'var(--dd-text, #4C0519)' }}
+              >
+                DarshanDhana
+              </span>
+            </button>
+          </div>
         ) : null}
 
         {/* Search Input */}
@@ -104,7 +149,7 @@ export function TopBar({
           )}
         </div>
 
-        {/* Right Controls: Search (mobile), Owner Panel, Coins, Manual Weather, Google Login */}
+        {/* Right Controls: Search (mobile), Manual Weather, Google Login */}
         {!mobileSearchOpen && (
           <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             <button
@@ -115,23 +160,6 @@ export function TopBar({
             >
               <Search className="w-4 h-4" />
             </button>
-
-            {/* Owner Moderation Panel Quick Trigger — visible ONLY to authenticated Owner */}
-            {isOwnerAuthenticated && (
-              <button
-                type="button"
-                onClick={onOpenOwner}
-                title="Owner Moderation & Control Panel"
-                className={`flex items-center gap-1.5 min-h-[38px] px-2.5 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                  isOwnerActive
-                    ? 'bg-[#BE123C] text-white shadow-sm'
-                    : 'bg-[#FFE4E8] text-[#881337] hover:bg-[#FECDD3]'
-                }`}
-              >
-                <ShieldCheck className="w-4 h-4 shrink-0" />
-                <span className="hidden sm:inline">Owner</span>
-              </button>
-            )}
 
             {/* Manual City Weather Widget */}
             <button
@@ -156,17 +184,13 @@ export function TopBar({
               <button
                 type="button"
                 onClick={onOpenProfile}
-                title={
-                  isOwnerAuthenticated
-                    ? (authUser.email ?? authUser.displayName ?? 'Owner Account')
-                    : 'Private Profile'
-                }
+                title="Private Profile"
                 className="w-9 h-9 rounded-xl overflow-hidden border-2 border-[#E11D48] bg-[#E11D48] text-white font-display text-xs font-extrabold flex items-center justify-center shrink-0 cursor-pointer"
               >
                 {authUser.photoURL ? (
                   <img
                     src={authUser.photoURL}
-                    alt={authUser.displayName ?? 'Account'}
+                    alt="Profile"
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-cover"
                   />

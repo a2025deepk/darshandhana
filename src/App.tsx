@@ -1,4 +1,5 @@
 import { onAuthStateChanged, User } from 'firebase/auth';
+import { Lock, LogIn, Power, ShieldCheck, Sparkles, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CommentsDrawer } from './components/CommentsDrawer';
 import { CreateView } from './components/CreateView';
@@ -12,6 +13,7 @@ import { ShortsFeed } from './components/ShortsFeed';
 import { TopBar } from './components/TopBar';
 import { WatchView } from './components/WatchView';
 import { WeatherModal } from './components/WeatherModal';
+import { DEFAULT_APP_SETTINGS } from './data/festivalThemes';
 import {
   DEFAULT_WEATHER,
   INITIAL_CHANNELS,
@@ -32,9 +34,11 @@ import {
   deleteVideoInCloud,
   moderateVideoInCloud,
   publishVideoToCloud,
+  saveAppSettingsToCloud,
   saveClaimedOfferToCloud,
   saveGiveawayInCloud,
   saveUserProfileToCloud,
+  subscribeAppSettings,
   subscribeGiveaways,
   subscribePublicChannels,
   subscribePublicVideos,
@@ -47,6 +51,7 @@ import {
   updateVideoLikeInCloud,
 } from './services/firestoreService';
 import {
+  AppSettings,
   ClaimedOffer,
   CommentItem,
   CreatorChannel,
@@ -67,6 +72,7 @@ const STORAGE_KEYS = {
   claimed: 'darshandhana_claimed_v2',
   channels: 'darshandhana_channels_v2',
   giveaways: 'darshandhana_giveaways_v2',
+  appSettings: 'darshandhana_app_settings_v1',
 } as const;
 
 function readJson<T>(key: string, fallback: T): T {
@@ -79,12 +85,36 @@ function readJson<T>(key: string, fallback: T): T {
   }
 }
 
+interface NavSnapshot {
+  tab: TabId;
+  watchingVideoId: string | null;
+  viewingChannelHandle: string | null;
+  category: string;
+}
+
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabId>('home');
   const [watchingVideoId, setWatchingVideoId] = useState<string | null>(null);
   const [viewingChannelHandle, setViewingChannelHandle] = useState<string | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState('');
+
+  // Instant Zoom-In App Launch Intro with DarshanDhana Logo & Name
+  const [splashPhase, setSplashPhase] = useState<'zooming' | 'fading' | 'done'>('zooming');
+
+  // In-App Back History Stack (prevents accidental app exit when pressing Back)
+  const navStackRef = useRef<NavSnapshot[]>([]);
+  const [navHistoryCount, setNavHistoryCount] = useState(0);
+  const lastRootBackPressRef = useRef<number>(0);
+
+  useEffect(() => {
+    const fadeTimer = window.setTimeout(() => setSplashPhase('fading'), 760);
+    const doneTimer = window.setTimeout(() => setSplashPhase('done'), 1120);
+    return () => {
+      window.clearTimeout(fadeTimer);
+      window.clearTimeout(doneTimer);
+    };
+  }, []);
 
   // Firebase Auth & Firestore Reachability State
   const [authReady, setAuthReady] = useState(false);
@@ -127,6 +157,10 @@ export default function App() {
     readJson<GiveawayRecord[]>(STORAGE_KEYS.giveaways, [])
   );
   const [cloudGiveaways, setCloudGiveaways] = useState<GiveawayRecord[]>([]);
+  const [appSettings, setAppSettings] = useState<AppSettings>(() => ({
+    ...DEFAULT_APP_SETTINGS,
+    ...readJson<Partial<AppSettings>>(STORAGE_KEYS.appSettings, {}),
+  }));
 
   // Ephemeral session blob URLs so recorded/uploaded files stay playable while metadata syncs in Firestore
   const localBlobUrlsRef = useRef<Map<string, string>>(new Map());
@@ -138,8 +172,24 @@ export default function App() {
   const [commentVideoId, setCommentVideoId] = useState<string | null>(null);
   const [shareVideo, setShareVideo] = useState<VideoItem | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [ownerUnlockOpen, setOwnerUnlockOpen] = useState(false);
+  const [ownerEmailInput, setOwnerEmailInput] = useState('');
+  const [ownerPinInput, setOwnerPinInput] = useState('');
+  const [ownerUnlockError, setOwnerUnlockError] = useState<string | null>(null);
+  // Always LOCKED on every link/page open — unlocks ONLY via 5 taps on Logo + Owner Lock PIN
+  const [ownerPanelUnlocked, setOwnerPanelUnlocked] = useState<boolean>(false);
+  const [ownerLockPin, setOwnerLockPin] = useState<string>(() => {
+    try {
+      const saved = window.localStorage.getItem('darshandhana_owner_pin_v1');
+      return saved && /^\d{4,6}$/.test(saved) ? saved : '1008';
+    } catch {
+      return '1008';
+    }
+  });
+  const maintenanceTapRef = useRef<{ count: number; lastTap: number }>({ count: 0, lastTap: 0 });
 
-  const modalOpen = weatherModalOpen || commentVideoId !== null || shareVideo !== null;
+  const modalOpen =
+    weatherModalOpen || commentVideoId !== null || shareVideo !== null || ownerUnlockOpen;
 
   // Core 1-tap hide all buttons, 2-tap restore all buttons (video stays playing!)
   const { uiVisible, feedback, screenTouchProps } = useImmersiveTouch({ modalOpen });
@@ -154,12 +204,14 @@ export default function App() {
     return () => window.clearTimeout(t);
   }, [toastMessage]);
 
-  const isOwnerAuthenticated = Boolean(
+  const isFirebaseOwner = Boolean(
     authUser?.emailVerified &&
       authUser.email?.toLowerCase() === OWNER_EMAIL.toLowerCase()
   );
+  // Owner Panel requires explicit unlock via 5-tap Logo + Lock PIN every time!
+  const isOwnerAuthenticated = ownerPanelUnlocked;
 
-  // If Owner signs out while on the owner tab, immediately return to public Home
+  // If Owner locks while on the owner tab, immediately return to public Home
   useEffect(() => {
     if (activeTab === 'owner' && !isOwnerAuthenticated) {
       setActiveTab('home');
@@ -192,7 +244,7 @@ export default function App() {
     const uid = authUser?.uid ?? null;
 
     const unsubVideos = subscribePublicVideos(
-      isOwnerAuthenticated,
+      isFirebaseOwner,
       (items) => setCloudVideos(items),
       () => {
         // Gracefully fall back to local curated catalog if Firestore rules aren't configured yet
@@ -200,7 +252,7 @@ export default function App() {
     );
 
     const unsubChannels = subscribePublicChannels(
-      isOwnerAuthenticated,
+      isFirebaseOwner,
       uid,
       (items) => setCloudChannels(items),
       () => {}
@@ -211,12 +263,18 @@ export default function App() {
       () => {}
     );
 
+    const unsubAppSettings = subscribeAppSettings(
+      (remote) => setAppSettings(remote),
+      () => {}
+    );
+
     return () => {
       unsubVideos();
       unsubChannels();
       unsubGiveaways();
+      unsubAppSettings();
     };
-  }, [authReady, firestoreOnline, authUser?.uid, isOwnerAuthenticated]);
+  }, [authReady, firestoreOnline, authUser?.uid, isFirebaseOwner]);
 
   // 3. Authenticated User Private State Sync (Profile, Channel PII Contacts, Claimed Coupons)
   useEffect(() => {
@@ -341,6 +399,7 @@ export default function App() {
       window.localStorage.setItem(STORAGE_KEYS.claimed, JSON.stringify(claimedOffers));
       window.localStorage.setItem(STORAGE_KEYS.channels, JSON.stringify(localChannels));
       window.localStorage.setItem(STORAGE_KEYS.giveaways, JSON.stringify(localGiveaways));
+      window.localStorage.setItem(STORAGE_KEYS.appSettings, JSON.stringify(appSettings));
     } catch {
       // Ignore storage quota errors
     }
@@ -353,7 +412,23 @@ export default function App() {
     claimedOffers,
     localChannels,
     localGiveaways,
+    appSettings,
   ]);
+
+  // Apply dynamic Owner Theme & Hindu Festival Colours live across the entire app
+  useEffect(() => {
+    const root = document.documentElement;
+    root.style.setProperty('--dd-bg', appSettings.bgColor);
+    root.style.setProperty('--dd-bg-end', appSettings.bgColorEnd);
+    root.style.setProperty('--dd-accent', appSettings.accentColor);
+    root.style.setProperty('--dd-surface', appSettings.surfaceColor);
+    root.style.setProperty('--dd-text', appSettings.textColor);
+    document.body.style.backgroundColor = appSettings.bgColor;
+    const themeMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeMeta) {
+      themeMeta.setAttribute('content', appSettings.bgColor);
+    }
+  }, [appSettings]);
 
   // Merge Cloud + Local Videos (cloud takes precedence by ID; preserve session blob URLs & live comments)
   const videos = useMemo(() => {
@@ -548,10 +623,9 @@ export default function App() {
 
   const handleAddComment = useCallback(
     (videoId: string, text: string) => {
-      const authorName = authUser?.displayName || 'You';
-      const authorHandle = authUser?.email
-        ? `@${authUser.email.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '_')}`
-        : '@darshandhana_you';
+      const activeUserChannel = userChannels.find((c) => c.id === activeChannelId);
+      const authorName = activeUserChannel?.name || 'DarshanDhana Viewer';
+      const authorHandle = activeUserChannel?.handle || '@darshandhana_viewer';
       const newComment: CommentItem = {
         id: `c-${Date.now()}`,
         author: authorName,
@@ -574,7 +648,7 @@ export default function App() {
         showToast('Comment posted');
       }
     },
-    [authUser, cloudVideoIdSet, showToast]
+    [authUser, userChannels, activeChannelId, cloudVideoIdSet, showToast]
   );
 
   const handleCoinEarned = useCallback(
@@ -805,57 +879,493 @@ export default function App() {
     [weather.city, authUser, showToast]
   );
 
+  const pushNavHistory = useCallback(() => {
+    const current: NavSnapshot = {
+      tab: activeTab,
+      watchingVideoId,
+      viewingChannelHandle,
+      category: selectedCategory,
+    };
+    const prevTop = navStackRef.current[navStackRef.current.length - 1];
+    const isSameAsTop =
+      prevTop &&
+      prevTop.tab === current.tab &&
+      prevTop.watchingVideoId === current.watchingVideoId &&
+      prevTop.viewingChannelHandle === current.viewingChannelHandle &&
+      prevTop.category === current.category;
+    if (!isSameAsTop) {
+      navStackRef.current = [...navStackRef.current.slice(-24), current];
+      setNavHistoryCount(navStackRef.current.length);
+    }
+    try {
+      window.history.pushState({ ddInApp: true, ts: Date.now() }, '');
+    } catch {
+      // Ignore history API restrictions
+    }
+  }, [activeTab, watchingVideoId, viewingChannelHandle, selectedCategory]);
+
+  const canGoBack =
+    navHistoryCount > 0 ||
+    watchingVideoId !== null ||
+    viewingChannelHandle !== null ||
+    activeTab !== 'home' ||
+    selectedCategory !== 'All' ||
+    searchQuery.trim().length > 0;
+
+  const handleGoBack = useCallback(
+    (fromHardwareBack = false) => {
+      // 1. Close any open modal/drawer first
+      if (ownerUnlockOpen) {
+        setOwnerUnlockOpen(false);
+        return;
+      }
+      if (shareVideo) {
+        setShareVideo(null);
+        return;
+      }
+      if (commentVideoId !== null) {
+        setCommentVideoId(null);
+        return;
+      }
+      if (weatherModalOpen) {
+        setWeatherModalOpen(false);
+        return;
+      }
+
+      // 2. Clear active search query before leaving screen
+      if (searchQuery.trim().length > 0) {
+        setSearchQuery('');
+        return;
+      }
+
+      // 3. Pop previous in-app screen from navigation stack
+      if (navStackRef.current.length > 0) {
+        const nextStack = [...navStackRef.current];
+        const prev = nextStack.pop()!;
+        navStackRef.current = nextStack;
+        setNavHistoryCount(nextStack.length);
+
+        const safeTab: TabId =
+          prev.tab === 'owner' && !isOwnerAuthenticated ? 'home' : prev.tab;
+        if (activeTab === 'owner' && safeTab !== 'owner' && ownerPanelUnlocked) {
+          setOwnerPanelUnlocked(false);
+        }
+        setActiveTab(safeTab);
+        setWatchingVideoId(prev.watchingVideoId);
+        setViewingChannelHandle(prev.viewingChannelHandle);
+        setSelectedCategory(prev.category);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+
+      // 4. Fallback: return cleanly to Home root if on any sub-screen
+      if (
+        watchingVideoId !== null ||
+        viewingChannelHandle !== null ||
+        selectedCategory !== 'All' ||
+        activeTab !== 'home'
+      ) {
+        if (activeTab === 'owner' && ownerPanelUnlocked) {
+          setOwnerPanelUnlocked(false);
+        }
+        setWatchingVideoId(null);
+        setViewingChannelHandle(null);
+        setSelectedCategory('All');
+        setActiveTab('home');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+
+      // 5. Already at Home root
+      if (fromHardwareBack) {
+        const now = Date.now();
+        if (now - lastRootBackPressRef.current < 2500) {
+          // User intentionally pressed Back twice to exit
+          window.history.back();
+          return;
+        }
+        lastRootBackPressRef.current = now;
+        try {
+          window.history.pushState({ ddRootGuard: true, ts: now }, '');
+        } catch {
+          // Ignore
+        }
+        showToast('App se bahar nikalne ke liye dobara Back dabayein');
+      } else {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        showToast('Aap Home screen par hain');
+      }
+    },
+    [
+      ownerUnlockOpen,
+      shareVideo,
+      commentVideoId,
+      weatherModalOpen,
+      searchQuery,
+      isOwnerAuthenticated,
+      activeTab,
+      ownerPanelUnlocked,
+      watchingVideoId,
+      viewingChannelHandle,
+      selectedCategory,
+      showToast,
+    ]
+  );
+
+  const handleGoBackRef = useRef(handleGoBack);
+  useEffect(() => {
+    handleGoBackRef.current = handleGoBack;
+  }, [handleGoBack]);
+
+  // Intercept Android / Browser Back button so users stay inside the app instead of getting kicked out
+  useEffect(() => {
+    try {
+      if (!window.history.state?.ddRootGuard) {
+        window.history.pushState({ ddRootGuard: true, ts: Date.now() }, '');
+      }
+    } catch {
+      // Ignore history restrictions
+    }
+    const onPopState = () => {
+      handleGoBackRef.current(true);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
   const handleAdAction = useCallback(
     (ad: LocalAd) => {
+      pushNavHistory();
       setWatchingVideoId(null);
       setActiveTab('shop');
       showToast(`Viewing ${ad.brand} deal for ${weather.city}`);
     },
-    [weather.city, showToast]
+    [pushNavHistory, weather.city, showToast]
   );
 
-  const handleWatchVideo = useCallback((video: VideoItem) => {
-    if (video.format === 'short') {
-      setWatchingVideoId(null);
-      setActiveTab('shorts');
-      return;
-    }
-    setWatchingVideoId(video.id);
-    setActiveTab('home');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, []);
+  const handleWatchVideo = useCallback(
+    (video: VideoItem) => {
+      pushNavHistory();
+      if (video.format === 'short') {
+        setWatchingVideoId(null);
+        setActiveTab('shorts');
+        return;
+      }
+      setWatchingVideoId(video.id);
+      setActiveTab('home');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [pushNavHistory]
+  );
 
-  const handleOpenChannel = useCallback((handle: string) => {
-    setViewingChannelHandle(handle);
-    setWatchingVideoId(null);
-    setActiveTab('profile');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, []);
+  const handleOpenChannel = useCallback(
+    (handle: string) => {
+      pushNavHistory();
+      setViewingChannelHandle(handle);
+      setWatchingVideoId(null);
+      setActiveTab('profile');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [pushNavHistory]
+  );
+
+  const handleSelectCategory = useCallback(
+    (cat: string) => {
+      if (cat !== selectedCategory) {
+        pushNavHistory();
+        setSelectedCategory(cat);
+      }
+    },
+    [selectedCategory, pushNavHistory]
+  );
 
   const handleSelectTab = useCallback(
     (tab: TabId) => {
       if (tab === 'owner' && !isOwnerAuthenticated) {
         return;
       }
+      if (
+        tab !== activeTab ||
+        watchingVideoId !== null ||
+        viewingChannelHandle !== null
+      ) {
+        pushNavHistory();
+      }
+      if (tab !== 'owner' && ownerPanelUnlocked) {
+        setOwnerPanelUnlocked(false);
+      }
       setActiveTab(tab);
       setWatchingVideoId(null);
       if (tab !== 'profile') setViewingChannelHandle(null);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     },
-    [isOwnerAuthenticated]
+    [
+      isOwnerAuthenticated,
+      ownerPanelUnlocked,
+      activeTab,
+      watchingVideoId,
+      viewingChannelHandle,
+      pushNavHistory,
+    ]
   );
+
+  const handleUpdateAppSettings = useCallback(
+    (next: AppSettings) => {
+      if (!isOwnerAuthenticated) return;
+      setAppSettings(next);
+      if (authUser && isFirebaseOwner && firestoreOnline) {
+        void saveAppSettingsToCloud(authUser.uid, next);
+      }
+      if (next.appEnabled !== appSettings.appEnabled) {
+        showToast(next.appEnabled ? 'App ab LIVE (ON) ho gaya hai!' : 'App ab PUBLIC ke liye BAND (OFF) hai');
+      }
+    },
+    [isOwnerAuthenticated, isFirebaseOwner, authUser, firestoreOnline, appSettings.appEnabled, showToast]
+  );
+
+  const handleUpdateOwnerPin = useCallback(
+    (newPin: string) => {
+      if (!isOwnerAuthenticated) return;
+      const clean = newPin.replace(/\D/g, '').slice(0, 6);
+      if (clean.length < 4) {
+        showToast('Lock PIN kam se kam 4 digits ka hona chahiye.');
+        return;
+      }
+      setOwnerLockPin(clean);
+      try {
+        window.localStorage.setItem('darshandhana_owner_pin_v1', clean);
+      } catch {
+        // Ignore storage errors
+      }
+      showToast('Owner Lock PIN updated successfully!');
+    },
+    [isOwnerAuthenticated, showToast]
+  );
+
+  const handleOpenSecretOwnerAccess = useCallback(() => {
+    setOwnerUnlockError(null);
+    setOwnerEmailInput('');
+    setOwnerPinInput('');
+    setOwnerUnlockOpen(true);
+  }, []);
+
+  const handleMaintenanceLogoTap = useCallback(() => {
+    const now = Date.now();
+    if (now - maintenanceTapRef.current.lastTap > 1400) {
+      maintenanceTapRef.current.count = 1;
+    } else {
+      maintenanceTapRef.current.count += 1;
+    }
+    maintenanceTapRef.current.lastTap = now;
+    if (maintenanceTapRef.current.count >= 5) {
+      maintenanceTapRef.current.count = 0;
+      handleOpenSecretOwnerAccess();
+    }
+  }, [handleOpenSecretOwnerAccess]);
+
+  const handleUnlockOwnerPanel = useCallback(
+    (e: React.FormEvent) => {
+      e.preventDefault();
+      // Must be signed in as Owner Google OR enter matching Owner Gmail ID, PLUS correct Lock PIN
+      const emailOk =
+        isFirebaseOwner ||
+        ownerEmailInput.trim().toLowerCase() === OWNER_EMAIL.toLowerCase();
+      if (!emailOk) {
+        setOwnerUnlockError('Sirf registered Owner Gmail ID ya Owner Google Sign-In se unlock hoga.');
+        return;
+      }
+      if (ownerPinInput.trim() !== ownerLockPin) {
+        setOwnerUnlockError('Galat Owner Lock PIN! Dobara try karein.');
+        return;
+      }
+      setOwnerPanelUnlocked(true);
+      setOwnerUnlockOpen(false);
+      setOwnerUnlockError(null);
+      setOwnerEmailInput('');
+      setOwnerPinInput('');
+      setActiveTab('owner');
+      setWatchingVideoId(null);
+      showToast('Owner Panel Unlocked!');
+    },
+    [isFirebaseOwner, ownerEmailInput, ownerPinInput, ownerLockPin, showToast]
+  );
+
+  const handleLockOwnerMode = useCallback(() => {
+    setOwnerPanelUnlocked(false);
+    setActiveTab('home');
+    showToast('Owner Panel Locked');
+  }, [showToast]);
+
+  const ownerUnlockModal = ownerUnlockOpen ? (
+    <div
+      className="fixed inset-0 z-[90] bg-black/65 backdrop-blur-sm flex items-center justify-center p-4"
+      onClick={() => setOwnerUnlockOpen(false)}
+    >
+      <div
+        className="w-full max-w-sm rounded-3xl bg-[#FFF5F7] border border-[#FDA4AF] p-5 shadow-2xl space-y-4"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Lock className="w-5 h-5 text-[#E11D48]" />
+            <h2 className="font-display text-base font-extrabold text-[#4C0519]">
+              Owner Lock
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => setOwnerUnlockOpen(false)}
+            aria-label="Close"
+            className="w-8 h-8 rounded-xl bg-[#FFE4E8] text-[#881337] flex items-center justify-center cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <p className="text-xs text-[#7A1B35]">
+          {isFirebaseOwner
+            ? 'Owner Google verified hai. Owner Panel kholne ke liye apna Lock PIN dalein:'
+            : 'Owner Panel locked hai. Pehle Owner Google Sign-In karein ya apna Owner Email + Lock PIN dalein:'}
+        </p>
+
+        {!isFirebaseOwner && (
+          <button
+            type="button"
+            onClick={async () => {
+              await handleSignIn();
+            }}
+            className="w-full py-2.5 px-4 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] text-white text-xs font-extrabold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+          >
+            <LogIn className="w-4 h-4" />
+            <span>Sign in with Owner Google</span>
+          </button>
+        )}
+
+        <form onSubmit={handleUnlockOwnerPanel} className="space-y-2.5">
+          {!isFirebaseOwner && (
+            <input
+              type="email"
+              required
+              autoComplete="off"
+              value={ownerEmailInput}
+              onChange={(e) => setOwnerEmailInput(e.target.value)}
+              placeholder="Owner Gmail ID"
+              className="w-full h-10 px-3 rounded-xl bg-white border border-[#FDA4AF] text-xs text-[#4C0519]"
+            />
+          )}
+          <input
+            type="password"
+            inputMode="numeric"
+            required
+            autoComplete="off"
+            maxLength={6}
+            value={ownerPinInput}
+            onChange={(e) => setOwnerPinInput(e.target.value.replace(/\D/g, ''))}
+            placeholder="Enter Owner Lock PIN"
+            className="w-full h-10 px-3 rounded-xl bg-white border border-[#FDA4AF] text-xs font-mono-num tracking-widest text-[#4C0519]"
+          />
+          {ownerUnlockError && (
+            <p className="text-[11px] font-bold text-red-700">{ownerUnlockError}</p>
+          )}
+          <button
+            type="submit"
+            className="w-full py-2.5 rounded-xl bg-[#4C0519] hover:bg-[#881337] text-white text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <ShieldCheck className="w-4 h-4" />
+            <span>Unlock Owner Panel</span>
+          </button>
+        </form>
+      </div>
+    </div>
+  ) : null;
+
+  // Instant Zoom-In App Launch Intro Overlay with DarshanDhana Logo & App Name
+  const launchSplashOverlay =
+    splashPhase !== 'done' ? (
+      <div
+        onClick={() => setSplashPhase('done')}
+        role="presentation"
+        className={`fixed inset-0 z-[120] flex flex-col items-center justify-center bg-gradient-to-b from-[#1a0208] via-[#2b0410] to-[#0c0104] px-6 transition-all duration-300 ease-out cursor-pointer ${
+          splashPhase === 'fading' ? 'opacity-0 scale-110 pointer-events-none' : 'opacity-100 scale-100'
+        }`}
+      >
+        <div className="relative flex flex-col items-center justify-center gap-4">
+          <span
+            aria-hidden="true"
+            className="animate-dd-splash-ring absolute w-36 h-36 rounded-full border-2 border-[#FB7185]/70 shadow-[0_0_50px_rgba(225,29,72,0.75)]"
+          />
+          <div className="animate-dd-splash-logo relative w-28 h-28 sm:w-32 sm:h-32 rounded-full overflow-hidden bg-black ring-4 ring-[#E11D48] shadow-[0_0_45px_rgba(225,29,72,0.7)] flex items-center justify-center">
+            <img
+              src="/assets/aistudio/Screenshot_20261210_132047_f9f792fb.jpg"
+              alt="DarshanDhana Logo"
+              className="w-full h-full object-cover object-center scale-[1.22]"
+            />
+          </div>
+          <div className="animate-dd-splash-name text-center space-y-1">
+            <h1 className="font-display text-3xl sm:text-4xl font-black tracking-tight text-white drop-shadow-[0_4px_18px_rgba(225,29,72,0.65)]">
+              Darshan<span className="text-[#FB7185]">Dhana</span>
+            </h1>
+          </div>
+        </div>
+      </div>
+    ) : null;
+
+  // If Owner turns App OFF, show clean Maintenance screen to public visitors (5 taps on Logo to unlock Owner)
+  if (!appSettings.appEnabled && !isOwnerAuthenticated) {
+    return (
+      <div className="darshan-canvas-bg animate-dd-app-zoom min-h-screen w-full flex items-center justify-center p-5">
+        {launchSplashOverlay}
+        <div
+          className="w-full max-w-md rounded-3xl border border-black/10 shadow-xl p-7 text-center space-y-5"
+          style={{ backgroundColor: 'var(--dd-surface, #FFF3F5)' }}
+        >
+          <div className="flex flex-col items-center gap-3">
+            <button
+              type="button"
+              onClick={handleMaintenanceLogoTap}
+              aria-label="DarshanDhana"
+              className="w-16 h-16 rounded-full overflow-hidden bg-black ring-4 ring-[#E11D48]/30 shadow-md flex items-center justify-center cursor-pointer"
+            >
+              <img
+                src="/assets/aistudio/Screenshot_20261210_132047_f9f792fb.jpg"
+                alt="DarshanDhana Logo"
+                className="w-full h-full object-cover object-center scale-[1.22]"
+              />
+            </button>
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-red-100 text-red-800 text-xs font-extrabold">
+              <Power className="w-3.5 h-3.5" />
+              <span>App Temporarily OFF</span>
+            </span>
+          </div>
+
+          <div className="space-y-2">
+            <h1 className="font-display text-2xl font-extrabold text-[#4C0519]">
+              DarshanDhana Abhi Band Hai
+            </h1>
+            <p className="text-sm text-[#7A1B35] leading-relaxed">
+              {appSettings.maintenanceMessage}
+            </p>
+          </div>
+        </div>
+        {ownerUnlockModal}
+      </div>
+    );
+  }
 
   return (
     <div
       {...screenTouchProps}
-      className="darshan-canvas-bg min-h-screen w-full text-[#4C0519] relative overflow-x-clip"
+      className="darshan-canvas-bg animate-dd-app-zoom min-h-screen w-full relative overflow-x-clip"
     >
-      {/* Top Bar: DarshanDhana Brand, Search, Coins, Manual City Weather, Google Login */}
+      {launchSplashOverlay}
+
+      {/* Top Bar: Back Button, DarshanDhana Brand, Search, Manual City Weather, Google Login */}
       <TopBar
         uiVisible={uiVisible}
         coins={coins}
         weather={weather}
         searchQuery={searchQuery}
+        canGoBack={canGoBack}
         isOwnerActive={activeTab === 'owner'}
         isOwnerAuthenticated={isOwnerAuthenticated}
         authUser={
@@ -876,6 +1386,8 @@ export default function App() {
         onOpenWeather={() => setWeatherModalOpen(true)}
         onOpenShop={() => handleSelectTab('shop')}
         onOpenOwner={() => handleSelectTab('owner')}
+        onSecretOwnerTrigger={handleOpenSecretOwnerAccess}
+        onGoBack={() => handleGoBack(false)}
         onGoHome={() => handleSelectTab('home')}
       />
 
@@ -893,6 +1405,53 @@ export default function App() {
           uiVisible ? 'pt-20 pb-24 lg:pb-10' : 'pt-4 pb-6 lg:pl-6'
         }`}
       >
+        {/* Owner-Only Warning Strip when App is turned OFF for Public */}
+        {!appSettings.appEnabled && isOwnerAuthenticated && (
+          <div className="mb-4 rounded-2xl bg-red-700 text-white px-4 py-3 shadow-md flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs sm:text-sm font-extrabold">
+              <ShieldCheck className="w-4 h-4 shrink-0" />
+              <span>App abhi PUBLIC ke liye BAND (OFF) hai — Sirf aap Owner mode me dekh rahe hain.</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => handleUpdateAppSettings({ ...appSettings, appEnabled: true })}
+              className="px-3.5 py-1.5 rounded-xl bg-white text-red-800 hover:bg-rose-50 text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+            >
+              <Power className="w-3.5 h-3.5" />
+              <span>Turn App ON</span>
+            </button>
+          </div>
+        )}
+
+        {/* Dynamic Hindu Festival Greeting Banner (Owner Controlled) */}
+        {appSettings.festivalBannerEnabled && appSettings.festivalTitle && !watchingVideo && (
+          <div
+            aria-hidden={!uiVisible}
+            style={{
+              background: `linear-gradient(135deg, ${appSettings.accentColor} 0%, color-mix(in srgb, ${appSettings.accentColor} 78%, #1f070e) 100%)`,
+            }}
+            className={`mb-4 rounded-2xl px-4 py-3 text-white shadow-md flex items-center gap-3 transition-all duration-200 ${
+              uiVisible
+                ? 'opacity-100 translate-y-0 pointer-events-auto'
+                : 'opacity-0 -translate-y-2 pointer-events-none h-0 mb-0 py-0 overflow-hidden'
+            }`}
+          >
+            <span className="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
+              <Sparkles className="w-5 h-5 text-amber-200" />
+            </span>
+            <div className="min-w-0">
+              <div className="font-display text-sm sm:text-base font-extrabold leading-tight">
+                {appSettings.festivalTitle}
+              </div>
+              {appSettings.festivalSubtitle && (
+                <p className="text-xs text-white/90 mt-0.5 leading-snug">
+                  {appSettings.festivalSubtitle}
+                </p>
+              )}
+            </div>
+          </div>
+        )}
+
         {watchingVideo ? (
           <WatchView
             video={watchingVideo}
@@ -905,7 +1464,7 @@ export default function App() {
             isLiked={likedIds.has(watchingVideo.id)}
             isSubscribed={subscribedHandles.has(watchingVideo.handle)}
             isSaved={savedIds.has(watchingVideo.id)}
-            onBack={() => setWatchingVideoId(null)}
+            onBack={() => handleGoBack(false)}
             onSelectVideo={handleWatchVideo}
             onOpenChannel={handleOpenChannel}
             onToggleLike={handleToggleLike}
@@ -923,7 +1482,7 @@ export default function App() {
             ads={LOCAL_ADS}
             city={weather.city}
             selectedCategory={selectedCategory}
-            onSelectCategory={setSelectedCategory}
+            onSelectCategory={handleSelectCategory}
             likedIds={likedIds}
             uiVisible={uiVisible}
             onWatchVideo={handleWatchVideo}
@@ -977,8 +1536,12 @@ export default function App() {
             videos={videos}
             channels={channels}
             giveawayHistory={giveawayHistory}
+            appSettings={appSettings}
             isOwnerAuthenticated={isOwnerAuthenticated}
             onSignIn={handleSignIn}
+            onLockOwnerMode={handleLockOwnerMode}
+            onUpdateOwnerPin={handleUpdateOwnerPin}
+            onUpdateAppSettings={handleUpdateAppSettings}
             onModerateVideo={handleModerateVideo}
             onTogglePinVideo={handleTogglePinVideo}
             onDeleteVideo={handleDeleteVideo}
@@ -1068,6 +1631,9 @@ export default function App() {
 
       {/* Share Modal */}
       <ShareModal video={shareVideo} onClose={() => setShareVideo(null)} />
+
+      {/* Hidden Private Owner Access Modal (triggered by 5 taps on DarshanDhana logo) */}
+      {ownerUnlockModal}
     </div>
   );
 }

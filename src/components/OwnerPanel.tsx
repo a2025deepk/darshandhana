@@ -5,20 +5,30 @@ import {
   Eye,
   Heart,
   IndianRupee,
+  Lock,
   LogIn,
+  Palette,
   Pin,
+  Power,
+  RotateCcw,
   Search,
   ShieldCheck,
+  Sparkles,
   Trash2,
   Trophy,
   Users,
 } from 'lucide-react';
 import { useState } from 'react';
 import {
+  DEFAULT_APP_SETTINGS,
+  FESTIVAL_THEMES,
+} from '../data/festivalThemes';
+import {
   calculateChannelMonetization,
   formatCompactCount,
 } from '../data/initialData';
 import {
+  AppSettings,
   CreatorChannel,
   GiveawayRecord,
   ModerationStatus,
@@ -29,8 +39,12 @@ interface OwnerPanelProps {
   videos: VideoItem[];
   channels: CreatorChannel[];
   giveawayHistory: GiveawayRecord[];
+  appSettings: AppSettings;
   isOwnerAuthenticated: boolean;
   onSignIn: () => void;
+  onLockOwnerMode?: () => void;
+  onUpdateOwnerPin?: (pin: string) => void;
+  onUpdateAppSettings: (next: AppSettings) => void;
   onModerateVideo: (
     videoId: string,
     status: ModerationStatus,
@@ -54,8 +68,12 @@ export function OwnerPanel({
   videos,
   channels,
   giveawayHistory,
+  appSettings,
   isOwnerAuthenticated,
   onSignIn,
+  onLockOwnerMode,
+  onUpdateOwnerPin,
+  onUpdateAppSettings,
   onModerateVideo,
   onTogglePinVideo,
   onDeleteVideo,
@@ -66,7 +84,8 @@ export function OwnerPanel({
   const [statusFilter, setStatusFilter] = useState<'all' | ModerationStatus>('all');
   const [search, setSearch] = useState('');
   const [rejectReason, setRejectReason] = useState(REJECT_REASONS[0]);
-  const [activeSubTab, setActiveSubTab] = useState<'videos' | 'creators' | 'giveaway'>('videos');
+  const [activeSubTab, setActiveSubTab] = useState<'videos' | 'creators' | 'giveaway' | 'controls'>('controls');
+  const [newPinInput, setNewPinInput] = useState('');
 
   const liveCount = videos.filter((v) => v.moderationStatus === 'approved').length;
   const warnedCount = videos.filter((v) => v.moderationStatus === 'warning').length;
@@ -111,16 +130,28 @@ export function OwnerPanel({
               Sabhi creators aur videos par full control: adult ya bharamak video par warning dein, post cancel/reject karein, aur har mahine 1st/2nd/3rd giveaway declare karein.
             </p>
           </div>
-          {!isOwnerAuthenticated && (
-            <button
-              type="button"
-              onClick={onSignIn}
-              className="px-4 py-2.5 rounded-xl bg-white text-[#881337] hover:bg-rose-50 text-xs font-extrabold flex items-center gap-1.5 shadow-sm cursor-pointer shrink-0"
-            >
-              <LogIn className="w-4 h-4" />
-              <span>Owner Google Login</span>
-            </button>
-          )}
+          <div className="flex items-center gap-2 shrink-0">
+            {onLockOwnerMode && (
+              <button
+                type="button"
+                onClick={onLockOwnerMode}
+                className="px-3.5 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Lock className="w-3.5 h-3.5" />
+                <span>Lock &amp; Close</span>
+              </button>
+            )}
+            {!isOwnerAuthenticated && (
+              <button
+                type="button"
+                onClick={onSignIn}
+                className="px-4 py-2.5 rounded-xl bg-white text-[#881337] hover:bg-rose-50 text-xs font-extrabold flex items-center gap-1.5 shadow-sm cursor-pointer"
+              >
+                <LogIn className="w-4 h-4" />
+                <span>Owner Google Login</span>
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Summary KPI Strip */}
@@ -150,11 +181,23 @@ export function OwnerPanel({
 
       {/* Sub-navigation Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1.5 p-1 rounded-2xl bg-[#FFE4E8] border border-[#FECDD3]">
+        <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-2xl bg-[#FFE4E8] border border-[#FECDD3]">
+          <button
+            type="button"
+            onClick={() => setActiveSubTab('controls')}
+            className={`px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer transition-colors ${
+              activeSubTab === 'controls'
+                ? 'bg-[#E11D48] text-white'
+                : 'text-[#881337] hover:bg-[#FECDD3]/60'
+            }`}
+          >
+            <Palette className="w-3.5 h-3.5" />
+            <span>App ON/OFF &amp; Theme</span>
+          </button>
           <button
             type="button"
             onClick={() => setActiveSubTab('videos')}
-            className={`px-4 py-2 rounded-xl text-xs font-extrabold cursor-pointer transition-colors ${
+            className={`px-3.5 py-2 rounded-xl text-xs font-extrabold cursor-pointer transition-colors ${
               activeSubTab === 'videos'
                 ? 'bg-[#E11D48] text-white'
                 : 'text-[#881337] hover:bg-[#FECDD3]/60'
@@ -165,7 +208,7 @@ export function OwnerPanel({
           <button
             type="button"
             onClick={() => setActiveSubTab('creators')}
-            className={`px-4 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer transition-colors ${
+            className={`px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer transition-colors ${
               activeSubTab === 'creators'
                 ? 'bg-[#E11D48] text-white'
                 : 'text-[#881337] hover:bg-[#FECDD3]/60'
@@ -177,7 +220,7 @@ export function OwnerPanel({
           <button
             type="button"
             onClick={() => setActiveSubTab('giveaway')}
-            className={`px-4 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer transition-colors ${
+            className={`px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer transition-colors ${
               activeSubTab === 'giveaway'
                 ? 'bg-[#E11D48] text-white'
                 : 'text-[#881337] hover:bg-[#FECDD3]/60'
@@ -188,7 +231,7 @@ export function OwnerPanel({
           </button>
         </div>
 
-        {activeSubTab !== 'giveaway' && (
+        {(activeSubTab === 'videos' || activeSubTab === 'creators') && (
           <div className="relative flex-1 max-w-xs">
             <Search className="w-4 h-4 text-[#9F1239] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
@@ -201,6 +244,352 @@ export function OwnerPanel({
           </div>
         )}
       </div>
+
+      {/* Sub-Tab 0: Owner App ON/OFF Switch, Hindu Festival Mode & Custom Theme Colours */}
+      {activeSubTab === 'controls' && (
+        <div className="space-y-4">
+          {/* 1. App ON / OFF Master Control */}
+          <section className="rounded-3xl bg-[#FFF5F7]/95 border border-[#FECDD3] p-5 shadow-sm space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2 text-xs font-bold text-[#BE123C]">
+                  <Power className="w-4 h-4" />
+                  <span>App Power Control (Sirf Owner ke liye)</span>
+                </div>
+                <h2 className="font-display text-lg font-extrabold text-[#4C0519] mt-0.5">
+                  App Status:{' '}
+                  <span className={appSettings.appEnabled ? 'text-emerald-700' : 'text-red-700'}>
+                    {appSettings.appEnabled ? 'LIVE (ON)' : 'BAND (OFF)'}
+                  </span>
+                </h2>
+                <p className="text-xs text-[#881337] mt-0.5">
+                  OFF karne par public users ko Maintenance screen dikhegi. Aap Owner login se kabhi bhi wapas ON kar sakte hain.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateAppSettings({
+                    ...appSettings,
+                    appEnabled: !appSettings.appEnabled,
+                  })
+                }
+                className={`px-5 py-3 rounded-2xl text-xs sm:text-sm font-extrabold flex items-center gap-2 shadow-md transition-colors cursor-pointer ${
+                  appSettings.appEnabled
+                    ? 'bg-red-700 hover:bg-red-800 text-white'
+                    : 'bg-emerald-700 hover:bg-emerald-800 text-white'
+                }`}
+              >
+                <Power className="w-4 h-4" />
+                <span>
+                  {appSettings.appEnabled ? 'Turn App OFF (Band Karein)' : 'Turn App ON (Chalu Karein)'}
+                </span>
+              </button>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[#881337] mb-1">
+                App OFF hone par Public ko dikhne wala Message
+              </label>
+              <input
+                type="text"
+                value={appSettings.maintenanceMessage}
+                onChange={(e) =>
+                  onUpdateAppSettings({
+                    ...appSettings,
+                    maintenanceMessage: e.target.value,
+                  })
+                }
+                placeholder="DarshanDhana abhi update/maintenance par hai..."
+                className="w-full h-10 px-3.5 rounded-xl bg-white border border-[#FDA4AF] text-xs sm:text-sm text-[#4C0519]"
+              />
+            </div>
+          </section>
+
+          {/* 2. Hindu Festival Theme & Tyohar Banner Presets */}
+          <section className="rounded-3xl bg-[#FFF5F7]/95 border border-[#FECDD3] p-5 shadow-sm space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2 text-xs font-bold text-[#BE123C]">
+                  <Sparkles className="w-4 h-4" />
+                  <span>Hindu Festival Mode &amp; Tyohar Themes</span>
+                </div>
+                <h2 className="font-display text-lg font-extrabold text-[#4C0519] mt-0.5">
+                  Tyohar ke hisab se App ka Colour &amp; Banner Badlein
+                </h2>
+                <p className="text-xs text-[#881337] mt-0.5">
+                  Kisi bhi Hindu tyohar par 1 click karein — poore app ka theme colour aur shubhkamna banner turant lag jayega.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateAppSettings({
+                    ...DEFAULT_APP_SETTINGS,
+                    appEnabled: appSettings.appEnabled,
+                    maintenanceMessage: appSettings.maintenanceMessage,
+                  })
+                }
+                className="px-3.5 py-2 rounded-xl bg-[#FFE4E8] hover:bg-[#FECDD3] text-[#881337] text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Default Rose Reset</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {FESTIVAL_THEMES.map((preset) => {
+                const isSelected = appSettings.themePreset === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() =>
+                      onUpdateAppSettings({
+                        ...appSettings,
+                        themePreset: preset.id,
+                        bgColor: preset.bgColor,
+                        bgColorEnd: preset.bgColorEnd,
+                        accentColor: preset.accentColor,
+                        surfaceColor: preset.surfaceColor,
+                        textColor: preset.textColor,
+                        festivalBannerEnabled: preset.festivalBannerEnabled,
+                        festivalTitle: preset.festivalTitle,
+                        festivalSubtitle: preset.festivalSubtitle,
+                      })
+                    }
+                    className={`p-3 rounded-2xl border text-left transition-all cursor-pointer flex items-center gap-3 ${
+                      isSelected
+                        ? 'bg-white border-[#E11D48] ring-2 ring-[#E11D48]/30 shadow-sm'
+                        : 'bg-white/85 border-[#FECDD3] hover:bg-white'
+                    }`}
+                  >
+                    <span
+                      className="w-10 h-10 rounded-xl shrink-0 border border-black/10 shadow-inner flex items-center justify-center"
+                      style={{
+                        background: `linear-gradient(135deg, ${preset.bgColor} 0%, ${preset.bgColorEnd} 55%, ${preset.accentColor} 100%)`,
+                      }}
+                    >
+                      <span
+                        className="w-3.5 h-3.5 rounded-full border border-white/80"
+                        style={{ backgroundColor: preset.accentColor }}
+                      />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="font-display text-xs font-extrabold text-[#4C0519] truncate">
+                        {preset.label}
+                      </div>
+                      <div className="text-[11px] text-[#881337] truncate">{preset.hindiTag}</div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Custom Festival Banner Controls */}
+            <div className="rounded-2xl bg-white border border-[#FECDD3] p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-extrabold text-[#4C0519]">
+                  Festival Greeting Banner (App ke upar tyohar wish dikhayein)
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateAppSettings({
+                      ...appSettings,
+                      festivalBannerEnabled: !appSettings.festivalBannerEnabled,
+                      festivalTitle:
+                        appSettings.festivalTitle || 'Shubh Tyohar — DarshanDhana Parivar!',
+                      festivalSubtitle:
+                        appSettings.festivalSubtitle ||
+                        'Aap sabhi ko is paavan tyohar ki hardik shubhkamnayein!',
+                    })
+                  }
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold cursor-pointer ${
+                    appSettings.festivalBannerEnabled
+                      ? 'bg-emerald-700 text-white'
+                      : 'bg-[#FFE4E8] text-[#881337]'
+                  }`}
+                >
+                  {appSettings.festivalBannerEnabled ? 'Banner ON' : 'Banner OFF'}
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-[#881337] mb-1">
+                    Tyohar Heading (e.g. Shubh Deepavali / Raksha Bandhan)
+                  </label>
+                  <input
+                    type="text"
+                    value={appSettings.festivalTitle}
+                    onChange={(e) =>
+                      onUpdateAppSettings({
+                        ...appSettings,
+                        festivalTitle: e.target.value,
+                      })
+                    }
+                    placeholder="Shubh Tyohar!"
+                    className="w-full h-9 px-3 rounded-xl bg-[#FFF5F7] border border-[#FDA4AF] text-xs text-[#4C0519]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-[#881337] mb-1">
+                    Tyohar Message (Public ko dikhega)
+                  </label>
+                  <input
+                    type="text"
+                    value={appSettings.festivalSubtitle}
+                    onChange={(e) =>
+                      onUpdateAppSettings({
+                        ...appSettings,
+                        festivalSubtitle: e.target.value,
+                      })
+                    }
+                    placeholder="Aap sabhi ko hardik shubhkamnayein..."
+                    className="w-full h-9 px-3 rounded-xl bg-[#FFF5F7] border border-[#FDA4AF] text-xs text-[#4C0519]"
+                  />
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* 3. Custom Manual Colour Picker */}
+          <section className="rounded-3xl bg-[#FFF5F7]/95 border border-[#FECDD3] p-5 shadow-sm space-y-3">
+            <div className="flex items-center gap-2 text-xs font-bold text-[#BE123C]">
+              <Palette className="w-4 h-4" />
+              <span>Custom App Colour Picker</span>
+            </div>
+            <p className="text-xs text-[#881337]">
+              Apni pasand ka koi bhi background ya button colour chun sakte hain:
+            </p>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <label className="rounded-2xl bg-white border border-[#FECDD3] p-3 flex flex-col gap-2 cursor-pointer">
+                <span className="text-[11px] font-bold text-[#4C0519]">Background Top</span>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="color"
+                    value={appSettings.bgColor}
+                    onChange={(e) =>
+                      onUpdateAppSettings({
+                        ...appSettings,
+                        themePreset: 'custom',
+                        bgColor: e.target.value,
+                      })
+                    }
+                    className="w-9 h-9 rounded-lg border-0 cursor-pointer bg-transparent"
+                  />
+                  <span className="font-mono-num text-[11px] font-bold text-[#881337]">
+                    {appSettings.bgColor.toUpperCase()}
+                  </span>
+                </div>
+              </label>
+
+              <label className="rounded-2xl bg-white border border-[#FECDD3] p-3 flex flex-col gap-2 cursor-pointer">
+                <span className="text-[11px] font-bold text-[#4C0519]">Background Bottom</span>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="color"
+                    value={appSettings.bgColorEnd}
+                    onChange={(e) =>
+                      onUpdateAppSettings({
+                        ...appSettings,
+                        themePreset: 'custom',
+                        bgColorEnd: e.target.value,
+                      })
+                    }
+                    className="w-9 h-9 rounded-lg border-0 cursor-pointer bg-transparent"
+                  />
+                  <span className="font-mono-num text-[11px] font-bold text-[#881337]">
+                    {appSettings.bgColorEnd.toUpperCase()}
+                  </span>
+                </div>
+              </label>
+
+              <label className="rounded-2xl bg-white border border-[#FECDD3] p-3 flex flex-col gap-2 cursor-pointer">
+                <span className="text-[11px] font-bold text-[#4C0519]">Accent / Buttons</span>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="color"
+                    value={appSettings.accentColor}
+                    onChange={(e) =>
+                      onUpdateAppSettings({
+                        ...appSettings,
+                        themePreset: 'custom',
+                        accentColor: e.target.value,
+                      })
+                    }
+                    className="w-9 h-9 rounded-lg border-0 cursor-pointer bg-transparent"
+                  />
+                  <span className="font-mono-num text-[11px] font-bold text-[#881337]">
+                    {appSettings.accentColor.toUpperCase()}
+                  </span>
+                </div>
+              </label>
+
+              <label className="rounded-2xl bg-white border border-[#FECDD3] p-3 flex flex-col gap-2 cursor-pointer">
+                <span className="text-[11px] font-bold text-[#4C0519]">Header / Bar Colour</span>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="color"
+                    value={appSettings.surfaceColor}
+                    onChange={(e) =>
+                      onUpdateAppSettings({
+                        ...appSettings,
+                        themePreset: 'custom',
+                        surfaceColor: e.target.value,
+                      })
+                    }
+                    className="w-9 h-9 rounded-lg border-0 cursor-pointer bg-transparent"
+                  />
+                  <span className="font-mono-num text-[11px] font-bold text-[#881337]">
+                    {appSettings.surfaceColor.toUpperCase()}
+                  </span>
+                </div>
+              </label>
+            </div>
+          </section>
+
+          {/* 4. Owner Lock PIN Settings */}
+          {onUpdateOwnerPin && (
+            <section className="rounded-3xl bg-[#FFF5F7]/95 border border-[#FECDD3] p-5 shadow-sm space-y-3">
+              <div className="flex items-center gap-2 text-xs font-bold text-[#BE123C]">
+                <Lock className="w-4 h-4" />
+                <span>Owner Panel Lock PIN Badlein</span>
+              </div>
+              <p className="text-xs text-[#881337]">
+                Logo par 5 baar tap karne ke baad yehi Lock PIN dalne par Owner Panel khulega.
+              </p>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  onUpdateOwnerPin(newPinInput);
+                  setNewPinInput('');
+                }}
+                className="flex flex-wrap items-center gap-2"
+              >
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={newPinInput}
+                  onChange={(e) => setNewPinInput(e.target.value.replace(/\D/g, ''))}
+                  placeholder="Naya 4-6 digit PIN dalein"
+                  className="h-10 px-3 rounded-xl bg-white border border-[#FDA4AF] text-xs font-mono-num tracking-widest text-[#4C0519] w-52"
+                />
+                <button
+                  type="submit"
+                  className="h-10 px-4 rounded-xl bg-[#4C0519] hover:bg-[#881337] text-white text-xs font-extrabold cursor-pointer"
+                >
+                  Save New PIN
+                </button>
+              </form>
+            </section>
+          )}
+        </div>
+      )}
 
       {/* Sub-Tab 1: Video Moderation Control */}
       {activeSubTab === 'videos' && (
