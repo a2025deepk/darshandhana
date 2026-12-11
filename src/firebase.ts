@@ -2,6 +2,7 @@ import { getApp, getApps, initializeApp } from 'firebase/app';
 import {
   getAuth,
   GoogleAuthProvider,
+  signInAnonymously,
   signInWithPopup,
   signOut,
 } from 'firebase/auth';
@@ -15,7 +16,7 @@ import {
 
 export const OWNER_EMAIL = 'dgope645@gmail.com';
 
-// Uses user's Firebase web config (darshandhana-aa2cb) with optional VITE_FIREBASE_* env overrides
+// Uses user's Firebase web config (darshandhana-aa2cb) — Firestore & Auth only (No paid Firebase Storage)
 const firebaseConfig = {
   apiKey:
     import.meta.env.VITE_FIREBASE_API_KEY ||
@@ -25,9 +26,6 @@ const firebaseConfig = {
     'darshandhana-aa2cb.firebaseapp.com',
   projectId:
     import.meta.env.VITE_FIREBASE_PROJECT_ID || 'darshandhana-aa2cb',
-  storageBucket:
-    import.meta.env.VITE_FIREBASE_STORAGE_BUCKET ||
-    'darshandhana-aa2cb.firebasestorage.app',
   messagingSenderId:
     import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '515047928851',
   appId:
@@ -124,6 +122,21 @@ export function logFirestoreError(
 
 export async function signInWithGoogle() {
   return signInWithPopup(auth, googleProvider);
+}
+
+export async function ensureFirebaseUid(): Promise<string> {
+  if (auth.currentUser?.uid) {
+    return auth.currentUser.uid;
+  }
+  try {
+    const cred = await signInAnonymously(auth);
+    if (cred.user?.uid) {
+      return cred.user.uid;
+    }
+  } catch {
+    // Anonymous auth may be disabled in Firebase Console; fall back to guest_creator
+  }
+  return 'guest_creator';
 }
 
 export async function signOutUser() {

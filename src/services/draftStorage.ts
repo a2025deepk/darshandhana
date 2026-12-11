@@ -1,4 +1,4 @@
-import { VideoFormat } from '../types';
+import { VideoFormat, VideoItem } from '../types';
 
 export interface VideoEditConfig {
   trimStart: number;
@@ -47,6 +47,8 @@ const DB_NAME = 'darshandhana_drafts_db_v1';
 const STORE_NAME = 'drafts';
 const MEDIA_DB_NAME = 'darshandhana_published_media_v1';
 const MEDIA_STORE_NAME = 'publishedMedia';
+const PUBLISHED_RECORDS_DB_NAME = 'darshandhana_published_records_v1';
+const PUBLISHED_RECORDS_STORE_NAME = 'publishedRecords';
 
 function openIdbWithGuard(
   dbName: string,
@@ -214,6 +216,95 @@ export async function deletePublishedMediaBlob(videoId: string): Promise<void> {
     await new Promise<void>((resolve) => {
       const tx = db.transaction(MEDIA_STORE_NAME, 'readwrite');
       tx.objectStore(MEDIA_STORE_NAME).delete(videoId);
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve();
+      };
+    });
+  } catch {
+    // Ignore
+  }
+}
+
+export async function savePublishedVideoRecord(
+  video: VideoItem,
+  blob?: Blob | null
+): Promise<void> {
+  try {
+    const db = await openIdbWithGuard(PUBLISHED_RECORDS_DB_NAME, PUBLISHED_RECORDS_STORE_NAME);
+    const cleanVideo: VideoItem = {
+      ...video,
+      videoUrl: video.videoUrl?.startsWith('blob:') ? undefined : video.videoUrl,
+    };
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(PUBLISHED_RECORDS_STORE_NAME, 'readwrite');
+      tx.objectStore(PUBLISHED_RECORDS_STORE_NAME).put({
+        id: video.id,
+        video: cleanVideo,
+        blob: blob ?? null,
+        savedAtMs: Date.now(),
+      });
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve();
+      };
+    });
+  } catch {
+    // Ignore IndexedDB quota/availability errors
+  }
+}
+
+export async function loadAllPublishedVideoRecords(): Promise<
+  Array<{ video: VideoItem; blobUrl?: string }>
+> {
+  try {
+    const db = await openIdbWithGuard(PUBLISHED_RECORDS_DB_NAME, PUBLISHED_RECORDS_STORE_NAME);
+    return await new Promise((resolve) => {
+      const tx = db.transaction(PUBLISHED_RECORDS_STORE_NAME, 'readonly');
+      const req = tx.objectStore(PUBLISHED_RECORDS_STORE_NAME).getAll();
+      req.onsuccess = () => {
+        db.close();
+        const rows =
+          (req.result as Array<{
+            id: string;
+            video?: VideoItem;
+            blob?: Blob | null;
+            savedAtMs?: number;
+          }>) || [];
+        rows.sort((a, b) => (b.savedAtMs ?? 0) - (a.savedAtMs ?? 0));
+        const list: Array<{ video: VideoItem; blobUrl?: string }> = [];
+        for (const row of rows) {
+          if (!row?.video?.id) continue;
+          const blobUrl =
+            row.blob instanceof Blob ? URL.createObjectURL(row.blob) : undefined;
+          list.push({ video: row.video, blobUrl });
+        }
+        resolve(list);
+      };
+      req.onerror = () => {
+        db.close();
+        resolve([]);
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+export async function deletePublishedVideoRecord(videoId: string): Promise<void> {
+  try {
+    const db = await openIdbWithGuard(PUBLISHED_RECORDS_DB_NAME, PUBLISHED_RECORDS_STORE_NAME);
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(PUBLISHED_RECORDS_STORE_NAME, 'readwrite');
+      tx.objectStore(PUBLISHED_RECORDS_STORE_NAME).delete(videoId);
       tx.oncomplete = () => {
         db.close();
         resolve();

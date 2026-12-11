@@ -115,7 +115,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'format', 'title', 'handle', 'channelName', 'subscribers', 'caption',
           'hashtags', 'category', 'durationSec', 'durationLabel', 'views', 'likes',
-          'thumbnail', 'avatarBg', 'avatarInitials', 'youtubeId', 'publishedAt',
+          'thumbnail', 'avatarBg', 'avatarInitials', 'videoUrl', 'youtubeId', 'publishedAt',
           'sceneTone', 'coinReward', 'moderationStatus', 'moderationReason',
           'pinnedTop', 'creatorAge', 'city', 'state', 'country', 'ownerUid',
           'createdAt', 'updatedAt'
@@ -133,9 +133,10 @@ service cloud.firestore {
         && data.durationLabel is string && data.durationLabel.size() >= 1 && data.durationLabel.size() <= 16
         && data.views is number && data.views >= 0
         && data.likes is number && data.likes >= 0
-        && data.thumbnail is string && data.thumbnail.size() >= 1 && data.thumbnail.size() <= 500
+        && data.thumbnail is string && data.thumbnail.size() >= 1 && data.thumbnail.size() <= 2000
         && data.avatarBg is string && data.avatarBg.size() <= 16
         && data.avatarInitials is string && data.avatarInitials.size() >= 1 && data.avatarInitials.size() <= 4
+        && (!('videoUrl' in data) || (data.videoUrl is string && data.videoUrl.size() <= 2000))
         && (!('youtubeId' in data) || (data.youtubeId is string && data.youtubeId.size() <= 20))
         && data.publishedAt is string && data.publishedAt.size() <= 40
         && data.sceneTone in ['sunset', 'monsoon', 'hearth', 'river', 'courtyard']
@@ -243,30 +244,28 @@ service cloud.firestore {
       allow delete: if isVerified() && isValidId(channelId) && (existing().ownerUid == request.auth.uid || isAdmin());
     }
 
-    // Published Videos (16:9 Full Videos & 9:16 Shorts)
+    // Published Videos (16:9 Full Videos & 9:16 Shorts) — Always Readable on Home!
     match /videos/{videoId} {
-      allow get: if isValidId(videoId) && (resource.data.moderationStatus != 'rejected' || isAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid));
-      allow list: if resource.data.moderationStatus != 'rejected' || isAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
-      allow create: if isVerified() && isValidId(videoId)
+      allow read: if true;
+      allow create: if isValidId(videoId)
         && isValidVideo(incoming())
-        && incoming().ownerUid == request.auth.uid
         && incoming().moderationStatus == 'approved'
         && incoming().pinnedTop == false
         && incoming().views <= 1
         && incoming().likes <= 1
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isVerified() && isValidId(videoId) && isValidVideo(incoming())
+      allow update: if isValidId(videoId) && isValidVideo(incoming())
         && incoming().ownerUid == existing().ownerUid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
           // Tier 1: Owner/Admin Moderation (Approve, Warn, Reject, Pin)
           isAdmin() ||
-          // Tier 1b: Video Creator edits metadata (cannot bypass rejection)
-          (existing().ownerUid == request.auth.uid
+          // Tier 1b: Video Creator edits metadata
+          ((isSignedIn() && existing().ownerUid == request.auth.uid)
             && existing().moderationStatus != 'rejected'
-            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'caption', 'category', 'hashtags', 'updatedAt'])) ||
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'caption', 'category', 'hashtags', 'videoUrl', 'thumbnail', 'updatedAt'])) ||
           // Tier 2: Viewer likes/unlikes or increments view count
           (existing().moderationStatus != 'rejected'
             && incoming().diff(existing()).affectedKeys().hasOnly(['likes', 'views', 'updatedAt'])
@@ -275,28 +274,36 @@ service cloud.firestore {
             && incoming().views >= existing().views
             && incoming().views <= existing().views + 1)
         );
-      allow delete: if isVerified() && isValidId(videoId) && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow delete: if isValidId(videoId) && (
+        isAdmin() ||
+        (isSignedIn() && existing().ownerUid == request.auth.uid) ||
+        existing().ownerUid == 'guest_creator'
+      );
 
       // Comments Subcollection
       match /comments/{commentId} {
-        allow get: if isValidId(videoId) && isValidId(commentId) && exists(/databases/$(database)/documents/videos/$(videoId));
-        allow list: if isValidId(videoId) && exists(/databases/$(database)/documents/videos/$(videoId)) && resource.data.likes >= 0;
-        allow create: if isVerified() && isValidId(videoId) && isValidId(commentId)
+        allow read: if true;
+        allow create: if isSignedIn() && isValidId(videoId) && isValidId(commentId)
           && isValidComment(incoming())
           && incoming().ownerUid == request.auth.uid
           && incoming().likes == 1
           && incoming().createdAt == request.time
           && exists(/databases/$(database)/documents/videos/$(videoId))
           && get(/databases/$(database)/documents/videos/$(videoId)).data.moderationStatus != 'rejected';
-        allow delete: if isVerified() && isValidId(videoId) && isValidId(commentId)
+        allow delete: if isSignedIn() && isValidId(videoId) && isValidId(commentId)
           && (existing().ownerUid == request.auth.uid || isAdmin());
       }
     }
 
+    // App Settings & Hindu Festival Themes (Public Read, Admin Write)
+    match /appConfig/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
     // Monthly Giveaway Records (Public Read, Admin/Owner Write)
     match /giveaways/{giveawayId} {
-      allow get: if isValidId(giveawayId);
-      allow list: if resource.data.winners.size() >= 1;
+      allow read: if true;
       allow create: if isAdmin() && isValidId(giveawayId)
         && isValidGiveaway(incoming())
         && incoming().ownerUid == request.auth.uid

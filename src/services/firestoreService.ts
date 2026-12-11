@@ -20,6 +20,7 @@ import {
   logFirestoreError,
   OperationType,
 } from '../firebase';
+import { ASSET_IMAGES, extractYouTubeId } from '../data/initialData';
 import {
   AppSettings,
   ClaimedOffer,
@@ -72,13 +73,7 @@ export function subscribePublicVideos(
   onError?: (err: unknown) => void
 ) {
   const path = 'videos';
-  const q = isAdmin
-    ? query(collection(db, path), orderBy('createdAt', 'desc'), limit(40))
-    : query(
-        collection(db, path),
-        where('moderationStatus', 'in', ['approved', 'warning']),
-        limit(40)
-      );
+  const q = query(collection(db, path), limit(60));
 
   return onSnapshot(
     q,
@@ -86,26 +81,40 @@ export function subscribePublicVideos(
       const items = snap.docs
         .map((d) => {
           const data = d.data();
+          const rawLink = String(
+            data.videoUrl ?? data.url ?? data.link ?? data.videoLink ?? ''
+          ).trim();
+          const resolvedYoutubeId =
+            (data.youtubeId ? String(data.youtubeId).trim() : '') ||
+            (rawLink ? extractYouTubeId(rawLink) ?? '' : '') ||
+            undefined;
+          const resolvedThumb =
+            String(data.thumbnail ?? data.thumbnailUrl ?? data.image ?? '').trim() ||
+            (resolvedYoutubeId
+              ? `https://img.youtube.com/vi/${resolvedYoutubeId}/hqdefault.jpg`
+              : ASSET_IMAGES.villageDance);
+
           const item: VideoItem & { _createdMs: number } = {
             id: d.id,
             format: data.format === 'short' ? 'short' : 'full',
-            title: String(data.title ?? ''),
-            handle: String(data.handle ?? '@creator'),
-            channelName: String(data.channelName ?? 'Creator'),
+            title: String(data.title ?? data.name ?? 'Untitled Video'),
+            handle: String(data.handle ?? '@darshandhana'),
+            channelName: String(data.channelName ?? 'DarshanDhana'),
             subscribers: Number(data.subscribers ?? 0),
-            caption: String(data.caption ?? ''),
-            hashtags: Array.isArray(data.hashtags) ? data.hashtags.map(String) : [],
+            caption: String(data.caption ?? data.description ?? data.title ?? ''),
+            hashtags: Array.isArray(data.hashtags) ? data.hashtags.map(String) : ['#DarshanDhana'],
             category: String(data.category ?? 'Village Life'),
             durationSec: Number(data.durationSec ?? 60),
             durationLabel: String(data.durationLabel ?? '1:00'),
             views: Number(data.views ?? 1),
             likes: Number(data.likes ?? 0),
             comments: [],
-            thumbnail: String(data.thumbnail ?? ''),
+            thumbnail: resolvedThumb,
             avatarBg: String(data.avatarBg ?? '#E11D48'),
             avatarInitials: String(data.avatarInitials ?? 'DD'),
-            youtubeId: data.youtubeId ? String(data.youtubeId) : undefined,
-            publishedAt: String(data.publishedAt ?? 'Cloud'),
+            videoUrl: rawLink || undefined,
+            youtubeId: resolvedYoutubeId,
+            publishedAt: String(data.publishedAt ?? 'Firestore'),
             sceneTone: data.sceneTone ?? 'sunset',
             coinReward: Number(data.coinReward ?? 15),
             moderationStatus: (data.moderationStatus ?? 'approved') as ModerationStatus,
@@ -117,11 +126,12 @@ export function subscribePublicVideos(
             city: data.city ? String(data.city) : undefined,
             state: data.state ? String(data.state) : undefined,
             country: data.country ? String(data.country) : undefined,
-            ownerUid: data.ownerUid ? String(data.ownerUid) : undefined,
+            ownerUid: data.ownerUid ? String(data.ownerUid) : 'firestore_creator',
             _createdMs: toMillis(data.createdAt),
           };
           return item;
         })
+        .filter((v) => isAdmin || v.moderationStatus !== 'rejected')
         .sort((a, b) => b._createdMs - a._createdMs)
         .map(({ _createdMs: _unused, ...video }) => video);
       onData(items);
@@ -429,25 +439,39 @@ export async function createChannelInCloud(uid: string, channel: CreatorChannel)
 export async function publishVideoToCloud(uid: string, video: VideoItem) {
   const videoId = sanitizeId(video.id);
   const path = `videos/${videoId}`;
+  const safeUid = sanitizeId(uid || 'guest_creator');
   try {
-    // Strip ephemeral blob: URLs (Firestore has 1MB doc limit and blob URLs are device-local)
+    const rawVideoUrl =
+      video.videoUrl && !video.videoUrl.startsWith('blob:') && video.videoUrl.length <= 2000
+        ? video.videoUrl.trim()
+        : video.youtubeId
+          ? `https://www.youtube.com/watch?v=${video.youtubeId}`
+          : undefined;
+
+    const extractedYt =
+      video.youtubeId || (rawVideoUrl ? extractYouTubeId(rawVideoUrl) ?? undefined : undefined);
+
+    const safeThumb =
+      video.thumbnail && !video.thumbnail.startsWith('data:') && video.thumbnail.length <= 2000
+        ? video.thumbnail.trim()
+        : extractedYt
+          ? `https://img.youtube.com/vi/${extractedYt}/hqdefault.jpg`
+          : ASSET_IMAGES.villageDance;
+
     const payload: Record<string, unknown> = {
       format: video.format,
       title: clampString(video.title, 140, 'Untitled Video'),
       handle: sanitizeHandle(video.handle),
       channelName: clampString(video.channelName, 80, 'Creator'),
       subscribers: Math.max(0, Number(video.subscribers) || 0),
-      caption: clampString(video.caption, 500, 'DarshanDhana Video'),
+      caption: clampString(video.caption, 500, video.title || 'DarshanDhana Video'),
       hashtags: video.hashtags.slice(0, 10).map((t) => clampString(t, 40)),
       category: clampString(video.category, 40, 'Village Life'),
       durationSec: Math.max(1, Math.min(43200, Math.round(video.durationSec))),
       durationLabel: clampString(video.durationLabel, 16, '1:00'),
       views: 1,
       likes: 1,
-      thumbnail:
-        video.thumbnail && !video.thumbnail.startsWith('data:') && video.thumbnail.length <= 500
-          ? video.thumbnail.trim()
-          : '/src/assets/images/video_village_dance_1796835722918.jpg',
+      thumbnail: safeThumb,
       avatarBg: clampString(video.avatarBg, 16, '#E11D48'),
       avatarInitials: clampString(video.avatarInitials, 4, 'DD'),
       publishedAt: clampString(video.publishedAt, 40, 'Just now'),
@@ -459,13 +483,17 @@ export async function publishVideoToCloud(uid: string, video: VideoItem) {
       city: clampString(video.city, 60, 'Kaua Kol'),
       state: clampString(video.state, 60, 'Bihar'),
       country: clampString(video.country, 60, 'India'),
-      ownerUid: uid,
+      ownerUid: safeUid,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
 
-    if (video.youtubeId) {
-      payload.youtubeId = clampString(video.youtubeId, 20);
+    if (rawVideoUrl) {
+      payload.videoUrl = rawVideoUrl;
+    }
+
+    if (extractedYt) {
+      payload.youtubeId = clampString(extractedYt, 20);
     }
 
     await setDoc(doc(db, 'videos', videoId), payload);

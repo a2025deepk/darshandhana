@@ -52,7 +52,7 @@ interface CreateViewProps {
   activeChannelId: string;
   onSelectChannel: (id: string) => void;
   onGoCreateChannel: () => void;
-  onPublish: (video: VideoItem) => void;
+  onPublish: (video: VideoItem, mediaBlob?: Blob | null) => void;
   onPolicyViolation: (channelHandle: string, reason: string) => void;
 }
 
@@ -122,7 +122,7 @@ export function CreateView({
   onPublish,
   onPolicyViolation,
 }: CreateViewProps) {
-  const [sourceMode, setSourceMode] = useState<SourceMode>('camera');
+  const [sourceMode, setSourceMode] = useState<SourceMode>('youtube');
   const [format, setFormat] = useState<VideoFormat>('full');
   const [title, setTitle] = useState('');
   const [caption, setCaption] = useState('');
@@ -770,7 +770,10 @@ export function CreateView({
     }
   };
 
-  const parsedYouTubeId = extractYouTubeId(youtubeUrl);
+  const trimmedVideoLink = youtubeUrl.trim();
+  const parsedYouTubeId = extractYouTubeId(trimmedVideoLink);
+  const isDirectVideoUrl =
+    !parsedYouTubeId && /^https?:\/\/.+/i.test(trimmedVideoLink);
   const activeThumbPreview =
     customThumbnail ??
     (sourceMode === 'youtube' && parsedYouTubeId
@@ -805,8 +808,10 @@ export function CreateView({
       return;
     }
 
-    if (sourceMode === 'youtube' && !parsedYouTubeId) {
-      setError('Please paste a valid YouTube video or YouTube Shorts link (e.g. https://youtu.be/...).');
+    if (sourceMode === 'youtube' && !parsedYouTubeId && !isDirectVideoUrl) {
+      setError(
+        'Valid Video URL / Link paste karein (YouTube link ya direct https://...mp4 video link).'
+      );
       return;
     }
 
@@ -870,7 +875,10 @@ export function CreateView({
           : cover.url,
       avatarBg: activeChannel?.avatarBg ?? '#E11D48',
       avatarInitials: activeChannel?.avatarInitials ?? 'DD',
-      videoUrl: sourceMode !== 'youtube' ? videoFileUrl || audioFileUrl : undefined,
+      videoUrl:
+        sourceMode === 'youtube'
+          ? trimmedVideoLink || undefined
+          : videoFileUrl || audioFileUrl,
       youtubeId: sourceMode === 'youtube' ? parsedYouTubeId ?? undefined : undefined,
       publishedAt: 'Just now',
       sceneTone: cover.tone,
@@ -882,12 +890,9 @@ export function CreateView({
       country: finalCountry,
     };
 
-    // Persist blob & remove draft in background so Publish jumps to Home INSTANTLY without ever hanging!
-    if (sourceMode !== 'youtube') {
-      const mediaBlobToSave = videoBlob ?? audioBlob;
-      if (mediaBlobToSave) {
-        void savePublishedMediaBlob(newVideo.id, mediaBlobToSave);
-      }
+    const mediaBlobToSave = sourceMode !== 'youtube' ? videoBlob ?? audioBlob : null;
+    if (mediaBlobToSave) {
+      void savePublishedMediaBlob(newVideo.id, mediaBlobToSave);
     }
 
     if (activeDraftId) {
@@ -898,7 +903,7 @@ export function CreateView({
         .catch(() => {});
     }
 
-    onPublish(newVideo);
+    onPublish(newVideo, mediaBlobToSave);
   };
 
   return (
@@ -1268,8 +1273,23 @@ export function CreateView({
             </button>
           </div>
 
-          {/* 3 Source Tabs: Camera | Upload Video & Audio | YouTube Link */}
+          {/* 3 Source Tabs: Video Link / URL (Firestore Free) | Camera | Video/Audio */}
           <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-[#FFE4E8] border border-[#FECDD3]">
+            <button
+              type="button"
+              onClick={() => {
+                stopCameraStream();
+                setSourceMode('youtube');
+              }}
+              className={`min-h-[42px] py-2 px-2 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                sourceMode === 'youtube'
+                  ? 'bg-[#E11D48] text-white shadow-sm'
+                  : 'text-[#881337] hover:bg-[#FECDD3]/60'
+              }`}
+            >
+              <Link2 className="w-4 h-4 shrink-0" />
+              <span className="whitespace-nowrap">Video URL / Link</span>
+            </button>
             <button
               type="button"
               onClick={() => setSourceMode('camera')}
@@ -1296,21 +1316,6 @@ export function CreateView({
             >
               <Upload className="w-4 h-4 shrink-0" />
               <span className="whitespace-nowrap">Video/Audio</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                stopCameraStream();
-                setSourceMode('youtube');
-              }}
-              className={`min-h-[42px] py-2 px-2 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-                sourceMode === 'youtube'
-                  ? 'bg-[#E11D48] text-white shadow-sm'
-                  : 'text-[#881337] hover:bg-[#FECDD3]/60'
-              }`}
-            >
-              <Link2 className="w-4 h-4 shrink-0" />
-              <span className="whitespace-nowrap">YouTube</span>
             </button>
           </div>
 
@@ -1618,32 +1623,49 @@ export function CreateView({
             </div>
           )}
 
-          {/* SOURCE PANEL 3: YOUTUBE LINK */}
+          {/* SOURCE PANEL 3: VIDEO URL / LINK (Saves directly to Firestore — Free, No Firebase Storage!) */}
           {sourceMode === 'youtube' && (
             <div className="rounded-2xl bg-white border border-[#FDA4AF] p-4 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <label htmlFor="yt-link" className="text-xs font-bold text-[#881337]">
-                  Paste YouTube Video or Shorts Link
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label htmlFor="yt-link" className="text-xs font-extrabold text-[#4C0519]">
+                  Video URL / Link Paste Karein (YouTube ya Direct MP4 Link — Firestore Save)
                 </label>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setYoutubeUrl('https://www.youtube.com/watch?v=aqz-KE-bpKQ');
-                    if (!title.trim()) setTitle('Trial YouTube Stream — Big Buck Bunny HD');
-                  }}
-                  className="text-xs font-extrabold text-[#E11D48] hover:underline cursor-pointer"
-                >
-                  Use Sample Link
-                </button>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setYoutubeUrl('https://www.youtube.com/watch?v=aqz-KE-bpKQ');
+                      if (!title.trim()) setTitle('Trial YouTube Video — Big Buck Bunny HD');
+                    }}
+                    className="text-xs font-extrabold text-[#E11D48] hover:underline cursor-pointer"
+                  >
+                    Sample YouTube
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setYoutubeUrl(
+                        'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4'
+                      );
+                      if (!title.trim()) setTitle('Direct MP4 Video Link Test');
+                    }}
+                    className="text-xs font-extrabold text-[#881337] hover:underline cursor-pointer"
+                  >
+                    Sample MP4
+                  </button>
+                </div>
               </div>
               <input
                 id="yt-link"
                 type="url"
                 value={youtubeUrl}
                 onChange={(e) => setYoutubeUrl(e.target.value)}
-                placeholder="https://www.youtube.com/watch?v=... or https://youtu.be/..."
+                placeholder="https://youtu.be/... ya https://example.com/video.mp4"
                 className="w-full h-11 px-3.5 rounded-xl bg-[#FFF5F7] border border-[#FDA4AF] text-sm text-[#4C0519] focus:outline-none focus:ring-2 focus:ring-[#E11D48]"
               />
+              <p className="text-[11px] text-[#881337]">
+                Bina Firebase Storage ke seedha Firestore <strong>videos</strong> collection me Title + Video URL save hoga aur Home me dikhega.
+              </p>
               {parsedYouTubeId && (
                 <div className="rounded-xl overflow-hidden aspect-video bg-black border border-[#FECDD3]">
                   <iframe
@@ -1651,6 +1673,16 @@ export function CreateView({
                     title="YouTube preview"
                     className="w-full h-full border-0"
                     allowFullScreen
+                  />
+                </div>
+              )}
+              {isDirectVideoUrl && (
+                <div className="rounded-xl overflow-hidden aspect-video bg-black border border-[#FECDD3]">
+                  <video
+                    src={trimmedVideoLink}
+                    controls
+                    playsInline
+                    className="w-full h-full object-contain bg-black"
                   />
                 </div>
               )}
