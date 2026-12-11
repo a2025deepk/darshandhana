@@ -56,31 +56,14 @@ interface ProfileViewProps {
 
 const AVATAR_COLORS = ['#E11D48', '#BE123C', '#9F1239', '#C2410C', '#15803D', '#7C3AED'];
 
-function maskEmail(email?: string | null): string {
-  if (!email) return 'd***@gmail.com';
-  const trimmed = email.trim();
-  const atIndex = trimmed.indexOf('@');
-  if (atIndex <= 0) return 'd***@gmail.com';
-  const domain = trimmed.slice(atIndex);
-  return `${trimmed[0]}***${domain}`;
-}
-
 function maskDisplayName(name?: string | null): string {
-  if (!name || !name.trim()) return 'Darshan S***';
+  if (!name || !name.trim()) return 'Creator';
   const parts = name.trim().split(/\s+/);
   if (parts.length >= 2) {
     return `${parts[0]} ${parts[1][0]}***`;
   }
   const single = parts[0];
   return single.length > 2 ? `${single.slice(0, Math.min(7, single.length - 1))}***` : `${single[0]}***`;
-}
-
-function maskPhone(phone?: string | null): string {
-  if (!phone) return '';
-  const digits = phone.replace(/\D/g, '');
-  if (digits.length < 4) return '******';
-  const prefix = phone.trim().startsWith('+') ? '+91 ' : '';
-  return `${prefix}******${digits.slice(-4)}`;
 }
 
 export function ProfileView({
@@ -229,7 +212,7 @@ export function ProfileView({
                     </span>
                   </div>
                   <div className="text-xs text-[#881337] truncate">
-                    {maskEmail(authUser.email)} · Cloud Sync Active
+                    Account Connected · Cloud Sync Active
                   </div>
                 </div>
               </div>
@@ -296,33 +279,6 @@ export function ProfileView({
                 <p className="text-xs sm:text-sm font-semibold text-[#881337]">
                   {currentChannel.handle} · {currentChannel.category}
                 </p>
-                <div className="mt-1.5 rounded-xl bg-white/80 border border-[#FECDD3] px-3 py-2 text-[11px] text-[#6B122B] space-y-0.5 max-w-sm">
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="font-semibold text-[#881337]">User:</span>
-                    <span className="font-bold text-[#4C0519]">
-                      {maskDisplayName(currentChannel.name)}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="font-semibold text-[#881337]">Email:</span>
-                    <span className="font-mono-num font-bold text-[#4C0519]">
-                      {maskEmail(currentChannel.email || authUser?.email)}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="font-semibold text-[#881337]">Phone:</span>
-                    <span className="font-mono-num font-bold text-[#4C0519]">
-                      {currentChannel.phone ? maskPhone(currentChannel.phone) : 'Hidden'}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between gap-3 pt-0.5">
-                    <span className="font-semibold text-[#881337]">Profile:</span>
-                    <span className="inline-flex items-center gap-1 font-extrabold text-[#BE123C]">
-                      <Lock className="w-3 h-3" />
-                      <span>Private</span>
-                    </span>
-                  </div>
-                </div>
                 <p className="text-xs text-[#6B122B] mt-1.5 max-w-lg">{currentChannel.bio}</p>
               </div>
             </div>
