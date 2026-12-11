@@ -429,7 +429,7 @@ export function MoviesSection({
                       e.stopPropagation();
                       handleRotateButton();
                     }}
-                    className="absolute bottom-[15px] right-[15px] bg-[#ff5722] hover:bg-[#e64a19] text-white border-0 px-[18px] py-[10px] rounded-[20px] text-xs sm:text-sm font-bold shadow-lg z-[999] cursor-pointer active:scale-95 transition-transform"
+                    className="absolute bottom-[15px] right-[15px] bg-[#ff5722] hover:bg-[#e64a19] text-white border-0 px-[18px] py-[10px] rounded-[20px] text-xs sm:text-sm font-bold shadow-lg z-20 cursor-pointer active:scale-95 transition-transform"
                   >
                     Full Screen
                   </button>

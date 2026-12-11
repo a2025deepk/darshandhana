@@ -1,4 +1,4 @@
-import { ArrowLeft, LogIn, Search, X } from 'lucide-react';
+import { LogIn, Search, X } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { WeatherState } from '../types';
 import { WeatherIcon } from './WeatherIcon';
@@ -33,14 +33,12 @@ export function TopBar({
   uiVisible,
   weather,
   searchQuery,
-  canGoBack,
   authUser,
   onSignIn,
   onOpenProfile,
   onSearchChange,
   onOpenWeather,
   onSecretOwnerTrigger,
-  onGoBack,
   onGoHome,
 }: TopBarProps) {
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
@@ -60,64 +58,49 @@ export function TopBar({
       onSecretOwnerTrigger?.();
       return;
     }
-    onGoHome();
+    if (logoTapRef.current.count === 1) {
+      onGoHome();
+    }
   };
 
   return (
     <header
       aria-hidden={!uiVisible}
-      className={`fixed top-0 left-0 right-0 z-40 px-2.5 pt-2.5 sm:px-6 transition-all duration-200 ease-out ${
+      className={`fixed top-0 left-0 right-0 z-40 px-3 pt-2.5 sm:px-6 transition-all duration-200 ease-out ${
         uiVisible
           ? 'opacity-100 translate-y-0 pointer-events-auto'
           : 'opacity-0 -translate-y-full pointer-events-none'
       }`}
     >
       <div
-        className="mx-auto max-w-7xl rounded-2xl backdrop-blur-md shadow-[0_8px_24px_rgba(0,0,0,0.12)] border border-black/10 px-2.5 sm:px-5 py-2 flex items-center justify-between gap-1.5 sm:gap-2.5 transition-colors duration-300"
+        className="mx-auto max-w-7xl rounded-2xl backdrop-blur-md shadow-[0_8px_24px_rgba(0,0,0,0.12)] border border-black/10 px-3 sm:px-5 py-2 flex items-center justify-between gap-2.5 transition-colors duration-300"
         style={{ backgroundColor: 'color-mix(in srgb, var(--dd-surface, #FFF3F5) 95%, transparent)' }}
       >
-        {/* Left: In-App Back Button + Brand Wordmark */}
+        {/* Brand Wordmark */}
         {!mobileSearchOpen ? (
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 min-w-0">
-            <button
-              type="button"
-              onClick={onGoBack}
-              aria-label="Go back"
-              title={canGoBack ? 'Pichhle page par jayein' : 'Home par hain'}
-              className={`min-h-[36px] min-w-[36px] px-2 sm:px-2.5 rounded-xl border flex items-center justify-center gap-1 text-xs font-extrabold transition-all active:scale-95 shrink-0 cursor-pointer ${
-                canGoBack
-                  ? 'bg-[#E11D48] hover:bg-[#BE123C] text-white border-[#BE123C] shadow-sm'
-                  : 'bg-[#FFE4E8] hover:bg-[#FECDD3] text-[#881337] border-[#FDA4AF]/70'
-              }`}
+          <button
+            type="button"
+            onClick={handleBrandClick}
+            className="flex items-center gap-2 min-h-[40px] shrink-0 text-left focus-visible:outline-2 focus-visible:outline-[#BE123C] rounded-xl pr-1 cursor-pointer"
+          >
+            {/* User's compact circular DarshanDhana logo */}
+            <span
+              className="w-9 h-9 rounded-full overflow-hidden bg-black ring-2 shadow-sm shrink-0 flex items-center justify-center"
+              style={{ borderColor: 'var(--dd-accent, #E11D48)' }}
             >
-              <ArrowLeft className="w-4 h-4 shrink-0" />
-              <span className="hidden sm:inline">Back</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleBrandClick}
-              className="flex items-center gap-1.5 sm:gap-2 min-h-[38px] shrink-0 text-left focus-visible:outline-2 focus-visible:outline-[#BE123C] rounded-xl pr-1 cursor-pointer"
+              <img
+                src="/assets/aistudio/Screenshot_20261210_132047_f9f792fb.jpg"
+                alt="DarshanDhana Logo"
+                className="w-full h-full object-cover object-center scale-[1.22]"
+              />
+            </span>
+            <span
+              className="font-display text-base sm:text-xl font-extrabold tracking-tight whitespace-nowrap"
+              style={{ color: 'var(--dd-text, #4C0519)' }}
             >
-              {/* User's compact circular DarshanDhana logo */}
-              <span
-                className="w-8 h-8 sm:w-9 sm:h-9 rounded-full overflow-hidden bg-black ring-2 shadow-sm shrink-0 flex items-center justify-center"
-                style={{ borderColor: 'var(--dd-accent, #E11D48)' }}
-              >
-                <img
-                  src="/assets/aistudio/Screenshot_20261210_132047_f9f792fb.jpg"
-                  alt="DarshanDhana Logo"
-                  className="w-full h-full object-cover object-center scale-[1.22]"
-                />
-              </span>
-              <span
-                className="font-display text-sm sm:text-xl font-extrabold tracking-tight whitespace-nowrap"
-                style={{ color: 'var(--dd-text, #4C0519)' }}
-              >
-                DarshanDhana
-              </span>
-            </button>
-          </div>
+              DarshanDhana
+            </span>
+          </button>
         ) : null}
 
         {/* Search Input */}

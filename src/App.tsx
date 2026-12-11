@@ -1185,6 +1185,7 @@ export default function App() {
       setOwnerPinInput('');
       setActiveTab('owner');
       setWatchingVideoId(null);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
       showToast('Owner Panel Unlocked!');
     },
     [isFirebaseOwner, ownerEmailInput, ownerPinInput, ownerLockPin, showToast]
@@ -1198,7 +1199,7 @@ export default function App() {
 
   const ownerUnlockModal = ownerUnlockOpen ? (
     <div
-      className="fixed inset-0 z-[90] bg-black/65 backdrop-blur-sm flex items-center justify-center p-4"
+      className="fixed inset-0 w-screen h-[100dvh] z-[9990] bg-black/65 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
       onClick={() => setOwnerUnlockOpen(false)}
     >
       <div
@@ -1285,7 +1286,7 @@ export default function App() {
       <div
         onClick={() => setSplashPhase('done')}
         role="presentation"
-        className={`fixed inset-0 z-[120] flex flex-col items-center justify-center bg-gradient-to-b from-[#1a0208] via-[#2b0410] to-[#0c0104] px-6 transition-all duration-300 ease-out cursor-pointer ${
+        className={`fixed inset-0 w-screen h-[100dvh] z-[9999] flex flex-col items-center justify-center bg-gradient-to-b from-[#1a0208] via-[#2b0410] to-[#0c0104] px-6 transition-all duration-300 ease-out cursor-pointer ${
           splashPhase === 'fading' ? 'opacity-0 scale-110 pointer-events-none' : 'opacity-100 scale-100'
         }`}
       >
@@ -1313,7 +1314,7 @@ export default function App() {
   // If Owner turns App OFF, show clean Maintenance screen to public visitors (5 taps on Logo to unlock Owner)
   if (!appSettings.appEnabled && !isOwnerAuthenticated) {
     return (
-      <div className="darshan-canvas-bg animate-dd-app-zoom min-h-screen w-full flex items-center justify-center p-5">
+      <div className="darshan-canvas-bg min-h-screen w-full flex items-center justify-center p-5">
         {launchSplashOverlay}
         <div
           className="w-full max-w-md rounded-3xl border border-black/10 shadow-xl p-7 text-center space-y-5"
@@ -1355,7 +1356,7 @@ export default function App() {
   return (
     <div
       {...screenTouchProps}
-      className="darshan-canvas-bg animate-dd-app-zoom min-h-screen w-full relative overflow-x-clip"
+      className="darshan-canvas-bg min-h-screen w-full relative overflow-x-clip"
     >
       {launchSplashOverlay}
 
