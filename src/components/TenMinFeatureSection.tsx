@@ -170,19 +170,19 @@ export function TenMinFeatureSection({
   return (
     <section
       aria-label="Gaya Ka Last Train 10 Minute Feature"
-      className="-mx-3 sm:mx-0 sm:rounded-3xl bg-[#FFF5F7]/95 border-y sm:border border-[#FECDD3] shadow-[0_12px_28px_rgba(136,19,55,0.12)] p-3.5 sm:p-5 space-y-3.5"
+      className="w-full m-0 p-0 bg-[#FFF5F7]"
     >
       {/* Header */}
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex items-center justify-between gap-2 px-3 py-2 bg-[#FFF5F7]">
         <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-xl bg-[#E11D48] text-white flex items-center justify-center shadow-sm shrink-0">
-            <Film className="w-5 h-5" />
+          <div className="w-8 h-8 rounded-xl bg-[#E11D48] text-white flex items-center justify-center shadow-sm shrink-0">
+            <Film className="w-4 h-4" />
           </div>
           <div>
-            <h2 className="font-display text-base sm:text-lg font-extrabold tracking-tight text-[#4C0519] leading-tight">
+            <h2 className="font-display text-sm sm:text-base font-extrabold tracking-tight text-[#4C0519] leading-tight">
               GAYA KA LAST TRAIN - 10 Min
             </h2>
-            <p className="text-[11px] sm:text-xs font-semibold text-[#881337] flex items-center gap-1">
+            <p className="text-[11px] font-semibold text-[#881337] flex items-center gap-1">
               <Music className="w-3.5 h-3.5 text-[#E11D48] shrink-0" />
               <span>Bhajan + Background Music - 10 Minute</span>
             </p>
@@ -200,8 +200,8 @@ export function TenMinFeatureSection({
         </button>
       </div>
 
-      {/* Bigger 10-Minute Player Card */}
-      <div className="max-w-3xl mx-auto bg-black text-white rounded-2xl p-2 sm:p-3 space-y-3 shadow-xl border border-[#FDA4AF]/40">
+      {/* Edge-to-Edge Full Width 10-Minute Player */}
+      <div className="w-full m-0 p-0 bg-black text-white">
         <div
           ref={stageContainerRef}
           data-interactive="true"
@@ -216,7 +216,7 @@ export function TenMinFeatureSection({
           className={
             isLandscapeFullscreen && !iframeOwnsFullscreen
               ? 'bg-black flex items-center justify-center overflow-hidden'
-              : 'relative min-h-[260px] sm:min-h-[380px] aspect-[4/3] sm:aspect-video w-full rounded-xl bg-black overflow-hidden flex items-center justify-center'
+              : 'relative min-h-[272px] sm:min-h-[400px] aspect-[4/3] sm:aspect-video w-full m-0 p-0 rounded-none bg-black overflow-hidden flex items-center justify-center'
           }
         >
           <div
@@ -298,7 +298,7 @@ export function TenMinFeatureSection({
         <audio ref={audioRef} src={customBhajanUrl ?? AUDIO_SRC} loop preload="none" />
 
         {/* Live 10-Minute Timer & Progress Bar */}
-        <div className="space-y-2 text-center px-1">
+        <div className="space-y-2 text-center px-3 pt-3">
           <div className="flex items-center justify-center gap-2 font-mono-num text-base sm:text-lg font-extrabold text-white">
             <Clock className="w-4 h-4 text-[#FB7185] shrink-0" />
             <span>
@@ -321,7 +321,7 @@ export function TenMinFeatureSection({
         </div>
 
         {/* PLAY - 10 MINUTE & STOP Controls */}
-        <div className="space-y-2">
+        <div className="space-y-2 px-3 pt-2">
           <button
             type="button"
             data-interactive="true"
@@ -359,7 +359,7 @@ export function TenMinFeatureSection({
         </div>
 
         {/* Dedicated Bhajan Audio Bar: Gaya Me Baso Mahadev - Bhajan */}
-        <div className="pt-3 border-t border-white/15 space-y-2 text-left">
+        <div className="px-3 pb-3 pt-3 mt-2 border-t border-white/15 space-y-2 text-left">
           <div className="flex items-center justify-between gap-2">
             <p className="text-xs sm:text-sm font-bold text-rose-100 flex items-center gap-1.5 min-w-0">
               <Music className="w-4 h-4 text-[#FB7185] shrink-0" />

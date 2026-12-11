@@ -282,99 +282,84 @@ export function MoviesSection({
   return (
     <section
       aria-label="Movies Official Trailers"
-      className="-mx-3 sm:mx-0 sm:rounded-3xl bg-[#FFF5F7]/95 border-y sm:border border-[#FECDD3] shadow-[0_12px_28px_rgba(136,19,55,0.12)] sm:p-5 space-y-3.5"
+      className="w-full m-0 p-0 bg-[#FFF5F7]"
     >
-      {/* Section Header (collapses while video is pinned playing so Title/Cards sit flush below player) */}
-      <div
-        aria-hidden={!uiVisible || isPlaying}
-        className={`flex items-center justify-between gap-2 px-3 pt-3 sm:px-0 sm:pt-0 transition-all duration-200 ${
-          uiVisible && !isPlaying
-            ? 'opacity-100 max-h-16 pointer-events-auto'
-            : 'opacity-0 max-h-0 overflow-hidden !mt-0 pt-0 pointer-events-none'
-        }`}
-      >
-        <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-xl bg-[#E11D48] text-white flex items-center justify-center shadow-sm shrink-0">
-            <Clapperboard className="w-5 h-5" />
+      {/* Section Header (collapses cleanly while video is pinned playing so zero gap appears) */}
+      {uiVisible && !isPlaying && (
+        <div className="flex items-center justify-between gap-2 px-3 py-2 bg-[#FFF5F7]">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-xl bg-[#E11D48] text-white flex items-center justify-center shadow-sm shrink-0">
+              <Clapperboard className="w-4 h-4" />
+            </div>
+            <div>
+              <h2 className="font-display text-sm sm:text-base font-extrabold tracking-tight text-[#4C0519] leading-tight">
+                MOVIES
+              </h2>
+              <p className="text-[11px] font-semibold text-[#881337]">
+                10 Official Trailers · Phone ghumate hi Full Screen Landscape
+              </p>
+            </div>
           </div>
-          <div>
-            <h2 className="font-display text-base sm:text-lg font-extrabold tracking-tight text-[#4C0519] leading-tight">
-              MOVIES
-            </h2>
-            <p className="text-[11px] sm:text-xs font-semibold text-[#881337]">
-              10 Official Trailers · Phone ghumate hi Full Screen Landscape
-            </p>
+
+          <div className="hidden sm:flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => scrollRail('left')}
+              aria-label="Scroll movies left"
+              className="w-8 h-8 rounded-xl bg-[#FFE4E8] hover:bg-[#FECDD3] text-[#881337] flex items-center justify-center cursor-pointer transition-colors"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollRail('right')}
+              aria-label="Scroll movies right"
+              className="w-8 h-8 rounded-xl bg-[#FFE4E8] hover:bg-[#FECDD3] text-[#881337] flex items-center justify-center cursor-pointer transition-colors"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
           </div>
         </div>
+      )}
 
-        <div className="hidden sm:flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => scrollRail('left')}
-            aria-label="Scroll movies left"
-            className="w-8 h-8 rounded-xl bg-[#FFE4E8] hover:bg-[#FECDD3] text-[#881337] flex items-center justify-center cursor-pointer transition-colors"
-          >
-            <ChevronLeft className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => scrollRail('right')}
-            aria-label="Scroll movies right"
-            className="w-8 h-8 rounded-xl bg-[#FFE4E8] hover:bg-[#FECDD3] text-[#881337] flex items-center justify-center cursor-pointer transition-colors"
-          >
-            <ChevronRight className="w-4 h-4" />
-          </button>
-        </div>
-      </div>
-
-      {/* Cinema Black-Bezel Pinned Player matching user's approved tall rounded screen */}
-      <div className="w-full sm:max-w-3xl sm:mx-auto rounded-2xl bg-[#FFF5F7] border border-[#FDA4AF]/70 shadow-md overflow-hidden">
-        {/* Height-matched placeholder in normal flow so content below never hides under the fixed playing video */}
+      {/* Full Edge-to-Edge Wall-to-Wall Video Player (0px Left/Right Gap, Margin, Padding, Zero Blank Gap) */}
+      <div className="w-full m-0 p-0 bg-[#FFF5F7]">
         <div
-          className={`relative w-full min-h-[288px] sm:min-h-[416px] aspect-[4/3] sm:aspect-video ${
-            isPlaying ? 'bg-transparent' : 'bg-black p-2 rounded-t-2xl overflow-hidden'
-          }`}
+          className={
+            isPlaying && !isLandscapeFullscreen
+              ? `sticky z-30 w-full m-0 p-0 bg-black shadow-lg transition-[top] duration-200 ${
+                  uiVisible ? 'top-[68px]' : 'top-0'
+                }`
+              : 'relative w-full m-0 p-0 bg-black'
+          }
         >
           <div
+            id="myVideo"
+            ref={playerBoxRef}
+            data-interactive="true"
+            data-landscape-stage={
+              isLandscapeFullscreen && !iframeOwnsFullscreen
+                ? isCssRotated90
+                  ? 'rotated'
+                  : 'landscape'
+                : undefined
+            }
+            style={fullscreenStageStyle}
             className={
-              isPlaying && !isLandscapeFullscreen
-                ? `fixed left-0 right-0 z-30 flex justify-center bg-[#FDE8EC]/95 px-2 sm:px-6 py-1.5 shadow-[0_10px_28px_rgba(136,19,55,0.28)] border-b border-[#FDA4AF]/75 transition-[top,left] duration-200 ${
-                    uiVisible ? 'top-[66px] sm:top-[70px] lg:left-60' : 'top-0 lg:left-0'
-                  }`
-                : 'w-full h-full'
+              isLandscapeFullscreen && !iframeOwnsFullscreen
+                ? 'bg-black flex items-center justify-center overflow-hidden'
+                : 'relative min-h-[280px] sm:min-h-[420px] aspect-[4/3] sm:aspect-video w-full m-0 p-0 bg-black flex items-center justify-center overflow-hidden'
             }
           >
             <div
-              id="myVideo"
-              ref={playerBoxRef}
-              data-interactive="true"
-              data-landscape-stage={
-                isLandscapeFullscreen && !iframeOwnsFullscreen
-                  ? isCssRotated90
-                    ? 'rotated'
-                    : 'landscape'
-                  : undefined
-              }
-              style={fullscreenStageStyle}
+              data-rotated-inner={isCssRotated90 ? 'true' : undefined}
+              style={rotatedInnerStyle}
               className={
-                isLandscapeFullscreen && !iframeOwnsFullscreen
-                  ? 'bg-black flex items-center justify-center overflow-hidden'
-                  : isPlaying
-                    ? 'relative min-h-[272px] sm:min-h-[400px] aspect-[4/3] sm:aspect-video w-full sm:max-w-3xl bg-black rounded-2xl p-2 shadow-xl flex items-center justify-center overflow-hidden'
-                    : 'relative w-full h-full bg-black rounded-xl flex items-center justify-center overflow-hidden'
+                isCssRotated90
+                  ? 'relative bg-black flex items-center justify-center overflow-hidden'
+                  : 'relative w-full h-full bg-black flex items-center justify-center overflow-hidden'
               }
             >
-              <div
-                data-rotated-inner={isCssRotated90 ? 'true' : undefined}
-                style={rotatedInnerStyle}
-                className={
-                  isCssRotated90
-                    ? 'relative bg-black flex items-center justify-center overflow-hidden'
-                    : `relative w-full h-full bg-black flex items-center justify-center overflow-hidden ${
-                        isLandscapeFullscreen ? '' : 'rounded-xl'
-                      }`
-                }
-              >
                 {isPlaying ? (
                   <YouTubePinchEmbed
                     videoLink={selectedMovie.videoLink}
@@ -439,10 +424,9 @@ export function MoviesSection({
               </div>
             </div>
           </div>
-        </div>
 
-        {/* YouTube-Style Title, Like, Comment & Share Directly Below the 16:9 Player */}
-        <div className="bg-[#FFF5F7] sm:rounded-b-2xl px-3.5 sm:px-4 py-3 border-t border-[#FECDD3] space-y-2.5">
+        {/* Title, Like, Comment & Share Directly Below the Edge-to-Edge Player */}
+        <div className="bg-[#FFF5F7] px-3 py-2.5 border-b border-[#FECDD3] space-y-2">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
               <h3 className="font-display text-sm sm:text-base font-extrabold text-[#4C0519] leading-snug">
@@ -562,10 +546,10 @@ export function MoviesSection({
         </div>
       </div>
 
-      {/* All 10 Embedded Official Trailers Horizontal Scroll Strip */}
+      {/* All 10 Embedded Official Trailers Edge-to-Edge Zero-Gap Strip */}
       <div
         ref={railRef}
-        className="flex gap-3 overflow-x-auto px-3 pb-3 sm:px-0 sm:pb-1.5 snap-x snap-mandatory no-scrollbar"
+        className="flex gap-0 overflow-x-auto px-0 pb-0 snap-x snap-mandatory no-scrollbar"
       >
         {MOVIE_TRAILERS.map((movie, idx) => {
           const isActive = selectedMovie.id === movie.id;
@@ -574,10 +558,10 @@ export function MoviesSection({
               key={movie.id}
               type="button"
               onClick={() => handleSelectMovie(movie)}
-              className={`group snap-start shrink-0 w-[200px] sm:w-[230px] rounded-2xl overflow-hidden text-left border transition-all cursor-pointer ${
+              className={`group snap-start shrink-0 w-[200px] sm:w-[230px] rounded-none overflow-hidden text-left border-r border-black/15 transition-all cursor-pointer ${
                 isActive
-                  ? 'bg-[#FFE4E8] border-[#E11D48] ring-2 ring-[#E11D48]/30 shadow-md'
-                  : 'bg-white border-[#FECDD3] hover:border-[#FB7185] shadow-sm'
+                  ? 'bg-[#FFE4E8]'
+                  : 'bg-white'
               }`}
             >
               <div className="relative aspect-video w-full bg-[#1F070E] overflow-hidden">

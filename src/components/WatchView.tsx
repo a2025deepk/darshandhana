@@ -75,14 +75,14 @@ export function WatchView({
   };
 
   return (
-    <div className="space-y-4">
+    <div className="w-full space-y-0 m-0 p-0">
       {/* Back Button & 5-Min Ad Preview Row (hides cleanly on 1-tap!) */}
       <div
         aria-hidden={!uiVisible}
-        className={`flex flex-wrap items-center justify-between gap-2 transition-all duration-200 ${
+        className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2 transition-all duration-200 ${
           uiVisible
             ? 'opacity-100 translate-y-0 pointer-events-auto'
-            : 'opacity-0 -translate-y-3 pointer-events-none'
+            : 'opacity-0 -translate-y-3 pointer-events-none h-0 py-0 overflow-hidden'
         }`}
       >
         <button
@@ -104,34 +104,31 @@ export function WatchView({
         </button>
       </div>
 
-      {/* Uniform-Width Watch Layout */}
-      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,780px)_310px] gap-5 items-start xl:items-stretch justify-center">
-        <div className="w-full space-y-4">
-          {/* STICKY PINNED LONG VIDEO + STICKY PINNED AD DIRECTLY BENEATH IT!
-              No backdrop-blur on sticky wrapper so position:fixed landscape fullscreen covers 100% viewport cleanly! */}
+      {/* Full Edge-to-Edge Watch Layout */}
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_310px] gap-0 xl:gap-5 items-start xl:items-stretch">
+        <div className="w-full space-y-0 m-0 p-0">
+          {/* STICKY PINNED LONG VIDEO + STICKY PINNED AD DIRECTLY BENEATH IT! */}
           <div
-            className={`sticky z-30 -mx-3 sm:mx-0 space-y-2 pb-2 bg-[#FDE8EC] transition-[top] duration-200 ${
-              uiVisible ? 'top-[66px] sm:top-[70px]' : 'top-0 sm:top-1'
+            className={`sticky z-30 w-full m-0 p-0 bg-black transition-[top] duration-200 ${
+              uiVisible ? 'top-[64px]' : 'top-0'
             }`}
           >
-            <div className="w-full rounded-2xl overflow-hidden shadow-[0_14px_34px_rgba(136,19,55,0.24)] border border-[#FDA4AF]/75 bg-black p-2">
-              <div className="rounded-xl overflow-hidden bg-black">
-                <VideoPlayerSurface
-                  video={video}
-                  uiVisible={uiVisible}
-                  autoPlay
-                  aspectClass="min-h-[272px] sm:min-h-[400px] aspect-[4/3] sm:aspect-video"
-                  allowDragResize
-                  enableMidRollAd
-                  midRollAdCity={city}
-                  triggerAdNonce={adTestNonce}
-                  onCoinEarned={onCoinEarned}
-                />
-              </div>
+            <div className="w-full m-0 p-0 rounded-none overflow-hidden bg-black">
+              <VideoPlayerSurface
+                video={video}
+                uiVisible={uiVisible}
+                autoPlay
+                aspectClass="min-h-[280px] sm:min-h-[420px] aspect-[4/3] sm:aspect-video"
+                allowDragResize
+                enableMidRollAd
+                midRollAdCity={city}
+                triggerAdNonce={adTestNonce}
+                onCoinEarned={onCoinEarned}
+              />
             </div>
 
-            {/* Pinned Ad fixed directly beneath the playing long video — never moves away while scrolling! */}
-            <div className="px-3 sm:px-0">
+            {/* Pinned Ad fixed directly beneath the playing long video */}
+            <div className="w-full m-0 p-0">
               <LocalAdBanner
                 ad={ad}
                 city={city}
@@ -144,7 +141,7 @@ export function WatchView({
           </div>
 
           {/* Scrollable Content Below Pinned Video & Pinned Ad */}
-          <div className="rounded-2xl bg-[#FFF5F7]/95 border border-[#FECDD3] p-4 sm:p-5 space-y-4 shadow-sm">
+          <div className="bg-[#FFF5F7]/95 border-b border-[#FECDD3] p-4 sm:p-5 space-y-4">
             <div>
               <h1 className="font-display text-lg sm:text-xl font-extrabold text-[#4C0519] leading-snug">
                 {video.title}

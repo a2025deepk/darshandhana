@@ -1412,19 +1412,29 @@ export default function App() {
         onToggleNavDock={handleToggleNavDock}
       />
 
-      {/* Main Content Stage — bigger screen width & auto-expands when buttons hide */}
+      {/* Main Content Stage — Full edge-to-edge on Home/Watch with zero side gaps */}
       <main
-        className={`mx-auto max-w-7xl px-2 sm:px-6 transition-all duration-200 ${
-          uiVisible && navDockOpen
-            ? 'pt-20 pb-24 lg:pl-64 lg:pb-10'
-            : uiVisible
-              ? 'pt-20 pb-8 lg:pl-6'
-              : 'pt-4 pb-6 lg:pl-6'
+        className={`mx-auto transition-all duration-200 ${
+          activeTab === 'home' || watchingVideo
+            ? `w-full max-w-full lg:max-w-7xl px-0 ${
+                uiVisible && navDockOpen
+                  ? 'pt-[68px] pb-24 lg:pl-60 lg:pb-10'
+                  : uiVisible
+                    ? 'pt-[68px] pb-8 lg:pl-0'
+                    : 'pt-0 pb-6 lg:pl-0'
+              }`
+            : `max-w-7xl px-2 sm:px-6 ${
+                uiVisible && navDockOpen
+                  ? 'pt-20 pb-24 lg:pl-64 lg:pb-10'
+                  : uiVisible
+                    ? 'pt-20 pb-8 lg:pl-6'
+                    : 'pt-4 pb-6 lg:pl-6'
+              }`
         }`}
       >
         {/* Owner-Only Warning Strip when App is turned OFF for Public */}
         {!appSettings.appEnabled && isOwnerAuthenticated && (
-          <div className="mb-4 rounded-2xl bg-red-700 text-white px-4 py-3 shadow-md flex flex-wrap items-center justify-between gap-2">
+          <div className="mx-2 sm:mx-4 my-2 rounded-2xl bg-red-700 text-white px-4 py-3 shadow-md flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs sm:text-sm font-extrabold">
               <ShieldCheck className="w-4 h-4 shrink-0" />
               <span>App abhi PUBLIC ke liye BAND (OFF) hai — Sirf aap Owner mode me dekh rahe hain.</span>
@@ -1447,14 +1457,14 @@ export default function App() {
             style={{
               background: `linear-gradient(135deg, ${appSettings.accentColor} 0%, color-mix(in srgb, ${appSettings.accentColor} 78%, #1f070e) 100%)`,
             }}
-            className={`mb-4 rounded-2xl px-4 py-3 text-white shadow-md flex items-center gap-3 transition-all duration-200 ${
+            className={`px-4 py-2.5 text-white shadow-sm flex items-center gap-3 transition-all duration-200 ${
               uiVisible
                 ? 'opacity-100 translate-y-0 pointer-events-auto'
-                : 'opacity-0 -translate-y-2 pointer-events-none h-0 mb-0 py-0 overflow-hidden'
+                : 'opacity-0 -translate-y-2 pointer-events-none h-0 py-0 overflow-hidden'
             }`}
           >
-            <span className="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
-              <Sparkles className="w-5 h-5 text-amber-200" />
+            <span className="w-8 h-8 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
+              <Sparkles className="w-4 h-4 text-amber-200" />
             </span>
             <div className="min-w-0">
               <div className="font-display text-sm sm:text-base font-extrabold leading-tight">

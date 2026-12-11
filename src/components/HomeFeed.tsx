@@ -102,7 +102,7 @@ export function HomeFeed({
   }
 
   return (
-    <div className="space-y-4">
+    <div className="w-full space-y-0 m-0 p-0">
       {/* MOVIES Section at the very top of Home Page — 10 Embedded Official YouTube Trailers */}
       <MoviesSection
         uiVisible={uiVisible}
@@ -140,10 +140,10 @@ export function HomeFeed({
       {/* Category Scroller + Sort Mode Bar (hides cleanly on 1-tap!) */}
       <div
         aria-hidden={!uiVisible}
-        className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 transition-all duration-200 ${
+        className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3 py-2 bg-[#FFF5F7] transition-all duration-200 ${
           uiVisible
             ? 'opacity-100 translate-y-0 pointer-events-auto'
-            : 'opacity-0 -translate-y-2 pointer-events-none'
+            : 'opacity-0 -translate-y-2 pointer-events-none h-0 py-0 overflow-hidden'
         }`}
       >
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
@@ -194,12 +194,11 @@ export function HomeFeed({
         </div>
       </div>
 
-      {/* Main Layout: Uniform-width Full Videos Feed + Right Companion Panel (Desktop xl+) */}
-      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,780px)_310px] gap-5 items-start justify-center">
-        {/* UNIFORM WIDTH FULL VIDEO COLUMN — every video has identical width whether paused or playing! */}
-        <div className="w-full space-y-4">
-          {/* PINNED ACTIVE LONG VIDEO + PINNED AD DIRECTLY BELOW IT
-              While the user scrolls other videos up & down below, the active long video & its ad stay fixed at top! */}
+      {/* Main Layout: Full Edge-to-Edge Videos Feed + Right Companion Panel (Desktop xl+) */}
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_310px] gap-0 xl:gap-5 items-start">
+        {/* FULL EDGE-TO-EDGE VIDEO COLUMN — 0px Left/Right Gap, 0px Gap Between Two Videos! */}
+        <div className="w-full space-y-0 m-0 p-0">
+          {/* PINNED ACTIVE LONG VIDEO + PINNED AD DIRECTLY BELOW IT */}
           {(() => {
             const activeInlineVideo = sortedVideos.find((v) => v.id === inlinePlayingId);
             if (!activeInlineVideo) return null;
@@ -208,26 +207,24 @@ export function HomeFeed({
             const pinnedAd = ads[0];
             return (
               <div
-                className={`sticky z-30 -mx-3 sm:mx-0 space-y-2 pb-2 bg-[#FDE8EC] transition-[top] duration-200 ${
-                  uiVisible ? 'top-[66px] sm:top-[70px]' : 'top-0 sm:top-1'
+                className={`sticky z-30 w-full m-0 p-0 bg-black transition-[top] duration-200 ${
+                  uiVisible ? 'top-[64px]' : 'top-0'
                 }`}
               >
-                <div className="w-full rounded-2xl overflow-hidden bg-black p-2 shadow-[0_14px_34px_rgba(136,19,55,0.24)] border border-[#FDA4AF]/75">
-                  <div className="rounded-xl overflow-hidden bg-black">
-                    <VideoPlayerSurface
-                      video={activeInlineVideo}
-                      uiVisible={uiVisible}
-                      autoPlay
-                      aspectClass="min-h-[272px] sm:min-h-[400px] aspect-[4/3] sm:aspect-video"
-                      allowDragResize
-                      enableMidRollAd
-                      midRollAdCity={city}
-                      onCoinEarned={onCoinEarned}
-                    />
-                  </div>
+                <div className="w-full m-0 p-0 rounded-none overflow-hidden bg-black">
+                  <VideoPlayerSurface
+                    video={activeInlineVideo}
+                    uiVisible={uiVisible}
+                    autoPlay
+                    aspectClass="min-h-[280px] sm:min-h-[420px] aspect-[4/3] sm:aspect-video"
+                    allowDragResize
+                    enableMidRollAd
+                    midRollAdCity={city}
+                    onCoinEarned={onCoinEarned}
+                  />
                   <div
                     aria-hidden={!uiVisible}
-                    className={`bg-[#FFF5F7] mt-2 rounded-xl px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 transition-all duration-200 ${
+                    className={`bg-[#FFF5F7] px-3 py-2 flex flex-wrap items-center justify-between gap-2 transition-all duration-200 ${
                       uiVisible
                         ? 'opacity-100 max-h-28 pointer-events-auto'
                         : 'opacity-0 max-h-0 py-0 overflow-hidden border-t-0 pointer-events-none'
@@ -285,9 +282,9 @@ export function HomeFeed({
                   </div>
                 </div>
 
-                {/* Pinned Ad directly beneath the playing long video — never moves while scrolling! */}
+                {/* Pinned Ad directly beneath the playing long video */}
                 {pinnedAd && (
-                  <div className="px-3 sm:px-0">
+                  <div className="w-full m-0 p-0">
                     <LocalAdBanner
                       ad={pinnedAd}
                       city={city}
@@ -303,7 +300,7 @@ export function HomeFeed({
           })()}
 
           {sortedVideos.length === 0 ? (
-            <div className="rounded-2xl bg-[#FFF5F7]/95 border border-[#FECDD3] p-8 text-center">
+            <div className="bg-[#FFF5F7] p-8 text-center">
               <h3 className="font-display text-lg font-bold text-[#4C0519]">
                 No videos found in {selectedCategory}
               </h3>
@@ -324,10 +321,10 @@ export function HomeFeed({
                     return (
                       <article
                         key={video.id}
-                        className="w-full rounded-2xl overflow-hidden bg-black p-2 shadow-[0_12px_28px_rgba(136,19,55,0.2)] border border-[#FDA4AF]/55"
+                        className="w-full m-0 p-0 rounded-none overflow-hidden bg-black border-0"
                       >
-                        {/* Tall Cinema Video Card matching approved rounded black-bezel screen */}
-                        <div className="relative min-h-[268px] sm:min-h-[380px] aspect-[4/3] sm:aspect-video w-full rounded-xl overflow-hidden bg-black group">
+                        {/* Full Edge-to-Edge Wall-to-Wall Video (0px Gap, Margin, Padding) */}
+                        <div className="relative min-h-[280px] sm:min-h-[420px] aspect-[4/3] sm:aspect-video w-full m-0 p-0 rounded-none overflow-hidden bg-black group">
                             <img
                               src={video.thumbnail}
                               alt={video.title}
@@ -494,10 +491,10 @@ export function HomeFeed({
           )}
         </div>
 
-        {/* Monthly Giveaway Top 3 & Earning Rules Card (Visible right sidebar on xl+, compact strip below on mobile) */}
+        {/* Monthly Giveaway Top 3 & Earning Rules Card */}
         <aside
           aria-hidden={!uiVisible}
-          className={`space-y-4 transition-all duration-200 ${
+          className={`space-y-3 px-3 py-3 xl:px-0 xl:py-0 transition-all duration-200 ${
             uiVisible
               ? 'opacity-100 translate-y-0 pointer-events-auto'
               : 'opacity-0 translate-y-3 pointer-events-none'

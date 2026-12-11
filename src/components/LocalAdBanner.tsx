@@ -23,7 +23,7 @@ export function LocalAdBanner({
   if (variant === 'slim') {
     return (
       <div
-        className="w-full rounded-xl overflow-hidden border border-[#FDA4AF]/80 shadow-md transition-all duration-200"
+        className="w-full rounded-none overflow-hidden border-y border-[#FDA4AF]/70 transition-all duration-200"
         style={{
           background: `linear-gradient(95deg, ${ad.accentFrom} 0%, ${ad.accentTo} 100%)`,
         }}
@@ -67,7 +67,7 @@ export function LocalAdBanner({
 
   return (
     <div
-      className="relative w-full rounded-2xl overflow-hidden shadow-[0_10px_28px_rgba(136,19,55,0.14)] border border-[#FDA4AF]/75"
+      className="relative w-full rounded-none overflow-hidden border-y border-[#FDA4AF]/70"
       style={{
         background: `linear-gradient(120deg, ${ad.accentFrom} 0%, #FFF1F2 48%, ${ad.accentTo} 100%)`,
       }}

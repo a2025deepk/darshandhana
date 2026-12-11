@@ -197,31 +197,29 @@ export function WildlifeSeaSection({
   };
 
   return (
-    <div className="space-y-4">
-      {/* Pinned Top Direct MP4 Player when any Wildlife or Sea Animal video is playing */}
+    <div className="w-full space-y-0 m-0 p-0">
+      {/* Pinned Top Direct MP4 Player — Full Edge-to-Edge Wall-to-Wall */}
       {activeVideo && (
         <div
           data-pinned-dock="true"
-          className={`fixed left-0 right-0 z-30 flex justify-center bg-black sm:bg-[#FDE8EC]/95 sm:px-6 shadow-[0_12px_32px_rgba(136,19,55,0.3)] border-b border-[#FDA4AF]/75 transition-[top,left] duration-200 ${
-            uiVisible ? 'top-[66px] sm:top-[70px] lg:left-60' : 'top-0 lg:left-0'
+          className={`fixed left-0 right-0 z-30 w-full m-0 p-0 bg-black shadow-xl transition-[top,left] duration-200 ${
+            uiVisible ? 'top-[64px] lg:left-60' : 'top-0 lg:left-0'
           }`}
         >
-          <div className="w-full sm:max-w-3xl bg-black rounded-2xl p-2 shadow-xl">
-            <div className="rounded-xl overflow-hidden bg-black">
-              <VideoPlayerSurface
-                key={activeVideo.id}
-                video={toVideoItem(activeVideo)}
-                uiVisible={uiVisible}
-                autoPlay
-                aspectClass="min-h-[272px] sm:min-h-[400px] aspect-[4/3] sm:aspect-video"
-                allowDragResize={false}
-                enableMidRollAd={false}
-                midRollAdCity={city}
-                onCoinEarned={onCoinEarned}
-              />
-            </div>
+          <div className="w-full m-0 p-0 bg-black">
+            <VideoPlayerSurface
+              key={activeVideo.id}
+              video={toVideoItem(activeVideo)}
+              uiVisible={uiVisible}
+              autoPlay
+              aspectClass="min-h-[272px] sm:min-h-[400px] aspect-[4/3] sm:aspect-video"
+              allowDragResize={false}
+              enableMidRollAd={false}
+              midRollAdCity={city}
+              onCoinEarned={onCoinEarned}
+            />
             <div
-              className={`px-3.5 py-2 flex items-center justify-between gap-2 text-white ${
+              className={`px-3 py-2 flex items-center justify-between gap-2 text-white ${
                 activeVideo.section === 'sea' ? 'bg-[#001a33]' : 'bg-[#1A0810]'
               }`}
             >
@@ -248,28 +246,28 @@ export function WildlifeSeaSection({
         </div>
       )}
 
-      {/* 1. WILDLIFE DARSHAN SECTION (Direct HD MP4 — No YouTube) */}
+      {/* 1. WILDLIFE DARSHAN SECTION (Direct HD MP4 — Full Edge-to-Edge Zero Gap) */}
       <section
         aria-label="Wildlife Darshan"
-        className="-mx-3 sm:mx-0 sm:rounded-3xl bg-[#FFF5F7]/95 border-y sm:border border-[#FECDD3] shadow-[0_12px_28px_rgba(136,19,55,0.1)] p-3.5 sm:p-5 space-y-3.5"
+        className="w-full m-0 p-0 bg-[#FFF5F7]"
       >
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-2 px-3 py-2">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-[#15803D] text-white flex items-center justify-center shadow-sm shrink-0">
-              <Trees className="w-5 h-5" />
+            <div className="w-8 h-8 rounded-xl bg-[#15803D] text-white flex items-center justify-center shadow-sm shrink-0">
+              <Trees className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="font-display text-base sm:text-lg font-extrabold tracking-tight text-[#4C0519] leading-tight">
+              <h2 className="font-display text-sm sm:text-base font-extrabold tracking-tight text-[#4C0519] leading-tight">
                 Wildlife Darshan
               </h2>
-              <p className="text-[11px] sm:text-xs font-semibold text-[#881337]">
+              <p className="text-[11px] font-semibold text-[#881337]">
                 6 HD Jungle Videos · Direct MP4 Play
               </p>
             </div>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-0 w-full m-0 p-0">
           {WILDLIFE_DARSHAN_VIDEOS.map((v) => {
             const isActive = activeVideo?.id === v.id;
             return (
@@ -278,10 +276,8 @@ export function WildlifeSeaSection({
                 type="button"
                 data-interactive="true"
                 onClick={() => handleSelectVideo(v)}
-                className={`group rounded-2xl overflow-hidden bg-[#121212] text-white text-left border transition-all cursor-pointer shadow-sm ${
-                  isActive
-                    ? 'border-[#E11D48] ring-2 ring-[#E11D48]/50 shadow-lg'
-                    : 'border-black/20 hover:border-[#E11D48]/70'
+                className={`group rounded-none overflow-hidden bg-[#121212] text-white text-left border-0 transition-all cursor-pointer ${
+                  isActive ? 'ring-2 ring-inset ring-[#E11D48]' : ''
                 }`}
               >
                 <div className="relative aspect-video w-full bg-black overflow-hidden">
@@ -319,28 +315,28 @@ export function WildlifeSeaSection({
         </div>
       </section>
 
-      {/* 2. SEA ANIMALS DARSHAN SECTION (Direct HD MP4 — No YouTube) */}
+      {/* 2. SEA ANIMALS DARSHAN SECTION (Direct HD MP4 — Full Edge-to-Edge Zero Gap) */}
       <section
         aria-label="Sea Animals Darshan"
-        className="-mx-3 sm:mx-0 sm:rounded-3xl bg-[#FFF5F7]/95 border-y sm:border border-[#FECDD3] shadow-[0_12px_28px_rgba(136,19,55,0.1)] p-3.5 sm:p-5 space-y-3.5"
+        className="w-full m-0 p-0 bg-[#FFF5F7]"
       >
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-2 px-3 py-2">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-[#003566] text-white flex items-center justify-center shadow-sm shrink-0">
-              <Waves className="w-5 h-5" />
+            <div className="w-8 h-8 rounded-xl bg-[#003566] text-white flex items-center justify-center shadow-sm shrink-0">
+              <Waves className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="font-display text-base sm:text-lg font-extrabold tracking-tight text-[#4C0519] leading-tight">
+              <h2 className="font-display text-sm sm:text-base font-extrabold tracking-tight text-[#4C0519] leading-tight">
                 Sea Animals Darshan
               </h2>
-              <p className="text-[11px] sm:text-xs font-semibold text-[#881337]">
+              <p className="text-[11px] font-semibold text-[#881337]">
                 6 HD Ocean Videos · Direct MP4 Play
               </p>
             </div>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-0 w-full m-0 p-0">
           {SEA_ANIMALS_DARSHAN_VIDEOS.map((v) => {
             const isActive = activeVideo?.id === v.id;
             return (
@@ -349,10 +345,8 @@ export function WildlifeSeaSection({
                 type="button"
                 data-interactive="true"
                 onClick={() => handleSelectVideo(v)}
-                className={`group rounded-2xl overflow-hidden bg-[#001a33] text-white text-left border transition-all cursor-pointer shadow-sm ${
-                  isActive
-                    ? 'border-[#38BDF8] ring-2 ring-[#38BDF8]/60 shadow-lg'
-                    : 'border-[#003566] hover:border-[#38BDF8]/70'
+                className={`group rounded-none overflow-hidden bg-[#001a33] text-white text-left border-0 transition-all cursor-pointer ${
+                  isActive ? 'ring-2 ring-inset ring-[#38BDF8]' : ''
                 }`}
               >
                 <div className="relative aspect-video w-full bg-[#001122] overflow-hidden">
