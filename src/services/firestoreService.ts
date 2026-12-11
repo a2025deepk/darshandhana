@@ -444,7 +444,10 @@ export async function publishVideoToCloud(uid: string, video: VideoItem) {
       durationLabel: clampString(video.durationLabel, 16, '1:00'),
       views: 1,
       likes: 1,
-      thumbnail: clampString(video.thumbnail, 500, '/src/assets/images/video_village_dance_1796835722918.jpg'),
+      thumbnail:
+        video.thumbnail && !video.thumbnail.startsWith('data:') && video.thumbnail.length <= 500
+          ? video.thumbnail.trim()
+          : '/src/assets/images/video_village_dance_1796835722918.jpg',
       avatarBg: clampString(video.avatarBg, 16, '#E11D48'),
       avatarInitials: clampString(video.avatarInitials, 4, 'DD'),
       publishedAt: clampString(video.publishedAt, 40, 'Just now'),

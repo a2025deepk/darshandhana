@@ -42,6 +42,7 @@ import {
   deleteCreatorDraft,
   loadAllCreatorDrafts,
   saveCreatorDraft,
+  savePublishedMediaBlob,
   VideoEditConfig,
 } from '../services/draftStorage';
 import { CreatorChannel, VideoFormat, VideoItem } from '../types';
@@ -125,10 +126,10 @@ export function CreateView({
   const [format, setFormat] = useState<VideoFormat>('full');
   const [title, setTitle] = useState('');
   const [caption, setCaption] = useState('');
-  const [category, setCategory] = useState<string>('');
-  const [creatorAge, setCreatorAge] = useState<string>('');
-  const [city, setCity] = useState<string>('');
-  const [stateName, setStateName] = useState<string>('');
+  const [category, setCategory] = useState<string>('Village Life');
+  const [creatorAge, setCreatorAge] = useState<string>('21');
+  const [city, setCity] = useState<string>('Kaua Kol');
+  const [stateName, setStateName] = useState<string>('Bihar');
   const [country, setCountry] = useState<string>('India');
   const [coverIdx, setCoverIdx] = useState(0);
   const [customThumbnail, setCustomThumbnail] = useState<string | null>(null);
@@ -441,7 +442,12 @@ export function CreateView({
   const handleVideoFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (!file.type.startsWith('video/')) {
+    const isVideoMime =
+      file.type.startsWith('video/') ||
+      !file.type ||
+      file.type === 'application/octet-stream' ||
+      /\.(mp4|webm|mov|m4v|3gp|mkv|avi|ogg)$/i.test(file.name);
+    if (!isVideoMime) {
       setError('Please select a valid video file (MP4, WebM, MOV).');
       return;
     }
@@ -450,10 +456,11 @@ export function CreateView({
     const url = URL.createObjectURL(file);
     setVideoBlob(file);
     setVideoFileUrl(url);
-    setFileName(file.name);
+    setFileName(file.name || `Camera_Video_${Date.now()}.mp4`);
     setEditConfig((prev) => ({ ...prev, trimStart: 0, trimEnd: 0 }));
     if (!title.trim()) {
-      setTitle(file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' '));
+      const cleanName = (file.name || '').replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim();
+      setTitle(cleanName || `My Video (${new Date().toLocaleDateString('en-IN')})`);
     }
     flashNotice('Video load ho gaya! Edit, Thumbnail lagayein ya Save/Publish karein.');
     e.target.value = '';
@@ -462,7 +469,12 @@ export function CreateView({
   const handleAudioFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (!file.type.startsWith('audio/')) {
+    const isAudioMime =
+      file.type.startsWith('audio/') ||
+      !file.type ||
+      file.type === 'application/octet-stream' ||
+      /\.(mp3|wav|m4a|ogg|aac|flac|webm)$/i.test(file.name);
+    if (!isAudioMime) {
       setError('Please select a valid audio file (MP3, WAV, M4A, OGG).');
       return;
     }
@@ -470,10 +482,11 @@ export function CreateView({
     const url = URL.createObjectURL(file);
     setAudioBlob(file);
     setAudioFileUrl(url);
-    setAudioFileName(file.name);
+    setAudioFileName(file.name || `Audio_${Date.now()}.mp3`);
     setEditConfig((prev) => ({ ...prev, audioOffset: 0 }));
     if (!title.trim() && !videoFileUrl) {
-      setTitle(file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' '));
+      const cleanName = (file.name || '').replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim();
+      setTitle(cleanName || `My Audio (${new Date().toLocaleDateString('en-IN')})`);
     }
     flashNotice(`Audio "${file.name}" add ho gaya!`);
     e.target.value = '';
@@ -780,7 +793,7 @@ export function CreateView({
           ? 38
           : 360;
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setPolicyWarning(null);
@@ -792,39 +805,34 @@ export function CreateView({
       return;
     }
 
-    if (!title.trim()) {
-      setError('Video Title bharna zaruri hai.');
-      return;
-    }
-
-    if (!category.trim()) {
-      setError('Video Category select karna zaruri hai.');
-      return;
-    }
-
-    if (!caption.trim()) {
-      setError('Video Description likhna zaruri hai.');
-      return;
-    }
-
-    const parsedAge = Number(creatorAge);
-    if (!creatorAge.trim() || Number.isNaN(parsedAge) || parsedAge < 13 || parsedAge > 100) {
-      setError('Valid Age (13 - 100) bharna zaruri hai.');
-      return;
-    }
-
-    if (!city.trim() || !stateName.trim() || !country.trim()) {
-      setError('City, State aur Country ka naam bharna zaruri hai.');
-      return;
-    }
-
     if (sourceMode === 'youtube' && !parsedYouTubeId) {
       setError('Please paste a valid YouTube video or YouTube Shorts link (e.g. https://youtu.be/...).');
       return;
     }
 
+    const finalTitle =
+      title.trim() ||
+      (fileName ? fileName.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ') : '') ||
+      (videoFileUrl || audioFileUrl ? `My Video (${new Date().toLocaleDateString('en-IN')})` : '');
+
+    if (!finalTitle) {
+      setError('Pehle Video record/upload karein ya upar Video Title likhein.');
+      return;
+    }
+
+    const finalCategory = category.trim() || 'Village Life';
+    const finalCaption = caption.trim() || `${finalTitle} #DarshanDhana`;
+    const parsedAgeRaw = Number(creatorAge);
+    const parsedAge =
+      !creatorAge.trim() || Number.isNaN(parsedAgeRaw)
+        ? 21
+        : Math.max(13, Math.min(100, parsedAgeRaw));
+    const finalCity = city.trim() || 'Kaua Kol';
+    const finalState = stateName.trim() || 'Bihar';
+    const finalCountry = country.trim() || 'India';
+
     // Automated Adult & Misleading (Bharamak) Safety Check
-    const safety = checkContentSafety(`${title} ${caption}`);
+    const safety = checkContentSafety(`${finalTitle} ${finalCaption}`);
     if (!safety.safe) {
       const reason = safety.reason || 'Policy Warning: Adult or misleading post cancelled.';
       setPolicyWarning(reason);
@@ -843,13 +851,13 @@ export function CreateView({
     const newVideo: VideoItem = {
       id: `upload-${Date.now()}`,
       format,
-      title: title.trim(),
+      title: finalTitle,
       handle: activeChannel?.handle ?? '@darshandhana_you',
       channelName: activeChannel?.name ?? 'DarshanDhana Studio',
       subscribers: activeChannel?.subscribers ?? 120,
-      caption: caption.trim(),
+      caption: finalCaption,
       hashtags: ['#DarshanDhana', isShort ? '#shorts' : '#fullvideo'],
-      category,
+      category: finalCategory,
       durationSec: effectiveDuration,
       durationLabel: formatTimecode(effectiveDuration),
       views: 1,
@@ -869,15 +877,25 @@ export function CreateView({
       coinReward: isShort ? 10 : 20,
       moderationStatus: 'approved',
       creatorAge: parsedAge,
-      city: city.trim(),
-      state: stateName.trim(),
-      country: country.trim(),
+      city: finalCity,
+      state: finalState,
+      country: finalCountry,
     };
 
+    // Persist blob & remove draft in background so Publish jumps to Home INSTANTLY without ever hanging!
+    if (sourceMode !== 'youtube') {
+      const mediaBlobToSave = videoBlob ?? audioBlob;
+      if (mediaBlobToSave) {
+        void savePublishedMediaBlob(newVideo.id, mediaBlobToSave);
+      }
+    }
+
     if (activeDraftId) {
-      await deleteCreatorDraft(activeDraftId).catch(() => {});
+      const draftIdToRemove = activeDraftId;
       setActiveDraftId(null);
-      await refreshDrafts();
+      void deleteCreatorDraft(draftIdToRemove)
+        .then(() => refreshDrafts())
+        .catch(() => {});
     }
 
     onPublish(newVideo);
@@ -1167,7 +1185,7 @@ export function CreateView({
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="p-4 sm:p-5 space-y-5">
+        <form onSubmit={handleSubmit} noValidate className="p-4 sm:p-5 space-y-5">
           {/* Policy Reminder */}
           <div className="rounded-2xl bg-[#FFF1F2] border border-[#FDA4AF] p-3 flex items-start gap-2.5 text-xs text-[#881337]">
             <AlertTriangle className="w-4 h-4 text-[#E11D48] shrink-0 mt-0.5" />
@@ -2209,7 +2227,12 @@ export function CreateView({
             </div>
           </div>
 
-          {error && <p className="text-xs font-bold text-[#BE123C]">{error}</p>}
+          {error && (
+            <div className="rounded-xl bg-red-600 text-white px-3.5 py-2.5 text-xs sm:text-sm font-extrabold flex items-center gap-2 shadow-md">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>{error}</span>
+            </div>
+          )}
 
           {/* Save Draft (Upload Later) + Publish Video CTA Row */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">

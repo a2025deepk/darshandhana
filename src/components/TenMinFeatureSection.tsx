@@ -1,4 +1,4 @@
-import { Clock, Film, Music, Pause, Play, RotateCcw, RotateCw, Upload } from 'lucide-react';
+import { Clock, Film, Music, Pause, Play, RotateCcw, RotateCw, Upload, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useAutoLandscapePlayer } from '../hooks/useAutoLandscapePlayer';
 
@@ -18,11 +18,13 @@ function formatMMSS(totalSec: number): string {
 }
 
 interface TenMinFeatureSectionProps {
+  uiVisible?: boolean;
   stopSignal?: number;
   onPlaybackStart?: () => void;
 }
 
 export function TenMinFeatureSection({
+  uiVisible = true,
   stopSignal = 0,
   onPlaybackStart,
 }: TenMinFeatureSectionProps) {
@@ -37,6 +39,8 @@ export function TenMinFeatureSection({
   const bhajanBarRef = useRef<HTMLAudioElement | null>(null);
   const bhajanFileInputRef = useRef<HTMLInputElement | null>(null);
   const stageContainerRef = useRef<HTMLDivElement | null>(null);
+  const pinnedDockRef = useRef<HTMLDivElement | null>(null);
+  const [pinnedHeight, setPinnedHeight] = useState<number>(272);
   const timerRef = useRef<number | null>(null);
 
   const {
@@ -72,6 +76,25 @@ export function TenMinFeatureSection({
       stopPlayback();
     }
   }, [stopSignal]);
+
+  // Measure live height of fixed pinned 10-minute video so spacer leaves zero blank gap
+  useEffect(() => {
+    if (!isPlaying || isLandscapeFullscreen) return;
+    const node = pinnedDockRef.current;
+    if (!node) return;
+    const update = () => {
+      const h = Math.round(node.getBoundingClientRect().height);
+      if (h > 0) setPinnedHeight(h);
+    };
+    update();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(update);
+      ro.observe(node);
+      return () => ro.disconnect();
+    }
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, [isPlaying, isLandscapeFullscreen]);
 
   // Revoke any local object URL created when user selects their own MP3
   useEffect(() => {
@@ -200,8 +223,26 @@ export function TenMinFeatureSection({
         </button>
       </div>
 
-      {/* Edge-to-Edge Full Width 10-Minute Player */}
+      {/* Edge-to-Edge Full Width 10-Minute Player — Fixed Pinned at Top While Playing */}
       <div className="w-full m-0 p-0 bg-black text-white">
+        {isPlaying && !isLandscapeFullscreen && (
+          <div
+            aria-hidden="true"
+            style={{ height: `${pinnedHeight}px` }}
+            className="w-full m-0 p-0 bg-black"
+          />
+        )}
+        <div
+          ref={pinnedDockRef}
+          data-pinned-dock={isPlaying && !isLandscapeFullscreen ? 'true' : undefined}
+          className={
+            isPlaying && !isLandscapeFullscreen
+              ? `fixed left-0 right-0 z-30 w-full m-0 p-0 bg-black shadow-xl transition-[top,left] duration-200 ${
+                  uiVisible ? 'top-[68px] lg:left-60' : 'top-0 lg:left-0'
+                }`
+              : 'relative w-full m-0 p-0 bg-black'
+          }
+        >
         <div
           ref={stageContainerRef}
           data-interactive="true"
@@ -256,6 +297,22 @@ export function TenMinFeatureSection({
               </button>
             )}
 
+            {isPlaying && !isLandscapeFullscreen && uiVisible && (
+              <button
+                type="button"
+                data-interactive="true"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  stopPlayback();
+                }}
+                aria-label="Stop and unpin 10 minute video"
+                className="absolute top-2.5 right-2.5 z-20 px-2.5 py-1.5 rounded-xl bg-black/75 hover:bg-[#E11D48] text-white text-xs font-extrabold flex items-center gap-1 shadow-md cursor-pointer transition-colors"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>Close</span>
+              </button>
+            )}
+
             {isLandscapeFullscreen && (
               <div className="absolute bottom-3 right-3 z-20 flex items-center gap-2">
                 <button
@@ -292,6 +349,7 @@ export function TenMinFeatureSection({
               </div>
             )}
           </div>
+        </div>
         </div>
 
         {/* 10 Minute Synchronized Background Audio Track (uses user's custom MP3 if selected, else default MP3) */}

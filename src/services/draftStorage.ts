@@ -45,23 +45,66 @@ export interface CreatorDraft {
 
 const DB_NAME = 'darshandhana_drafts_db_v1';
 const STORE_NAME = 'drafts';
+const MEDIA_DB_NAME = 'darshandhana_published_media_v1';
+const MEDIA_STORE_NAME = 'publishedMedia';
 
-function openDraftsDb(): Promise<IDBDatabase> {
+function openIdbWithGuard(
+  dbName: string,
+  storeName: string,
+  timeoutMs = 2500
+): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === 'undefined') {
       reject(new Error('IndexedDB unavailable'));
       return;
     }
-    const req = indexedDB.open(DB_NAME, 1);
+    let settled = false;
+    const timer = window.setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        reject(new Error('IndexedDB open timeout'));
+      }
+    }, timeoutMs);
+
+    const req = indexedDB.open(dbName, 1);
     req.onupgradeneeded = () => {
       const db = req.result;
-      if (!db.objectStoreNames.contains(STORE_NAME)) {
-        db.createObjectStore(STORE_NAME, { keyPath: 'id' });
+      if (!db.objectStoreNames.contains(storeName)) {
+        db.createObjectStore(storeName, { keyPath: 'id' });
       }
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error ?? new Error('Failed to open drafts DB'));
+    req.onblocked = () => {
+      if (!settled) {
+        settled = true;
+        window.clearTimeout(timer);
+        reject(new Error('IndexedDB blocked'));
+      }
+    };
+    req.onsuccess = () => {
+      if (!settled) {
+        settled = true;
+        window.clearTimeout(timer);
+        resolve(req.result);
+      } else {
+        req.result.close();
+      }
+    };
+    req.onerror = () => {
+      if (!settled) {
+        settled = true;
+        window.clearTimeout(timer);
+        reject(req.error ?? new Error('Failed to open DB'));
+      }
+    };
   });
+}
+
+function openDraftsDb(): Promise<IDBDatabase> {
+  return openIdbWithGuard(DB_NAME, STORE_NAME);
+}
+
+function openMediaDb(): Promise<IDBDatabase> {
+  return openIdbWithGuard(MEDIA_DB_NAME, MEDIA_STORE_NAME);
 }
 
 export async function saveCreatorDraft(draft: CreatorDraft): Promise<void> {
@@ -116,4 +159,71 @@ export async function deleteCreatorDraft(draftId: string): Promise<void> {
       reject(tx.error ?? new Error('Failed to delete draft'));
     };
   });
+}
+
+export async function savePublishedMediaBlob(videoId: string, blob: Blob): Promise<void> {
+  try {
+    const db = await openMediaDb();
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(MEDIA_STORE_NAME, 'readwrite');
+      tx.objectStore(MEDIA_STORE_NAME).put({ id: videoId, blob });
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve();
+      };
+    });
+  } catch {
+    // Ignore IndexedDB quota/availability errors
+  }
+}
+
+export async function loadAllPublishedMediaUrls(): Promise<Record<string, string>> {
+  try {
+    const db = await openMediaDb();
+    return await new Promise((resolve) => {
+      const tx = db.transaction(MEDIA_STORE_NAME, 'readonly');
+      const req = tx.objectStore(MEDIA_STORE_NAME).getAll();
+      req.onsuccess = () => {
+        db.close();
+        const rows = (req.result as Array<{ id: string; blob?: Blob }>) || [];
+        const map: Record<string, string> = {};
+        for (const row of rows) {
+          if (row?.id && row.blob instanceof Blob) {
+            map[row.id] = URL.createObjectURL(row.blob);
+          }
+        }
+        resolve(map);
+      };
+      req.onerror = () => {
+        db.close();
+        resolve({});
+      };
+    });
+  } catch {
+    return {};
+  }
+}
+
+export async function deletePublishedMediaBlob(videoId: string): Promise<void> {
+  try {
+    const db = await openMediaDb();
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(MEDIA_STORE_NAME, 'readwrite');
+      tx.objectStore(MEDIA_STORE_NAME).delete(videoId);
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve();
+      };
+    });
+  } catch {
+    // Ignore
+  }
 }

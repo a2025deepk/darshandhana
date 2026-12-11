@@ -108,7 +108,10 @@ export function ProfileView({
   );
 
   const channelVideos = videos.filter(
-    (v) => v.handle === currentChannel?.handle && v.moderationStatus !== 'rejected'
+    (v) =>
+      v.moderationStatus !== 'rejected' &&
+      (v.handle === currentChannel?.handle ||
+        (!isViewingExternal && (v.id.startsWith('upload-') || (authUser && v.ownerUid === authUser.uid))))
   );
   const totalViews = channelVideos.reduce((acc, v) => acc + v.views, 0);
   const totalLikes = channelVideos.reduce(

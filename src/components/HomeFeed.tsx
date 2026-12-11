@@ -6,9 +6,11 @@ import {
   Play,
   Share2,
   Trophy,
+  X,
 } from 'lucide-react';
-import { Fragment, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import {
+  ASSET_IMAGES,
   formatCompactCount,
   VIDEO_CATEGORIES,
 } from '../data/initialData';
@@ -22,6 +24,7 @@ import { WildlifeSeaSection } from './WildlifeSeaSection';
 interface HomeFeedProps {
   videos: VideoItem[];
   allApprovedVideos: VideoItem[];
+  latestPublishedId?: string | null;
   ads: LocalAd[];
   city: string;
   selectedCategory: string;
@@ -41,6 +44,7 @@ interface HomeFeedProps {
 export function HomeFeed({
   videos,
   allApprovedVideos,
+  latestPublishedId = null,
   ads,
   city,
   selectedCategory,
@@ -58,9 +62,41 @@ export function HomeFeed({
 }: HomeFeedProps) {
   const [sortMode, setSortMode] = useState<'top' | 'latest'>('top');
   const [inlinePlayingId, setInlinePlayingId] = useState<string | null>(null);
+  const [topPlayingId, setTopPlayingId] = useState<string | null>(latestPublishedId);
   const [stopMovieSignal, setStopMovieSignal] = useState(0);
   const [stopNatureSignal, setStopNatureSignal] = useState(0);
   const [stopTenMinSignal, setStopTenMinSignal] = useState(0);
+  const pinnedHomeDockRef = useRef<HTMLDivElement | null>(null);
+  const [pinnedHomeHeight, setPinnedHomeHeight] = useState<number>(330);
+
+  // Immediately spotlight & play the freshly published video right at the top of Home!
+  useEffect(() => {
+    if (latestPublishedId) {
+      setTopPlayingId(latestPublishedId);
+      setInlinePlayingId(null);
+      setStopMovieSignal((n) => n + 1);
+      setStopNatureSignal((n) => n + 1);
+      setStopTenMinSignal((n) => n + 1);
+    }
+  }, [latestPublishedId]);
+
+  // All newly published / uploaded videos (Full or Short) shown right at the VERY TOP of Home, newest first!
+  const publishedTopVideos = allApprovedVideos
+    .filter(
+      (v) =>
+        v.id.startsWith('upload-') ||
+        Boolean(v.ownerUid) ||
+        v.id === latestPublishedId ||
+        v.publishedAt === 'Just now'
+    )
+    .sort((a, b) => {
+      if (a.id === latestPublishedId) return -1;
+      if (b.id === latestPublishedId) return 1;
+      const aTs = Number(a.id.replace('upload-', '')) || 0;
+      const bTs = Number(b.id.replace('upload-', '')) || 0;
+      return bTs - aTs;
+    });
+  const publishedTopIdSet = new Set(publishedTopVideos.map((v) => v.id));
 
   // Sort videos: Top Views puts pinned & highest-view videos on top ("sabse jayada video top video jyada")
   const sortedVideos = [...videos].sort((a, b) => {
@@ -95,20 +131,280 @@ export function HomeFeed({
     .sort((a, b) => b.views - a.views)
     .slice(0, 3);
 
-  // Group into pairs of 2 full videos -> 1 Local Ad Banner
+  // Group into pairs of 2 full videos -> 1 Local Ad Banner (exclude ones already spotlighted at top unless My Uploads filter)
+  const feedVideos =
+    selectedCategory === 'My Uploads'
+      ? sortedVideos
+      : sortedVideos.filter((v) => !publishedTopIdSet.has(v.id));
+
   const pairs: VideoItem[][] = [];
-  for (let i = 0; i < sortedVideos.length; i += 2) {
-    pairs.push(sortedVideos.slice(i, i + 2));
+  for (let i = 0; i < feedVideos.length; i += 2) {
+    pairs.push(feedVideos.slice(i, i + 2));
   }
+
+  const activePinnedVideo =
+    publishedTopVideos.find((v) => v.id === topPlayingId) ??
+    sortedVideos.find((v) => v.id === inlinePlayingId) ??
+    null;
+  const activePinnedIsPublished = Boolean(
+    activePinnedVideo && publishedTopIdSet.has(activePinnedVideo.id)
+  );
+
+  // Measure live height of the fixed pinned top video player so spacer leaves ZERO blank white gap!
+  useEffect(() => {
+    if (!activePinnedVideo) return;
+    const node = pinnedHomeDockRef.current;
+    if (!node) return;
+    const update = () => {
+      const h = Math.round(node.getBoundingClientRect().height);
+      if (h > 0) setPinnedHomeHeight(h);
+    };
+    update();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(update);
+      ro.observe(node);
+      return () => ro.disconnect();
+    }
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, [activePinnedVideo, uiVisible]);
 
   return (
     <div className="w-full space-y-0 m-0 p-0">
-      {/* MOVIES Section at the very top of Home Page — 10 Embedded Official YouTube Trailers */}
+      {/* FIXED TOP PINNED PLAYER — Published OR Home Feed Playing Video NEVER Scrolls Away! */}
+      {activePinnedVideo && (
+        <>
+          <div
+            aria-hidden="true"
+            style={{ height: `${pinnedHomeHeight}px` }}
+            className="w-full m-0 p-0 bg-black"
+          />
+          <div
+            ref={pinnedHomeDockRef}
+            data-pinned-dock="true"
+            className={`fixed left-0 right-0 z-30 has-[[data-landscape-stage]]:z-[9998] w-full m-0 p-0 bg-black shadow-xl transition-[top,left] duration-200 ${
+              uiVisible ? 'top-[68px] lg:left-60' : 'top-0 lg:left-0'
+            }`}
+          >
+            <VideoPlayerSurface
+              key={activePinnedVideo.id}
+              video={activePinnedVideo}
+              uiVisible={uiVisible}
+              autoPlay
+              aspectClass="min-h-[272px] sm:min-h-[400px] aspect-[4/3] sm:aspect-video"
+              allowDragResize={false}
+              enableMidRollAd={!activePinnedIsPublished}
+              midRollAdCity={city}
+              onCoinEarned={onCoinEarned}
+            />
+            {(() => {
+              const pinnedLiked = likedIds.has(activePinnedVideo.id);
+              const pinnedLikes = activePinnedVideo.likes + (pinnedLiked ? 1 : 0);
+              return (
+                <div
+                  aria-hidden={!uiVisible}
+                  className={`bg-[#FFF5F7] px-3 py-2 border-b border-[#FECDD3] flex flex-wrap items-center justify-between gap-2 transition-all duration-200 ${
+                    uiVisible
+                      ? 'opacity-100 max-h-28 pointer-events-auto'
+                      : 'opacity-0 max-h-0 py-0 overflow-hidden border-b-0 pointer-events-none'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => onOpenChannel(activePinnedVideo.handle)}
+                    className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer"
+                  >
+                    <div
+                      className="w-8 h-8 rounded-full shrink-0 flex items-center justify-center font-display text-xs font-extrabold text-white"
+                      style={{ backgroundColor: activePinnedVideo.avatarBg }}
+                    >
+                      {activePinnedVideo.avatarInitials}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        {activePinnedIsPublished && (
+                          <span className="px-1.5 py-0.5 rounded bg-[#E11D48] text-white text-[10px] font-extrabold shrink-0">
+                            PUBLISHED
+                          </span>
+                        )}
+                        <span className="font-display text-xs sm:text-sm font-extrabold text-[#4C0519] truncate">
+                          {activePinnedVideo.title}
+                        </span>
+                      </div>
+                      <div className="text-[11px] font-semibold text-[#881337] font-mono-num truncate">
+                        {activePinnedVideo.handle} · {formatCompactCount(activePinnedVideo.views)} views
+                      </div>
+                    </div>
+                  </button>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => onToggleLike(activePinnedVideo.id)}
+                      className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer ${
+                        pinnedLiked ? 'bg-[#E11D48] text-white' : 'bg-[#FFE4E8] text-[#881337]'
+                      }`}
+                    >
+                      <Heart className={`w-3.5 h-3.5 ${pinnedLiked ? 'fill-white' : ''}`} />
+                      <span className="font-mono-num">{formatCompactCount(pinnedLikes)}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onOpenComments(activePinnedVideo)}
+                      className="px-2.5 py-1.5 rounded-lg bg-[#FFE4E8] text-[#881337] text-xs font-bold flex items-center gap-1 cursor-pointer"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      <span className="font-mono-num">{activePinnedVideo.comments.length}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onShareVideo(activePinnedVideo)}
+                      className="px-2.5 py-1.5 rounded-lg bg-[#FFE4E8] text-[#881337] text-xs font-bold flex items-center gap-1 cursor-pointer"
+                    >
+                      <Share2 className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">Share</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onWatchVideo(activePinnedVideo)}
+                      className="px-2.5 py-1.5 rounded-lg bg-[#4C0519] text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
+                    >
+                      <Maximize className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTopPlayingId(null);
+                        setInlinePlayingId(null);
+                      }}
+                      aria-label="Close playing video"
+                      className="px-2.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      <span>Close</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+        </>
+      )}
+
+      {/* NEWLY PUBLISHED VIDEOS RIGHT AT THE VERY TOP OF HOME SCREEN (Full Edge-to-Edge, Zero Gap!) */}
+      {publishedTopVideos.length > 0 && (
+        <section aria-label="Published Videos" className="w-full m-0 p-0 bg-black">
+          <div className="flex items-center justify-between gap-2 px-3 py-2 bg-[#4C0519] text-white">
+            <div className="flex items-center gap-2 text-xs sm:text-sm font-extrabold">
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+              <span>Aapke Published Videos ({publishedTopVideos.length})</span>
+            </div>
+            <span className="text-[11px] font-bold text-rose-200">Live on Home</span>
+          </div>
+          {publishedTopVideos.map((video) => {
+            if (activePinnedVideo?.id === video.id) return null;
+            const isLiked = likedIds.has(video.id);
+            const displayLikes = video.likes + (isLiked ? 1 : 0);
+
+            return (
+              <article
+                key={video.id}
+                className="w-full m-0 p-0 rounded-none overflow-hidden bg-black border-0"
+              >
+                <div className="relative min-h-[280px] sm:min-h-[420px] aspect-[4/3] sm:aspect-video w-full m-0 p-0 rounded-none overflow-hidden bg-black group">
+                  <img
+                    src={video.thumbnail || ASSET_IMAGES.villageDance}
+                    alt={video.title}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-black/25 pointer-events-none"
+                  />
+                  <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2">
+                    <span className="px-2.5 py-1 rounded-lg bg-[#E11D48] text-white text-[11px] font-extrabold shadow-md">
+                      NEW · Published ({video.format === 'short' ? 'Short' : 'Video'})
+                    </span>
+                    <span className="font-mono-num text-[11px] font-bold text-white bg-black/60 backdrop-blur-sm px-2.5 py-1 rounded-lg">
+                      {video.durationLabel} · {formatCompactCount(video.views)} views
+                    </span>
+                  </div>
+
+                  <div className="absolute inset-0 flex items-center justify-center">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStopMovieSignal((n) => n + 1);
+                        setStopNatureSignal((n) => n + 1);
+                        setStopTenMinSignal((n) => n + 1);
+                        setInlinePlayingId(null);
+                        setTopPlayingId(video.id);
+                      }}
+                      aria-label={`Play ${video.title}`}
+                      className="w-16 h-16 rounded-full bg-[#E11D48]/95 hover:bg-[#BE123C] text-white shadow-2xl flex items-center justify-center transition-transform hover:scale-105 active:scale-95 cursor-pointer"
+                    >
+                      <Play className="w-7 h-7 fill-white ml-1" />
+                    </button>
+                  </div>
+
+                  <div className="absolute right-2.5 bottom-3 flex flex-col items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onToggleLike(video.id)}
+                      className="flex flex-col items-center gap-0.5 min-w-[44px] min-h-[42px] justify-center text-white cursor-pointer"
+                    >
+                      <Heart
+                        className={`w-6 h-6 drop-shadow ${
+                          isLiked ? 'fill-[#FB7185] text-[#FB7185]' : 'fill-white/90 text-white'
+                        }`}
+                      />
+                      <span className="font-mono-num text-[11px] font-bold drop-shadow">
+                        {formatCompactCount(displayLikes)}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onOpenComments(video)}
+                      className="flex flex-col items-center gap-0.5 min-w-[44px] min-h-[42px] justify-center text-white cursor-pointer"
+                    >
+                      <MessageCircle className="w-6 h-6 fill-white/90 text-white drop-shadow" />
+                      <span className="font-mono-num text-[11px] font-bold drop-shadow">
+                        {video.comments.length}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onShareVideo(video)}
+                      className="flex flex-col items-center gap-0.5 min-w-[44px] min-h-[42px] justify-center text-white cursor-pointer"
+                    >
+                      <Share2 className="w-5 h-5 text-white drop-shadow" />
+                      <span className="text-[11px] font-bold drop-shadow">Share</span>
+                    </button>
+                  </div>
+
+                  <div className="absolute left-3 right-16 bottom-3">
+                    <div className="font-display text-sm sm:text-base font-extrabold text-white drop-shadow truncate">
+                      {video.title}
+                    </div>
+                    <p className="text-xs text-rose-50/95 line-clamp-2 drop-shadow mt-0.5">
+                      {video.handle} · {video.caption}
+                    </p>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </section>
+      )}
+
+      {/* MOVIES Section — 10 Embedded Official YouTube Trailers */}
       <MoviesSection
         uiVisible={uiVisible}
         stopSignal={stopMovieSignal}
         onPlaybackStart={() => {
           setInlinePlayingId(null);
+          setTopPlayingId(null);
           setStopNatureSignal((n) => n + 1);
           setStopTenMinSignal((n) => n + 1);
         }}
@@ -116,9 +412,11 @@ export function HomeFeed({
 
       {/* GAYA KA LAST TRAIN - 10 MINUTE Video + Synchronized Bhajan/Music Sound Player */}
       <TenMinFeatureSection
+        uiVisible={uiVisible}
         stopSignal={stopTenMinSignal}
         onPlaybackStart={() => {
           setInlinePlayingId(null);
+          setTopPlayingId(null);
           setStopMovieSignal((n) => n + 1);
           setStopNatureSignal((n) => n + 1);
         }}
@@ -131,6 +429,7 @@ export function HomeFeed({
         stopSignal={stopNatureSignal}
         onPlaybackStart={() => {
           setInlinePlayingId(null);
+          setTopPlayingId(null);
           setStopMovieSignal((n) => n + 1);
           setStopTenMinSignal((n) => n + 1);
         }}
@@ -198,106 +497,6 @@ export function HomeFeed({
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_310px] gap-0 xl:gap-5 items-start">
         {/* FULL EDGE-TO-EDGE VIDEO COLUMN — 0px Left/Right Gap, 0px Gap Between Two Videos! */}
         <div className="w-full space-y-0 m-0 p-0">
-          {/* PINNED ACTIVE LONG VIDEO + PINNED AD DIRECTLY BELOW IT */}
-          {(() => {
-            const activeInlineVideo = sortedVideos.find((v) => v.id === inlinePlayingId);
-            if (!activeInlineVideo) return null;
-            const activeLiked = likedIds.has(activeInlineVideo.id);
-            const activeLikes = activeInlineVideo.likes + (activeLiked ? 1 : 0);
-            const pinnedAd = ads[0];
-            return (
-              <div
-                className={`sticky z-30 w-full m-0 p-0 bg-black transition-[top] duration-200 ${
-                  uiVisible ? 'top-[64px]' : 'top-0'
-                }`}
-              >
-                <div className="w-full m-0 p-0 rounded-none overflow-hidden bg-black">
-                  <VideoPlayerSurface
-                    video={activeInlineVideo}
-                    uiVisible={uiVisible}
-                    autoPlay
-                    aspectClass="min-h-[280px] sm:min-h-[420px] aspect-[4/3] sm:aspect-video"
-                    allowDragResize
-                    enableMidRollAd
-                    midRollAdCity={city}
-                    onCoinEarned={onCoinEarned}
-                  />
-                  <div
-                    aria-hidden={!uiVisible}
-                    className={`bg-[#FFF5F7] px-3 py-2 flex flex-wrap items-center justify-between gap-2 transition-all duration-200 ${
-                      uiVisible
-                        ? 'opacity-100 max-h-28 pointer-events-auto'
-                        : 'opacity-0 max-h-0 py-0 overflow-hidden border-t-0 pointer-events-none'
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => onOpenChannel(activeInlineVideo.handle)}
-                      className="flex items-center gap-2 min-w-0 text-left cursor-pointer"
-                    >
-                      <div
-                        className="w-8 h-8 rounded-full shrink-0 flex items-center justify-center font-display text-xs font-extrabold text-white"
-                        style={{ backgroundColor: activeInlineVideo.avatarBg }}
-                      >
-                        {activeInlineVideo.avatarInitials}
-                      </div>
-                      <div className="min-w-0">
-                        <div className="font-display text-xs sm:text-sm font-extrabold text-[#4C0519] truncate">
-                          {activeInlineVideo.title}
-                        </div>
-                        <div className="text-[11px] font-semibold text-[#881337] font-mono-num truncate">
-                          {activeInlineVideo.handle} · {formatCompactCount(activeInlineVideo.views)} views
-                        </div>
-                      </div>
-                    </button>
-
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => onToggleLike(activeInlineVideo.id)}
-                        className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer ${
-                          activeLiked ? 'bg-[#E11D48] text-white' : 'bg-[#FFE4E8] text-[#881337]'
-                        }`}
-                      >
-                        <Heart className={`w-3.5 h-3.5 ${activeLiked ? 'fill-white' : ''}`} />
-                        <span className="font-mono-num">{formatCompactCount(activeLikes)}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onOpenComments(activeInlineVideo)}
-                        className="px-2.5 py-1.5 rounded-lg bg-[#FFE4E8] text-[#881337] text-xs font-bold flex items-center gap-1 cursor-pointer"
-                      >
-                        <MessageCircle className="w-3.5 h-3.5" />
-                        <span className="font-mono-num">{activeInlineVideo.comments.length}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onWatchVideo(activeInlineVideo)}
-                        className="px-2.5 py-1.5 rounded-lg bg-[#4C0519] text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
-                      >
-                        <Maximize className="w-3.5 h-3.5" />
-                        <span>Watch</span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Pinned Ad directly beneath the playing long video */}
-                {pinnedAd && (
-                  <div className="w-full m-0 p-0">
-                    <LocalAdBanner
-                      ad={pinnedAd}
-                      city={city}
-                      variant="slim"
-                      positionLabel="Pinned Below Video"
-                      uiVisible={uiVisible}
-                      onAction={onAdAction}
-                    />
-                  </div>
-                )}
-              </div>
-            );
-          })()}
 
           {sortedVideos.length === 0 ? (
             <div className="bg-[#FFF5F7] p-8 text-center">
@@ -371,6 +570,7 @@ export function HomeFeed({
                                   setStopMovieSignal((n) => n + 1);
                                   setStopNatureSignal((n) => n + 1);
                                   setStopTenMinSignal((n) => n + 1);
+                                  setTopPlayingId(null);
                                   setInlinePlayingId(video.id);
                                 }}
                                 aria-label={`Play ${video.title}`}

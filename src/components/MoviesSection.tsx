@@ -8,6 +8,7 @@ import {
   RotateCw,
   Send,
   Share2,
+  X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { formatCompactCount } from '../data/initialData';
@@ -182,6 +183,8 @@ export function MoviesSection({
 
   const railRef = useRef<HTMLDivElement | null>(null);
   const playerBoxRef = useRef<HTMLDivElement | null>(null);
+  const pinnedDockRef = useRef<HTMLDivElement | null>(null);
+  const [pinnedHeight, setPinnedHeight] = useState<number>(280);
 
   // Rotate button (works even when Phone Auto-Rotate is OFF!) + Pull-only 2-finger pinch zoom
   const {
@@ -212,6 +215,25 @@ export function MoviesSection({
       setIsPlaying(false);
     }
   }, [stopSignal]);
+
+  // Measure exact live height of the fixed pinned movie player so spacer leaves ZERO blank white gap!
+  useEffect(() => {
+    if (!isPlaying || isLandscapeFullscreen) return;
+    const node = pinnedDockRef.current;
+    if (!node) return;
+    const update = () => {
+      const h = Math.round(node.getBoundingClientRect().height);
+      if (h > 0) setPinnedHeight(h);
+    };
+    update();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(update);
+      ro.observe(node);
+      return () => ro.disconnect();
+    }
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, [isPlaying, isLandscapeFullscreen]);
 
   const startPlayback = () => {
     setIsPlaying(true);
@@ -322,13 +344,22 @@ export function MoviesSection({
         </div>
       )}
 
-      {/* Full Edge-to-Edge Wall-to-Wall Video Player (0px Left/Right Gap, Margin, Padding, Zero Blank Gap) */}
+      {/* Full Edge-to-Edge Wall-to-Wall Video Player — FIXED Pinned at Top While Scrolling (Never Hides, Zero White Gap!) */}
       <div className="w-full m-0 p-0 bg-[#FFF5F7]">
+        {isPlaying && !isLandscapeFullscreen && (
+          <div
+            aria-hidden="true"
+            style={{ height: `${pinnedHeight}px` }}
+            className="w-full m-0 p-0 bg-black"
+          />
+        )}
         <div
+          ref={pinnedDockRef}
+          data-pinned-dock={isPlaying && !isLandscapeFullscreen ? 'true' : undefined}
           className={
             isPlaying && !isLandscapeFullscreen
-              ? `sticky z-30 w-full m-0 p-0 bg-black shadow-lg transition-[top] duration-200 ${
-                  uiVisible ? 'top-[68px]' : 'top-0'
+              ? `fixed left-0 right-0 z-30 w-full m-0 p-0 bg-black shadow-xl transition-[top,left] duration-200 ${
+                  uiVisible ? 'top-[68px] lg:left-60' : 'top-0 lg:left-0'
                 }`
               : 'relative w-full m-0 p-0 bg-black'
           }
@@ -419,6 +450,23 @@ export function MoviesSection({
                     className="absolute bottom-[15px] right-[15px] bg-[#ff5722] hover:bg-[#e64a19] text-white border-0 px-[18px] py-[10px] rounded-[20px] text-xs sm:text-sm font-bold shadow-lg z-20 cursor-pointer active:scale-95 transition-transform"
                   >
                     Full Screen
+                  </button>
+                )}
+
+                {/* Compact Close/Unpin Button while playing pinned at top */}
+                {isPlaying && !isLandscapeFullscreen && uiVisible && (
+                  <button
+                    type="button"
+                    data-interactive="true"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setIsPlaying(false);
+                    }}
+                    aria-label="Stop and unpin playing movie"
+                    className="absolute top-2.5 right-2.5 z-20 px-2.5 py-1.5 rounded-xl bg-black/75 hover:bg-[#E11D48] text-white text-xs font-extrabold flex items-center gap-1 shadow-md cursor-pointer transition-colors"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    <span>Close</span>
                   </button>
                 )}
               </div>

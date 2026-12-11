@@ -15,6 +15,7 @@ import { WatchView } from './components/WatchView';
 import { WeatherModal } from './components/WeatherModal';
 import { DEFAULT_APP_SETTINGS } from './data/festivalThemes';
 import {
+  ASSET_IMAGES,
   DEFAULT_WEATHER,
   INITIAL_CHANNELS,
   INITIAL_VIDEOS,
@@ -51,6 +52,10 @@ import {
   updateVideoLikeInCloud,
 } from './services/firestoreService';
 import {
+  deletePublishedMediaBlob,
+  loadAllPublishedMediaUrls,
+} from './services/draftStorage';
+import {
   AppSettings,
   ClaimedOffer,
   CommentItem,
@@ -73,6 +78,7 @@ const STORAGE_KEYS = {
   channels: 'darshandhana_channels_v2',
   giveaways: 'darshandhana_giveaways_v2',
   appSettings: 'darshandhana_app_settings_v1',
+  uploadedVideos: 'darshandhana_uploaded_videos_v1',
 } as const;
 
 function readJson<T>(key: string, fallback: T): T {
@@ -121,9 +127,15 @@ export default function App() {
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [firestoreOnline, setFirestoreOnline] = useState(false);
 
-  // Local + Cloud State
-  const [localVideos, setLocalVideos] = useState<VideoItem[]>(INITIAL_VIDEOS);
+  // Local + Cloud State (preserve user-published videos across page reloads!)
+  const [localVideos, setLocalVideos] = useState<VideoItem[]>(() => {
+    const savedUploads = readJson<VideoItem[]>(STORAGE_KEYS.uploadedVideos, []);
+    const seen = new Set(savedUploads.map((v) => v.id));
+    return [...savedUploads, ...INITIAL_VIDEOS.filter((v) => !seen.has(v.id))];
+  });
   const [cloudVideos, setCloudVideos] = useState<VideoItem[]>([]);
+  const [publishedMediaUrls, setPublishedMediaUrls] = useState<Record<string, string>>({});
+  const [latestPublishedId, setLatestPublishedId] = useState<string | null>(null);
   const [cloudCommentsMap, setCloudCommentsMap] = useState<Record<string, CommentItem[]>>({});
 
   const [localChannels, setLocalChannels] = useState<CreatorChannel[]>(() =>
@@ -166,6 +178,23 @@ export default function App() {
   const localBlobUrlsRef = useRef<Map<string, string>>(new Map());
   const skipNextProfileSyncRef = useRef<boolean>(false);
   const profileHydratedRef = useRef<boolean>(false);
+
+  // Hydrate persisted recorded/uploaded video blobs from IndexedDB on app start
+  useEffect(() => {
+    let active = true;
+    void loadAllPublishedMediaUrls().then((urlMap) => {
+      if (!active) return;
+      Object.entries(urlMap).forEach(([id, url]) => {
+        if (!localBlobUrlsRef.current.has(id)) {
+          localBlobUrlsRef.current.set(id, url);
+        }
+      });
+      setPublishedMediaUrls(urlMap);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Modals / Drawers
   const [weatherModalOpen, setWeatherModalOpen] = useState(false);
@@ -413,6 +442,27 @@ export default function App() {
     } catch {
       // Ignore storage quota errors
     }
+    // Persist user-published videos in its own try/catch so custom thumbnails can never block saving
+    try {
+      const userUploadsToSave = localVideos
+        .filter((v) => v.id.startsWith('upload-'))
+        .map((v) => ({
+          ...v,
+          videoUrl: v.videoUrl?.startsWith('blob:') ? undefined : v.videoUrl,
+        }));
+      try {
+        window.localStorage.setItem(STORAGE_KEYS.uploadedVideos, JSON.stringify(userUploadsToSave));
+      } catch {
+        // Fallback if a large base64 thumbnail exceeded localStorage quota
+        const compactUploads = userUploadsToSave.map((v) => ({
+          ...v,
+          thumbnail: v.thumbnail.startsWith('data:') ? ASSET_IMAGES.villageDance : v.thumbnail,
+        }));
+        window.localStorage.setItem(STORAGE_KEYS.uploadedVideos, JSON.stringify(compactUploads));
+      }
+    } catch {
+      // Ignore
+    }
   }, [
     weather,
     coins,
@@ -423,6 +473,7 @@ export default function App() {
     localChannels,
     localGiveaways,
     appSettings,
+    localVideos,
   ]);
 
   // Apply dynamic Owner Theme & Hindu Festival Colours live across the entire app
@@ -440,23 +491,39 @@ export default function App() {
     }
   }, [appSettings]);
 
-  // Merge Cloud + Local Videos (cloud takes precedence by ID; preserve session blob URLs & live comments)
+  // Merge Cloud + Local Videos (preserve session/IndexedDB blob URLs, custom thumbnails & live comments)
   const videos = useMemo(() => {
     const mergedMap = new Map<string, VideoItem>();
     for (const v of cloudVideos) {
+      const localMatch = localVideos.find((lv) => lv.id === v.id);
+      const preferredThumb = localMatch?.thumbnail?.startsWith('data:')
+        ? localMatch.thumbnail
+        : v.thumbnail || localMatch?.thumbnail || ASSET_IMAGES.villageDance;
       mergedMap.set(v.id, {
         ...v,
-        videoUrl: localBlobUrlsRef.current.get(v.id) ?? v.videoUrl,
+        videoUrl:
+          localBlobUrlsRef.current.get(v.id) ??
+          publishedMediaUrls[v.id] ??
+          v.videoUrl ??
+          localMatch?.videoUrl,
+        thumbnail: preferredThumb,
         comments: cloudCommentsMap[v.id] ?? v.comments,
       });
     }
     for (const v of localVideos) {
       if (!mergedMap.has(v.id)) {
-        mergedMap.set(v.id, v);
+        mergedMap.set(v.id, {
+          ...v,
+          thumbnail: v.thumbnail || ASSET_IMAGES.villageDance,
+          videoUrl:
+            localBlobUrlsRef.current.get(v.id) ??
+            publishedMediaUrls[v.id] ??
+            v.videoUrl,
+        });
       }
     }
     return Array.from(mergedMap.values());
-  }, [cloudVideos, localVideos, cloudCommentsMap]);
+  }, [cloudVideos, localVideos, cloudCommentsMap, publishedMediaUrls]);
 
   // Merge Cloud + Local Channels (attach private email/phone ONLY to current user's channels)
   const channels = useMemo(() => {
@@ -672,35 +739,38 @@ export default function App() {
     (newVideo: VideoItem) => {
       if (newVideo.videoUrl) {
         localBlobUrlsRef.current.set(newVideo.id, newVideo.videoUrl);
+        setPublishedMediaUrls((prev) => ({ ...prev, [newVideo.id]: newVideo.videoUrl! }));
       }
       const enriched: VideoItem = {
         ...newVideo,
         ownerUid: authUser?.uid,
       };
       setLocalVideos((prev) => [enriched, ...prev]);
+      setLatestPublishedId(enriched.id);
       setWatchingVideoId(null);
-      setActiveTab(newVideo.format === 'short' ? 'shorts' : 'home');
+      setViewingChannelHandle(null);
+      setActiveTab('home');
       setSelectedCategory('All');
+      setSearchQuery('');
+      setUiVisible(true);
+      setNavDockOpen(true);
+      window.scrollTo(0, 0);
+      window.requestAnimationFrame(() => window.scrollTo(0, 0));
+      window.setTimeout(() => window.scrollTo(0, 0), 80);
 
       if (authUser) {
         void publishVideoToCloud(authUser.uid, enriched)
           .then(() =>
-            showToast(
-              `${newVideo.format === 'short' ? '9:16 Short' : '16:9 Full Video'} saved to Firebase!`
-            )
+            showToast('Video publish ho gaya! Home screen par sabse upar chal raha hai.')
           )
           .catch(() =>
-            showToast(
-              `${newVideo.format === 'short' ? '9:16 Short' : '16:9 Full Video'} published locally!`
-            )
+            showToast('Video publish ho gaya! Home screen par sabse upar chal raha hai.')
           );
       } else {
-        showToast(
-          `${newVideo.format === 'short' ? '9:16 Short' : '16:9 Full Video'} published! Sign in with Google to sync to cloud.`
-        );
+        showToast('Video publish ho gaya! Home screen par sabse upar chal raha hai.');
       }
     },
-    [authUser, showToast]
+    [authUser, setUiVisible, showToast]
   );
 
   const handlePolicyViolation = useCallback(
@@ -786,13 +856,15 @@ export default function App() {
   const handleDeleteVideo = useCallback(
     (videoId: string) => {
       setLocalVideos((prev) => prev.filter((v) => v.id !== videoId));
+      void deletePublishedMediaBlob(videoId);
+      if (latestPublishedId === videoId) setLatestPublishedId(null);
       if (watchingVideoId === videoId) setWatchingVideoId(null);
       if (cloudVideoIdSet.has(videoId)) {
         void deleteVideoInCloud(videoId).catch(() => {});
       }
       showToast('Video deleted permanently');
     },
-    [watchingVideoId, cloudVideoIdSet, showToast]
+    [latestPublishedId, watchingVideoId, cloudVideoIdSet, showToast]
   );
 
   const handleWarnChannel = useCallback(
@@ -1506,6 +1578,7 @@ export default function App() {
           <HomeFeed
             videos={fullVideos}
             allApprovedVideos={approvedVideos}
+            latestPublishedId={latestPublishedId}
             ads={LOCAL_ADS}
             city={weather.city}
             selectedCategory={selectedCategory}

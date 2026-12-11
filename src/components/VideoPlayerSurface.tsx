@@ -104,7 +104,7 @@ export function VideoPlayerSurface({
   const isLongVideo = video.format === 'full';
   const adPlaying = activeMidRollAd !== null && adRemainingSec > 0;
   const externalVideoLink =
-    video.videoUrl && /^https?:\/\//i.test(video.videoUrl.trim())
+    video.videoUrl && /^(https?:|blob:|data:video)/i.test(video.videoUrl.trim())
       ? video.videoUrl.trim()
       : undefined;
 
@@ -518,6 +518,7 @@ export function VideoPlayerSurface({
             poster={video.thumbnail}
             preload="auto"
             autoPlay={autoPlay}
+            muted={effectiveMainMuted}
             loop
             playsInline
             disablePictureInPicture

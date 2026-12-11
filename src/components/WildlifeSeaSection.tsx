@@ -198,12 +198,12 @@ export function WildlifeSeaSection({
 
   return (
     <div className="w-full space-y-0 m-0 p-0">
-      {/* Pinned Top Direct MP4 Player — Full Edge-to-Edge Wall-to-Wall */}
+      {/* Pinned Top Direct MP4 Player — Full Edge-to-Edge Wall-to-Wall, Never Scrolls Away */}
       {activeVideo && (
         <div
           data-pinned-dock="true"
-          className={`fixed left-0 right-0 z-30 w-full m-0 p-0 bg-black shadow-xl transition-[top,left] duration-200 ${
-            uiVisible ? 'top-[64px] lg:left-60' : 'top-0 lg:left-0'
+          className={`fixed left-0 right-0 z-30 has-[[data-landscape-stage]]:z-[9998] w-full m-0 p-0 bg-black shadow-xl transition-[top,left] duration-200 ${
+            uiVisible ? 'top-[68px] lg:left-60' : 'top-0 lg:left-0'
           }`}
         >
           <div className="w-full m-0 p-0 bg-black">
