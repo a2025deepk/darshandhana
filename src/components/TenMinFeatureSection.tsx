@@ -200,8 +200,8 @@ export function TenMinFeatureSection({
         </button>
       </div>
 
-      {/* Centered 10-Minute Player Card (max-w-[600px] just like requested!) */}
-      <div className="max-w-[600px] mx-auto bg-black text-white rounded-2xl p-3 space-y-3 shadow-xl border border-[#FDA4AF]/40">
+      {/* Bigger 10-Minute Player Card */}
+      <div className="max-w-3xl mx-auto bg-black text-white rounded-2xl p-2 sm:p-3 space-y-3 shadow-xl border border-[#FDA4AF]/40">
         <div
           ref={stageContainerRef}
           data-interactive="true"
@@ -216,7 +216,7 @@ export function TenMinFeatureSection({
           className={
             isLandscapeFullscreen && !iframeOwnsFullscreen
               ? 'bg-black flex items-center justify-center overflow-hidden'
-              : 'relative aspect-video w-full rounded-xl bg-black overflow-hidden flex items-center justify-center'
+              : 'relative min-h-[260px] sm:min-h-[380px] aspect-[4/3] sm:aspect-video w-full rounded-xl bg-black overflow-hidden flex items-center justify-center'
           }
         >
           <div
@@ -238,7 +238,7 @@ export function TenMinFeatureSection({
               disablePictureInPicture
               disableRemotePlayback
               preload="metadata"
-              className="w-full h-full object-contain object-center bg-black block transition-transform duration-150"
+              className={`w-full h-full ${isLandscapeFullscreen ? 'object-contain' : 'object-cover'} object-center bg-black block transition-transform duration-150`}
               style={mediaTransform ? { transform: mediaTransform } : undefined}
             />
 

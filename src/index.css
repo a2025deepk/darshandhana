@@ -195,6 +195,7 @@ html[data-video-fullscreen="true"] body {
 
 html[data-video-fullscreen="true"] header,
 html[data-video-fullscreen="true"] nav[aria-label="Mobile navigation"],
+html[data-video-fullscreen="true"] [data-robot-dock="true"],
 html[data-video-fullscreen="true"] aside,
 html[data-video-fullscreen="true"] [role="status"] {
   display: none !important;

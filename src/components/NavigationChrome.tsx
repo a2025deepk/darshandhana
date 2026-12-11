@@ -1,11 +1,13 @@
-import { Clapperboard, Home, Plus, ShoppingBag, User } from 'lucide-react';
+import { Bot, Clapperboard, Home, Plus, ShoppingBag, User } from 'lucide-react';
 import { TabId } from '../types';
 
 interface NavigationChromeProps {
   activeTab: TabId;
   uiVisible: boolean;
+  navDockOpen: boolean;
   isOwnerAuthenticated: boolean;
   onSelectTab: (tab: TabId) => void;
+  onToggleNavDock: () => void;
 }
 
 const MOBILE_NAV_ITEMS: Array<{
@@ -23,18 +25,21 @@ const MOBILE_NAV_ITEMS: Array<{
 export function NavigationChrome({
   activeTab,
   uiVisible,
+  navDockOpen,
   onSelectTab,
+  onToggleNavDock,
 }: NavigationChromeProps) {
   const desktopNavItems = MOBILE_NAV_ITEMS;
+  const showButtons = uiVisible && navDockOpen;
 
   return (
     <>
-      {/* Desktop Left Navigation Rail */}
+      {/* Desktop Left Navigation Rail (toggles smoothly via Robot button!) */}
       <aside
-        aria-hidden={!uiVisible}
+        aria-hidden={!showButtons}
         style={{ backgroundColor: 'color-mix(in srgb, var(--dd-surface, #FFF3F5) 95%, transparent)' }}
         className={`hidden lg:flex fixed top-20 left-5 bottom-5 z-30 w-52 flex-col justify-between rounded-3xl backdrop-blur-md border border-black/10 shadow-[0_12px_28px_rgba(0,0,0,0.1)] p-3.5 transition-all duration-200 ease-out ${
-          uiVisible
+          showButtons
             ? 'opacity-100 translate-x-0 pointer-events-auto'
             : 'opacity-0 -translate-x-full pointer-events-none'
         }`}
@@ -73,72 +78,127 @@ export function NavigationChrome({
         </nav>
 
         <div className="rounded-2xl bg-[#FFF8F9] border border-[#FECDD3] p-3.5 text-xs text-[#7A1B35] leading-relaxed">
-          <p className="font-display font-bold text-[#4C0519] mb-1">Clean Screen Mode</p>
+          <p className="font-display font-bold text-[#4C0519] mb-1">Robot Button</p>
           <p>
-            <strong className="text-[#BE123C]">1 Tap</strong> hides all buttons (video keeps playing).{' '}
-            <strong className="text-[#BE123C]">2 Taps</strong> restores buttons.
+            Niche right me <strong className="text-[#BE123C]">Robot button</strong> 1 baar dabane par saare buttons gayab honge, 2nd tap par wapas aa jayenge.
           </p>
         </div>
       </aside>
 
-      {/* Mobile & Tablet Fixed Floating Bottom Tab Bar */}
+      {/* Mobile & Tablet Unified Robot Dock: All 5 Bottom Buttons tuck cleanly inside the Robot Button! */}
       <nav
         aria-label="Mobile navigation"
-        aria-hidden={!uiVisible}
-        className={`lg:hidden fixed bottom-2.5 left-3 right-3 z-40 transition-all duration-200 ease-out ${
-          uiVisible
-            ? 'opacity-100 translate-y-0 pointer-events-auto'
-            : 'opacity-0 translate-y-[120%] pointer-events-none'
-        }`}
+        data-robot-dock="true"
+        className="lg:hidden fixed bottom-3 left-2.5 right-2.5 z-40 pointer-events-none flex items-center justify-end"
       >
         <div
-          style={{ backgroundColor: 'color-mix(in srgb, var(--dd-surface, #FFF3F5) 95%, transparent)' }}
-          className="mx-auto max-w-md rounded-2xl backdrop-blur-md border border-black/10 shadow-[0_10px_28px_rgba(0,0,0,0.16)] grid grid-cols-5 items-center h-16 px-1"
+          style={{
+            backgroundColor: showButtons
+              ? 'color-mix(in srgb, var(--dd-surface, #FFF3F5) 96%, transparent)'
+              : 'transparent',
+          }}
+          className={`pointer-events-auto flex items-center justify-end transition-all duration-200 ease-out ${
+            showButtons
+              ? 'w-full max-w-md mx-auto rounded-2xl backdrop-blur-md border border-black/10 shadow-[0_10px_28px_rgba(0,0,0,0.18)] h-16 pl-1 pr-1.5 gap-0.5'
+              : 'w-auto ml-auto rounded-full'
+          }`}
         >
-          {MOBILE_NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const isActive = activeTab === item.id;
-            const isCreate = item.id === 'create';
+          {/* All 5 Navigation Buttons — collapse completely into Robot button on 1st tap, expand back on 2nd tap */}
+          {showButtons && (
+            <div className="flex-1 grid grid-cols-5 items-center">
+              {MOBILE_NAV_ITEMS.map((item) => {
+                const Icon = item.icon;
+                const isActive = activeTab === item.id;
+                const isCreate = item.id === 'create';
 
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => onSelectTab(item.id)}
-                className="flex flex-col items-center justify-center min-h-[48px] gap-0.5 cursor-pointer group"
-              >
-                {isCreate ? (
-                  <span
-                    style={{ backgroundColor: 'var(--dd-accent, #E11D48)' }}
-                    className={`w-9 h-9 rounded-full flex items-center justify-center transition-transform group-active:scale-95 text-white ${
-                      isActive ? 'shadow-md ring-2 ring-black/20' : 'shadow-sm'
-                    }`}
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => onSelectTab(item.id)}
+                    className="flex flex-col items-center justify-center min-h-[48px] gap-0.5 cursor-pointer group"
                   >
-                    <Icon className="w-5 h-5 stroke-[2.5]" />
-                  </span>
-                ) : (
-                  <Icon
-                    style={isActive ? { color: 'var(--dd-accent, #E11D48)' } : undefined}
-                    className={`w-5 h-5 transition-colors ${
-                      isActive
-                        ? 'stroke-[2.4]'
-                        : 'text-[#6B122B] stroke-[2]'
-                    }`}
-                  />
-                )}
-                <span
-                  style={isActive ? { color: 'var(--dd-accent, #E11D48)' } : undefined}
-                  className={`text-[10px] font-bold tracking-tight whitespace-nowrap ${
-                    isActive ? '' : 'text-[#6B122B]'
-                  }`}
-                >
-                  {item.label}
-                </span>
-              </button>
-            );
-          })}
+                    {isCreate ? (
+                      <span
+                        style={{ backgroundColor: 'var(--dd-accent, #E11D48)' }}
+                        className={`w-9 h-9 rounded-full flex items-center justify-center transition-transform group-active:scale-95 text-white ${
+                          isActive ? 'shadow-md ring-2 ring-black/20' : 'shadow-sm'
+                        }`}
+                      >
+                        <Icon className="w-5 h-5 stroke-[2.5]" />
+                      </span>
+                    ) : (
+                      <Icon
+                        style={isActive ? { color: 'var(--dd-accent, #E11D48)' } : undefined}
+                        className={`w-5 h-5 transition-colors ${
+                          isActive
+                            ? 'stroke-[2.4]'
+                            : 'text-[#6B122B] stroke-[2]'
+                        }`}
+                      />
+                    )}
+                    <span
+                      style={isActive ? { color: 'var(--dd-accent, #E11D48)' } : undefined}
+                      className={`text-[10px] font-bold tracking-tight whitespace-nowrap ${
+                        isActive ? '' : 'text-[#6B122B]'
+                      }`}
+                    >
+                      {item.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Master Robot Toggle Button: 1st tap hides all buttons, 2nd tap brings all buttons back! */}
+          <button
+            type="button"
+            data-interactive="true"
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleNavDock();
+            }}
+            aria-label={showButtons ? 'Hide buttons' : 'Show buttons'}
+            title={showButtons ? 'Buttons chhupayein' : 'Buttons wapas layein'}
+            style={{
+              backgroundColor: showButtons ? '#4C0519' : 'var(--dd-accent, #E11D48)',
+            }}
+            className={`shrink-0 flex flex-col items-center justify-center text-white shadow-[0_8px_22px_rgba(0,0,0,0.3)] border-2 border-white/85 active:scale-90 transition-all duration-200 cursor-pointer ${
+              showButtons
+                ? 'w-12 h-12 rounded-xl'
+                : 'w-13 h-13 rounded-full ring-4 ring-black/15'
+            }`}
+          >
+            <Bot className={showButtons ? 'w-5 h-5' : 'w-6 h-6'} />
+            <span className="text-[8px] font-extrabold leading-none mt-0.5 tracking-tight">
+              {showButtons ? 'Hide' : 'Menu'}
+            </span>
+          </button>
         </div>
       </nav>
+
+      {/* Desktop Floating Robot Toggle Button (bottom-right) */}
+      <button
+        type="button"
+        data-robot-dock="true"
+        data-interactive="true"
+        onClick={(e) => {
+          e.stopPropagation();
+          onToggleNavDock();
+        }}
+        aria-label={showButtons ? 'Hide navigation buttons' : 'Show navigation buttons'}
+        title={showButtons ? 'Buttons chhupayein' : 'Buttons wapas layein'}
+        style={{
+          backgroundColor: showButtons ? '#4C0519' : 'var(--dd-accent, #E11D48)',
+        }}
+        className="hidden lg:flex fixed bottom-5 right-5 z-40 w-13 h-13 rounded-full text-white border-2 border-white/85 shadow-[0_10px_26px_rgba(0,0,0,0.28)] flex-col items-center justify-center active:scale-95 transition-transform cursor-pointer"
+      >
+        <Bot className="w-6 h-6" />
+        <span className="text-[8px] font-extrabold leading-none mt-0.5">
+          {showButtons ? 'Hide' : 'Menu'}
+        </span>
+      </button>
     </>
   );
 }

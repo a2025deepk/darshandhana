@@ -119,7 +119,7 @@ export function WatchView({
                 video={video}
                 uiVisible={uiVisible}
                 autoPlay
-                aspectClass="aspect-video"
+                aspectClass="min-h-[268px] sm:min-h-[400px] aspect-[4/3] sm:aspect-video"
                 allowDragResize
                 enableMidRollAd
                 midRollAdCity={city}

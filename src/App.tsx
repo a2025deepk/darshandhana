@@ -192,7 +192,17 @@ export default function App() {
     weatherModalOpen || commentVideoId !== null || shareVideo !== null || ownerUnlockOpen;
 
   // Core 1-tap hide all buttons, 2-tap restore all buttons (video stays playing!)
-  const { uiVisible, feedback, screenTouchProps } = useImmersiveTouch({ modalOpen });
+  const { uiVisible, setUiVisible, feedback, screenTouchProps } = useImmersiveTouch({ modalOpen });
+  const [navDockOpen, setNavDockOpen] = useState(true);
+
+  const handleToggleNavDock = useCallback(() => {
+    if (!uiVisible) {
+      setUiVisible(true);
+      setNavDockOpen(true);
+      return;
+    }
+    setNavDockOpen((prev) => !prev);
+  }, [uiVisible, setUiVisible]);
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -1392,18 +1402,24 @@ export default function App() {
         onGoHome={() => handleSelectTab('home')}
       />
 
-      {/* Responsive Bottom Tab Bar (mobile/tablet) + Left Rail (desktop) */}
+      {/* Responsive Robot-Docked Bottom Tab Bar (mobile/tablet) + Left Rail (desktop) */}
       <NavigationChrome
         activeTab={activeTab}
         uiVisible={uiVisible}
+        navDockOpen={navDockOpen}
         isOwnerAuthenticated={isOwnerAuthenticated}
         onSelectTab={handleSelectTab}
+        onToggleNavDock={handleToggleNavDock}
       />
 
-      {/* Main Content Stage — videos stay uniform width & keep playing when buttons hide */}
+      {/* Main Content Stage — bigger screen width & auto-expands when buttons hide */}
       <main
-        className={`mx-auto max-w-7xl px-3 sm:px-6 lg:pl-64 transition-all duration-200 ${
-          uiVisible ? 'pt-20 pb-24 lg:pb-10' : 'pt-4 pb-6 lg:pl-6'
+        className={`mx-auto max-w-7xl px-2 sm:px-6 transition-all duration-200 ${
+          uiVisible && navDockOpen
+            ? 'pt-20 pb-24 lg:pl-64 lg:pb-10'
+            : uiVisible
+              ? 'pt-20 pb-8 lg:pl-6'
+              : 'pt-4 pb-6 lg:pl-6'
         }`}
       >
         {/* Owner-Only Warning Strip when App is turned OFF for Public */}

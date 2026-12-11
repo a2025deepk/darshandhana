@@ -360,8 +360,8 @@ export function MoviesSection({
                 isLandscapeFullscreen && !iframeOwnsFullscreen
                   ? 'bg-black flex items-center justify-center overflow-hidden'
                   : isPlaying
-                    ? 'relative aspect-video w-full sm:max-w-3xl bg-black flex items-center justify-center overflow-hidden'
-                    : 'relative aspect-video w-full bg-black flex items-center justify-center overflow-hidden'
+                    ? 'relative min-h-[268px] sm:min-h-[400px] aspect-[4/3] sm:aspect-video w-full sm:max-w-4xl bg-black flex items-center justify-center overflow-hidden'
+                    : 'relative min-h-[268px] sm:min-h-[400px] aspect-[4/3] sm:aspect-video w-full bg-black flex items-center justify-center overflow-hidden'
               }
             >
               <div
@@ -406,7 +406,7 @@ export function MoviesSection({
                       src={`https://i.ytimg.com/vi/${selectedMovie.youtubeId}/hqdefault.jpg`}
                       alt={selectedMovie.title}
                       referrerPolicy="no-referrer"
-                      className="w-full h-full object-contain object-center bg-black"
+                      className="w-full h-full object-cover object-center bg-black"
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/15 to-black/15" />
                     <div className="absolute inset-0 flex items-center justify-center">
