@@ -9,7 +9,7 @@ import {
   Trophy,
   X,
 } from 'lucide-react';
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import {
   formatCompactCount,
   VIDEO_CATEGORIES,
@@ -70,8 +70,20 @@ export function HomeFeed({
   const [stopMovieSignal, setStopMovieSignal] = useState(0);
   const [stopNatureSignal, setStopNatureSignal] = useState(0);
   const [stopTenMinSignal, setStopTenMinSignal] = useState(0);
+  const [moviePinnedHeight, setMoviePinnedHeight] = useState(0);
+  const [tenMinPinnedHeight, setTenMinPinnedHeight] = useState(0);
+  const [naturePinnedHeight, setNaturePinnedHeight] = useState(0);
   const pinnedHomeDockRef = useRef<HTMLDivElement | null>(null);
   const [pinnedHomeHeight, setPinnedHomeHeight] = useState<number>(330);
+
+  const handleMoviePinnedHeight = useCallback((h: number) => setMoviePinnedHeight(h), []);
+  const handleTenMinPinnedHeight = useCallback((h: number) => setTenMinPinnedHeight(h), []);
+  const handleNaturePinnedHeight = useCallback((h: number) => setNaturePinnedHeight(h), []);
+  const externalPinnedHeight = Math.max(
+    moviePinnedHeight,
+    tenMinPinnedHeight,
+    naturePinnedHeight
+  );
 
   // Immediately spotlight & play the freshly published video right at the top of Home!
   useEffect(() => {
@@ -167,6 +179,15 @@ export function HomeFeed({
 
   return (
     <div className="w-full space-y-0 m-0 p-0">
+      {/* TOP SPACER FOR PINNED TRAILER / 10-MIN / WILDLIFE PLAYER — Pushes Published Videos cleanly BELOW the playing video so nothing is covered or hidden! */}
+      {!activePinnedVideo && externalPinnedHeight > 0 && (
+        <div
+          aria-hidden="true"
+          style={{ height: `${externalPinnedHeight}px` }}
+          className="w-full m-0 p-0 bg-black"
+        />
+      )}
+
       {/* FIXED TOP PINNED PLAYER — Published OR Home Feed Playing Video NEVER Scrolls Away! */}
       {activePinnedVideo && (
         <>
@@ -317,13 +338,27 @@ export function HomeFeed({
                     />
                   ) : video.videoUrl ? (
                     <video
-                      src={video.videoUrl}
+                      src={
+                        video.videoUrl.startsWith('blob:') || video.videoUrl.includes('#')
+                          ? video.videoUrl
+                          : `${video.videoUrl}#t=0.2`
+                      }
                       muted
                       playsInline
-                      preload="metadata"
+                      preload="auto"
                       onLoadedMetadata={(e) => {
                         const v = e.currentTarget;
-                        if (v.duration && Number.isFinite(v.duration) && v.duration > 0.25) {
+                        if (v.duration && Number.isFinite(v.duration) && v.duration > 0.25 && v.currentTime < 0.1) {
+                          try {
+                            v.currentTime = 0.2;
+                          } catch {
+                            // Ignore seek error
+                          }
+                        }
+                      }}
+                      onLoadedData={(e) => {
+                        const v = e.currentTarget;
+                        if (v.duration && Number.isFinite(v.duration) && v.duration > 0.25 && v.currentTime < 0.1) {
                           try {
                             v.currentTime = 0.2;
                           } catch {
@@ -440,6 +475,7 @@ export function HomeFeed({
       <MoviesSection
         uiVisible={uiVisible}
         stopSignal={stopMovieSignal}
+        onPinnedHeightChange={handleMoviePinnedHeight}
         onPlaybackStart={() => {
           setInlinePlayingId(null);
           setTopPlayingId(null);
@@ -452,6 +488,7 @@ export function HomeFeed({
       <TenMinFeatureSection
         uiVisible={uiVisible}
         stopSignal={stopTenMinSignal}
+        onPinnedHeightChange={handleTenMinPinnedHeight}
         onPlaybackStart={() => {
           setInlinePlayingId(null);
           setTopPlayingId(null);
@@ -465,6 +502,7 @@ export function HomeFeed({
         uiVisible={uiVisible}
         city={city}
         stopSignal={stopNatureSignal}
+        onPinnedHeightChange={handleNaturePinnedHeight}
         onPlaybackStart={() => {
           setInlinePlayingId(null);
           setTopPlayingId(null);

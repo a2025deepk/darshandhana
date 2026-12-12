@@ -1,5 +1,5 @@
 import { Play, Trees, Waves, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { VideoItem } from '../types';
 import { VideoPlayerSurface } from './VideoPlayerSurface';
 
@@ -174,6 +174,7 @@ interface WildlifeSeaSectionProps {
   stopSignal?: number;
   onPlaybackStart?: () => void;
   onCoinEarned?: (videoId: string, amount: number) => void;
+  onPinnedHeightChange?: (height: number) => void;
 }
 
 export function WildlifeSeaSection({
@@ -182,14 +183,43 @@ export function WildlifeSeaSection({
   stopSignal = 0,
   onPlaybackStart,
   onCoinEarned,
+  onPinnedHeightChange,
 }: WildlifeSeaSectionProps) {
   const [activeVideo, setActiveVideo] = useState<DirectNatureVideo | null>(null);
+  const pinnedDockRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (stopSignal > 0) {
       setActiveVideo(null);
     }
   }, [stopSignal]);
+
+  useEffect(() => {
+    if (!activeVideo) {
+      onPinnedHeightChange?.(0);
+      return;
+    }
+    const node = pinnedDockRef.current;
+    if (!node) return;
+    const update = () => {
+      const h = Math.round(node.getBoundingClientRect().height);
+      if (h > 0) onPinnedHeightChange?.(h);
+    };
+    update();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(update);
+      ro.observe(node);
+      return () => {
+        ro.disconnect();
+        onPinnedHeightChange?.(0);
+      };
+    }
+    window.addEventListener('resize', update);
+    return () => {
+      window.removeEventListener('resize', update);
+      onPinnedHeightChange?.(0);
+    };
+  }, [activeVideo, onPinnedHeightChange]);
 
   const handleSelectVideo = (item: DirectNatureVideo) => {
     setActiveVideo(item);
@@ -201,6 +231,7 @@ export function WildlifeSeaSection({
       {/* Pinned Top Direct MP4 Player — Full Edge-to-Edge Wall-to-Wall, Never Scrolls Away */}
       {activeVideo && (
         <div
+          ref={pinnedDockRef}
           data-pinned-dock="true"
           className={`fixed left-0 right-0 z-30 has-[[data-landscape-stage]]:z-[9998] w-full m-0 p-0 bg-black shadow-xl transition-[top,left] duration-200 ${
             uiVisible ? 'top-[68px] lg:left-60' : 'top-0 lg:left-0'

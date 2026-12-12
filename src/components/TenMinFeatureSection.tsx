@@ -21,12 +21,14 @@ interface TenMinFeatureSectionProps {
   uiVisible?: boolean;
   stopSignal?: number;
   onPlaybackStart?: () => void;
+  onPinnedHeightChange?: (height: number) => void;
 }
 
 export function TenMinFeatureSection({
   uiVisible = true,
   stopSignal = 0,
   onPlaybackStart,
+  onPinnedHeightChange,
 }: TenMinFeatureSectionProps) {
   const [elapsedSec, setElapsedSec] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -77,24 +79,36 @@ export function TenMinFeatureSection({
     }
   }, [stopSignal]);
 
-  // Measure live height of fixed pinned 10-minute video so spacer leaves zero blank gap
+  // Measure live height of fixed pinned 10-minute video so top spacer leaves zero overlap or blank gap
   useEffect(() => {
-    if (!isPlaying || isLandscapeFullscreen) return;
+    if (!isPlaying || isLandscapeFullscreen) {
+      onPinnedHeightChange?.(0);
+      return;
+    }
     const node = pinnedDockRef.current;
     if (!node) return;
     const update = () => {
       const h = Math.round(node.getBoundingClientRect().height);
-      if (h > 0) setPinnedHeight(h);
+      if (h > 0) {
+        setPinnedHeight(h);
+        onPinnedHeightChange?.(h);
+      }
     };
     update();
     if (typeof ResizeObserver !== 'undefined') {
       const ro = new ResizeObserver(update);
       ro.observe(node);
-      return () => ro.disconnect();
+      return () => {
+        ro.disconnect();
+        onPinnedHeightChange?.(0);
+      };
     }
     window.addEventListener('resize', update);
-    return () => window.removeEventListener('resize', update);
-  }, [isPlaying, isLandscapeFullscreen]);
+    return () => {
+      window.removeEventListener('resize', update);
+      onPinnedHeightChange?.(0);
+    };
+  }, [isPlaying, isLandscapeFullscreen, onPinnedHeightChange]);
 
   // Revoke any local object URL created when user selects their own MP3
   useEffect(() => {
@@ -225,7 +239,7 @@ export function TenMinFeatureSection({
 
       {/* Edge-to-Edge Full Width 10-Minute Player — Fixed Pinned at Top While Playing */}
       <div className="w-full m-0 p-0 bg-black text-white">
-        {isPlaying && !isLandscapeFullscreen && (
+        {isPlaying && !isLandscapeFullscreen && !onPinnedHeightChange && (
           <div
             aria-hidden="true"
             style={{ height: `${pinnedHeight}px` }}

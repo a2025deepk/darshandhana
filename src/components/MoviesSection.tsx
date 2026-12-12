@@ -154,12 +154,14 @@ interface MoviesSectionProps {
   uiVisible: boolean;
   stopSignal?: number;
   onPlaybackStart?: () => void;
+  onPinnedHeightChange?: (height: number) => void;
 }
 
 export function MoviesSection({
   uiVisible,
   stopSignal = 0,
   onPlaybackStart,
+  onPinnedHeightChange,
 }: MoviesSectionProps) {
   const [selectedMovie, setSelectedMovie] = useState<MovieTrailerItem>(MOVIE_TRAILERS[0]);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -216,28 +218,44 @@ export function MoviesSection({
     }
   }, [stopSignal]);
 
-  // Measure exact live height of the fixed pinned movie player so spacer leaves ZERO blank white gap!
+  // Measure exact live height of the fixed pinned movie player so top spacer leaves ZERO overlap or blank gap!
   useEffect(() => {
-    if (!isPlaying || isLandscapeFullscreen) return;
+    if (!isPlaying || isLandscapeFullscreen) {
+      onPinnedHeightChange?.(0);
+      return;
+    }
     const node = pinnedDockRef.current;
     if (!node) return;
     const update = () => {
       const h = Math.round(node.getBoundingClientRect().height);
-      if (h > 0) setPinnedHeight(h);
+      if (h > 0) {
+        setPinnedHeight(h);
+        onPinnedHeightChange?.(h);
+      }
     };
     update();
     if (typeof ResizeObserver !== 'undefined') {
       const ro = new ResizeObserver(update);
       ro.observe(node);
-      return () => ro.disconnect();
+      return () => {
+        ro.disconnect();
+        onPinnedHeightChange?.(0);
+      };
     }
     window.addEventListener('resize', update);
-    return () => window.removeEventListener('resize', update);
-  }, [isPlaying, isLandscapeFullscreen]);
+    return () => {
+      window.removeEventListener('resize', update);
+      onPinnedHeightChange?.(0);
+    };
+  }, [isPlaying, isLandscapeFullscreen, onPinnedHeightChange]);
 
   const startPlayback = () => {
+    const wasPlaying = isPlaying;
     setIsPlaying(true);
     onPlaybackStart?.();
+    if (!wasPlaying && typeof window !== 'undefined' && window.scrollY > 0) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   };
 
   const handleRotateButton = () => {
@@ -249,14 +267,10 @@ export function MoviesSection({
 
   // Clicking any movie card (e.g. Jawan) immediately plays its Link in the pinned top player!
   const handleSelectMovie = (movie: MovieTrailerItem) => {
-    const wasAlreadyPlaying = isPlaying;
     resetPinchZoom();
     setSelectedMovie(movie);
     startPlayback();
     setPlaySession((n) => n + 1);
-    if (!wasAlreadyPlaying) {
-      playerBoxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    }
   };
 
   const toggleLike = () => {
@@ -346,7 +360,7 @@ export function MoviesSection({
 
       {/* Full Edge-to-Edge Wall-to-Wall Video Player — FIXED Pinned at Top While Scrolling (Never Hides, Zero White Gap!) */}
       <div className="w-full m-0 p-0 bg-[#FFF5F7]">
-        {isPlaying && !isLandscapeFullscreen && (
+        {isPlaying && !isLandscapeFullscreen && !onPinnedHeightChange && (
           <div
             aria-hidden="true"
             style={{ height: `${pinnedHeight}px` }}
