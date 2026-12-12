@@ -76,6 +76,21 @@ const FILTER_PRESETS: Array<{
 
 const SPEED_OPTIONS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
+const MAX_VIDEO_UPLOAD_MB = 500;
+const MAX_VIDEO_UPLOAD_BYTES = MAX_VIDEO_UPLOAD_MB * 1024 * 1024;
+
+function formatFileSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 MB';
+  const mb = bytes / (1024 * 1024);
+  if (mb < 1) {
+    return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  }
+  if (mb >= 1024) {
+    return `${(mb / 1024).toFixed(2)} GB`;
+  }
+  return `${mb.toFixed(1)} MB`;
+}
+
 type SourceMode = 'upload' | 'camera';
 
 function getFilterCss(filter: VideoEditConfig['filter']): string {
@@ -1545,7 +1560,7 @@ export function CreateView({
                   {fileName ? `Selected: ${fileName}` : 'Phone Gallery se Video Chunein'}
                 </span>
                 <span className="text-xs text-[#881337]">
-                  Yahan tap karein aur seedha apne phone ki gallery se koi bhi video select karein (bina link ke)
+                  Yahan tap karein aur seedha phone gallery se video chunein · Max {MAX_VIDEO_UPLOAD_MB} MB (5–7 min HD video aaram se)
                 </span>
                 <input
                   type="file"
@@ -1554,6 +1569,55 @@ export function CreateView({
                   className="hidden"
                 />
               </label>
+
+              {/* Live Video File Size & Limit Meter */}
+              {videoBlob && (
+                (() => {
+                  const sizeBytes = videoBlob.size;
+                  const sizeLabel = formatFileSize(sizeBytes);
+                  const pct = Math.min(100, Math.round((sizeBytes / MAX_VIDEO_UPLOAD_BYTES) * 100));
+                  const tooBig = sizeBytes > MAX_VIDEO_UPLOAD_BYTES;
+                  return (
+                    <div
+                      className={`rounded-2xl border p-3.5 space-y-2 ${
+                        tooBig
+                          ? 'bg-red-50 border-red-300 text-red-900'
+                          : 'bg-emerald-50 border-emerald-300 text-emerald-950'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm font-extrabold">
+                        <span>
+                          Video Size: <span className="font-mono-num">{sizeLabel}</span> / {MAX_VIDEO_UPLOAD_MB} MB
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-lg text-[11px] font-extrabold ${
+                            tooBig ? 'bg-red-600 text-white' : 'bg-emerald-600 text-white'
+                          }`}
+                        >
+                          {tooBig
+                            ? 'Limit se bada hai'
+                            : videoDuration > 0
+                              ? `${formatTimecode(videoDuration)} · Ready ✓`
+                              : 'Upload Ready ✓'}
+                        </span>
+                      </div>
+                      <div className="h-2 w-full rounded-full bg-black/10 overflow-hidden">
+                        <div
+                          className={`h-full transition-all duration-300 ${
+                            tooBig ? 'bg-red-600' : 'bg-emerald-600'
+                          }`}
+                          style={{ width: `${Math.max(3, pct)}%` }}
+                        />
+                      </div>
+                      {tooBig && (
+                        <p className="text-[11px] font-bold text-red-700">
+                          Ye video {MAX_VIDEO_UPLOAD_MB} MB se bada hai. Isko chhota ya thoda compress karke upload karein.
+                        </p>
+                      )}
+                    </div>
+                  );
+                })()
+              )}
 
               {/* Optional Audio / Song / Bhajan File */}
               <label className="min-h-[72px] flex items-center justify-center gap-2.5 p-3.5 rounded-2xl border border-dashed border-[#FDA4AF] bg-white hover:bg-[#FFF1F2] transition-colors cursor-pointer text-center">

@@ -441,8 +441,10 @@ export function VideoPlayerSurface({
     }
   };
 
+  const fillHeight = aspectClass.includes('h-full');
+
   return (
-    <div className="w-full">
+    <div className={`w-full ${fillHeight ? 'h-full' : ''}`}>
       <div
         ref={containerRef}
         data-interactive="true"
@@ -545,7 +547,7 @@ export function VideoPlayerSurface({
             }}
             onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
             className={`block w-full h-full ${
-              landscapeFullscreen || video.id.startsWith('upload-')
+              landscapeFullscreen || (!compactControls && video.id.startsWith('upload-'))
                 ? 'object-contain'
                 : 'object-cover'
             } object-center origin-center bg-black transition-transform duration-150 ${qualityFilterClass}`}

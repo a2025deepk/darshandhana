@@ -118,9 +118,10 @@ export function ShortsFeed({
           />
         )}
 
-        {/* STRICT 9:16 TALL VERTICAL SHORT VIDEO */}
-        <div className="relative w-full aspect-[9/16] max-h-[70vh] rounded-3xl overflow-hidden bg-[#1F070E] shadow-[0_16px_38px_rgba(136,19,55,0.28)] border border-[#FDA4AF]/70">
+        {/* STRICT 9:16 TALL VERTICAL SHORT VIDEO — Fills full card height edge-to-edge */}
+        <div className="relative w-full h-[62dvh] min-h-[430px] max-h-[680px] sm:aspect-[9/16] sm:h-auto sm:max-h-[72dvh] rounded-3xl overflow-hidden bg-black shadow-[0_16px_38px_rgba(136,19,55,0.28)] border border-[#FDA4AF]/70">
           <VideoPlayerSurface
+            key={activeShort.id}
             video={activeShort}
             uiVisible={uiVisible}
             autoPlay

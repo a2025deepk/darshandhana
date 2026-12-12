@@ -2,17 +2,12 @@ import {
   ChevronLeft,
   ChevronRight,
   Clapperboard,
-  Heart,
-  MessageCircle,
   Play,
-  RotateCw,
-  Send,
-  Share2,
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { formatCompactCount } from '../data/initialData';
 import { useAutoLandscapePlayer } from '../hooks/useAutoLandscapePlayer';
+import { EngagementComment, VideoEngagementPanel } from './VideoEngagementPanel';
 import { YouTubePinchEmbed } from './YouTubePinchLayer';
 
 export interface MovieTrailerItem {
@@ -166,17 +161,18 @@ export function MoviesSection({
   const [selectedMovie, setSelectedMovie] = useState<MovieTrailerItem>(MOVIE_TRAILERS[0]);
   const [isPlaying, setIsPlaying] = useState(false);
   const [likedMovieIds, setLikedMovieIds] = useState<Set<string>>(() => new Set());
-  const [commentsOpen, setCommentsOpen] = useState(false);
-  const [commentInput, setCommentInput] = useState('');
-  const [movieComments, setMovieComments] = useState<
-    Record<string, Array<{ id: string; author: string; text: string; timeAgo: string }>>
-  >(() => {
-    const init: Record<
-      string,
-      Array<{ id: string; author: string; text: string; timeAgo: string }>
-    > = {};
+  const [subscribedStudios, setSubscribedStudios] = useState<Set<string>>(() => new Set());
+  const [movieComments, setMovieComments] = useState<Record<string, EngagementComment[]>>(() => {
+    const init: Record<string, EngagementComment[]> = {};
     for (const m of MOVIE_TRAILERS) {
-      init[m.id] = m.initialComments;
+      init[m.id] = m.initialComments.map((c, idx) => ({
+        id: c.id,
+        author: c.author,
+        handle: `@${c.author.toLowerCase().replace(/[^a-z0-9]+/g, '')}`,
+        text: c.text,
+        timeAgo: c.timeAgo,
+        likes: idx === 0 ? 12 : 4,
+      }));
     }
     return init;
   });
@@ -281,18 +277,31 @@ export function MoviesSection({
     });
   };
 
-  const handlePostComment = (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = commentInput.trim();
+  const toggleSubscribeStudio = () => {
+    setSubscribedStudios((prev) => {
+      const next = new Set(prev);
+      if (next.has(selectedMovie.studio)) next.delete(selectedMovie.studio);
+      else next.add(selectedMovie.studio);
+      return next;
+    });
+  };
+
+  const handleAddMovieComment = (trimmed: string) => {
     if (!trimmed) return;
     setMovieComments((prev) => ({
       ...prev,
       [selectedMovie.id]: [
-        { id: `mc-${Date.now()}`, author: 'You', text: trimmed, timeAgo: 'Just now' },
+        {
+          id: `mc-${Date.now()}`,
+          author: 'You',
+          handle: '@darshandhana_you',
+          text: trimmed,
+          timeAgo: 'Just now',
+          likes: 0,
+        },
         ...(prev[selectedMovie.id] ?? []),
       ],
     }));
-    setCommentInput('');
   };
 
   const handleShare = () => {
@@ -311,8 +320,14 @@ export function MoviesSection({
   };
 
   const isLiked = likedMovieIds.has(selectedMovie.id);
-  const displayLikes = selectedMovie.initialLikes + (isLiked ? 1 : 0);
+  const isStudioSubscribed = subscribedStudios.has(selectedMovie.studio);
   const activeComments = movieComments[selectedMovie.id] ?? [];
+  const studioHandle = `@${selectedMovie.studio.toLowerCase().replace(/[^a-z0-9]+/g, '')}`;
+  const studioInitials = selectedMovie.studio
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase() || '')
+    .join('');
 
   return (
     <section
@@ -486,125 +501,34 @@ export function MoviesSection({
             </div>
           </div>
 
-        {/* Title, Like, Comment & Share Directly Below the Edge-to-Edge Player */}
-        <div className="bg-[#FFF5F7] px-3 py-2.5 border-b border-[#FECDD3] space-y-2">
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div>
-              <h3 className="font-display text-sm sm:text-base font-extrabold text-[#4C0519] leading-snug">
-                {selectedMovie.title}
-              </h3>
-              <p className="text-[11px] sm:text-xs font-semibold text-[#881337] mt-0.5">
-                {selectedMovie.studio} · {selectedMovie.year}
-              </p>
-            </div>
-
-            <div className="flex items-center gap-2 shrink-0">
-              {!isPlaying && (
-                <button
-                  type="button"
-                  onClick={startPlayback}
-                  className="px-4 py-2 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] text-white text-xs font-extrabold flex items-center gap-1.5 shadow-sm cursor-pointer transition-colors"
-                >
-                  <Play className="w-3.5 h-3.5 fill-white" />
-                  <span>Play</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={handleRotateButton}
-                aria-label={isLandscapeFullscreen ? 'Rotate back to Portrait' : 'Rotate video to Landscape'}
-                title="Rotate video even if Phone Auto-Rotate is OFF"
-                className={`px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer ${
-                  isLandscapeFullscreen
-                    ? 'bg-[#E11D48] text-white'
-                    : 'bg-[#4C0519] hover:bg-[#881337] text-white'
-                }`}
-              >
-                <RotateCw className="w-3.5 h-3.5" />
-                <span>Rotate</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Like · Comment · Share Action Bar */}
-          <div
-            aria-hidden={!uiVisible}
-            className={`flex flex-wrap items-center gap-2 transition-all duration-200 ${
-              uiVisible
-                ? 'opacity-100 max-h-20 pointer-events-auto'
-                : 'opacity-0 max-h-0 overflow-hidden pointer-events-none'
-            }`}
-          >
-            <button
-              type="button"
-              onClick={toggleLike}
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
-                isLiked
-                  ? 'bg-[#E11D48] text-white'
-                  : 'bg-[#FFE4E8] text-[#881337] hover:bg-[#FECDD3]'
-              }`}
-            >
-              <Heart className={`w-4 h-4 ${isLiked ? 'fill-white' : ''}`} />
-              <span className="font-mono-num">{formatCompactCount(displayLikes)}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setCommentsOpen((o) => !o)}
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
-                commentsOpen
-                  ? 'bg-[#4C0519] text-white'
-                  : 'bg-[#FFE4E8] text-[#881337] hover:bg-[#FECDD3]'
-              }`}
-            >
-              <MessageCircle className="w-4 h-4" />
-              <span className="font-mono-num">Comments ({activeComments.length})</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleShare}
-              className="px-3.5 py-2 rounded-xl bg-[#FFE4E8] hover:bg-[#FECDD3] text-[#881337] text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-            >
-              <Share2 className="w-4 h-4" />
-              <span>{shareCopied ? 'Link Copied!' : 'Share'}</span>
-            </button>
-          </div>
-
-          {/* Inline YouTube-Style Comments Panel for Movie Trailer */}
-          {commentsOpen && (
-            <div className="pt-2.5 border-t border-[#FECDD3] space-y-2.5">
-              <form onSubmit={handlePostComment} className="flex gap-2">
-                <input
-                  type="text"
-                  value={commentInput}
-                  onChange={(e) => setCommentInput(e.target.value)}
-                  placeholder={`Comment on ${selectedMovie.title}...`}
-                  className="flex-1 h-10 px-3 rounded-xl bg-white border border-[#FDA4AF] text-xs sm:text-sm text-[#4C0519] placeholder:text-[#9F1239]/60 focus:outline-none focus:ring-2 focus:ring-[#E11D48]"
-                />
-                <button
-                  type="submit"
-                  aria-label="Post trailer comment"
-                  className="px-3.5 h-10 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] text-white text-xs font-bold flex items-center gap-1 cursor-pointer shrink-0"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  <span>Post</span>
-                </button>
-              </form>
-              <div className="space-y-2 max-h-40 overflow-y-auto pr-1">
-                {activeComments.map((c) => (
-                  <div key={c.id} className="p-2.5 rounded-xl bg-white border border-[#FECDD3]/80">
-                    <div className="flex items-center gap-2 text-[11px]">
-                      <span className="font-bold text-[#4C0519]">{c.author}</span>
-                      <span className="text-[#9F1239]">{c.timeAgo}</span>
-                    </div>
-                    <p className="text-xs text-[#5F0B22] mt-0.5">{c.text}</p>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
+        {/* YouTube-Style Title, Meta (more), Subscribe/Bell, Like/Dislike/Share & Comments Card */}
+        <VideoEngagementPanel
+          title={selectedMovie.title}
+          handle={studioHandle}
+          channelName={selectedMovie.studio}
+          avatarBg="#E11D48"
+          avatarInitials={studioInitials || 'MV'}
+          views={selectedMovie.initialLikes * 12}
+          likes={selectedMovie.initialLikes}
+          publishedAt={selectedMovie.year}
+          caption={`${selectedMovie.title} — Official Trailer by ${selectedMovie.studio} (${selectedMovie.year}).${
+            shareCopied ? ' Link copied!' : ''
+          }`}
+          hashtags={['#OfficialTrailer', '#DarshanDhana', `#${selectedMovie.year}`]}
+          category="Movies"
+          isLiked={isLiked}
+          isSubscribed={isStudioSubscribed}
+          comments={activeComments}
+          uiVisible={uiVisible}
+          showRotateButton
+          isLandscapeFullscreen={isLandscapeFullscreen}
+          onToggleLike={toggleLike}
+          onToggleSubscribe={toggleSubscribeStudio}
+          onShare={handleShare}
+          onAddComment={handleAddMovieComment}
+          onRotate={handleRotateButton}
+          onClosePlayer={isPlaying ? () => setIsPlaying(false) : undefined}
+        />
       </div>
 
       {/* All 10 Embedded Official Trailers Edge-to-Edge Zero-Gap Strip */}

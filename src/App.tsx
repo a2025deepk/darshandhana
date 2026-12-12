@@ -100,6 +100,12 @@ function readJson<T>(key: string, fallback: T): T {
   }
 }
 
+const LEGACY_CODE_VIDEO_RE = /^(full-\d+|short-\d+|wildlife-[a-z0-9-]+|sea-[a-z0-9-]+)$/i;
+
+function isCodeGeneratedVideoId(id: string): boolean {
+  return LEGACY_CODE_VIDEO_RE.test(id);
+}
+
 interface NavSnapshot {
   tab: TabId;
   watchingVideoId: string | null;
@@ -136,11 +142,16 @@ export default function App() {
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [firestoreOnline, setFirestoreOnline] = useState(false);
 
-  // Phone-Uploaded Videos (Free Built-in Server + IndexedDB + Firestore — ZERO paid Firebase Storage!)
+  // Phone-Uploaded Videos ONLY (all code-generated dummy videos permanently removed)
   const [localVideos, setLocalVideos] = useState<VideoItem[]>(() => {
-    const savedUploads = readJson<VideoItem[]>(STORAGE_KEYS.uploadedVideos, []);
+    const savedUploads = readJson<VideoItem[]>(STORAGE_KEYS.uploadedVideos, []).filter(
+      (v) => !isCodeGeneratedVideoId(v.id)
+    );
     const seen = new Set(savedUploads.map((v) => v.id));
-    return [...savedUploads, ...INITIAL_VIDEOS.filter((v) => !seen.has(v.id))];
+    return [
+      ...savedUploads,
+      ...INITIAL_VIDEOS.filter((v) => !seen.has(v.id) && !isCodeGeneratedVideoId(v.id)),
+    ];
   });
   const [serverVideos, setServerVideos] = useState<VideoItem[]>([]);
   const [cloudVideos, setCloudVideos] = useState<VideoItem[]>([]);
@@ -532,6 +543,7 @@ export default function App() {
 
     // 1. Server-saved phone uploads (always prefer verified live/IndexedDB blobUrl on this device!)
     for (const sv of serverVideos) {
+      if (isCodeGeneratedVideoId(sv.id)) continue;
       const localMatch = localVideos.find((lv) => lv.id === sv.id);
       const preferredThumb = !isCartoonFallback(localMatch?.thumbnail)
         ? localMatch!.thumbnail
@@ -552,6 +564,7 @@ export default function App() {
 
     // 2. Live Firestore `videos` collection
     for (const v of cloudVideos) {
+      if (isCodeGeneratedVideoId(v.id)) continue;
       const existing = mergedMap.get(v.id);
       const localMatch = localVideos.find((lv) => lv.id === v.id);
       const isUpload = v.id.startsWith('upload-');
@@ -572,8 +585,9 @@ export default function App() {
       });
     }
 
-    // 3. Local & curated videos
+    // 3. Local user uploads only
     for (const v of localVideos) {
+      if (isCodeGeneratedVideoId(v.id)) continue;
       if (!mergedMap.has(v.id)) {
         const isUpload = v.id.startsWith('upload-');
         mergedMap.set(v.id, {
@@ -1718,9 +1732,14 @@ export default function App() {
             selectedCategory={selectedCategory}
             onSelectCategory={handleSelectCategory}
             likedIds={likedIds}
+            subscribedHandles={subscribedHandles}
+            savedIds={savedIds}
             uiVisible={uiVisible}
             onWatchVideo={handleWatchVideo}
             onToggleLike={handleToggleLike}
+            onToggleSubscribe={handleToggleSubscribe}
+            onToggleSave={handleToggleSave}
+            onAddComment={handleAddComment}
             onOpenComments={(v) => setCommentVideoId(v.id)}
             onShareVideo={setShareVideo}
             onAdAction={handleAdAction}

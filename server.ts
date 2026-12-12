@@ -196,7 +196,7 @@ async function startServer() {
   // 2. Upload raw video/audio binary file permanently for a published video ID
   app.post(
     '/api/published-videos/:id/media',
-    express.raw({ type: '*/*', limit: '150mb' }),
+    express.raw({ type: '*/*', limit: '500mb' }),
     (req: Request, res: Response) => {
       try {
         const safeId = sanitizeId(String(req.params.id || ''));
