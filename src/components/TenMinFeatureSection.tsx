@@ -146,6 +146,9 @@ export function TenMinFeatureSection({
   const handlePlay10 = () => {
     onPlaybackStart?.();
     bhajanBarRef.current?.pause();
+    if (typeof window !== 'undefined' && window.scrollY > 0) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
 
     if (elapsedSec >= TOTAL_SECONDS || isFinished) {
       setElapsedSec(0);

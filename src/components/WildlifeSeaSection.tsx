@@ -224,6 +224,9 @@ export function WildlifeSeaSection({
   const handleSelectVideo = (item: DirectNatureVideo) => {
     setActiveVideo(item);
     onPlaybackStart?.();
+    if (typeof window !== 'undefined' && window.scrollY > 0) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   };
 
   return (

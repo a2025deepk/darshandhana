@@ -250,10 +250,9 @@ export function MoviesSection({
   }, [isPlaying, isLandscapeFullscreen, onPinnedHeightChange]);
 
   const startPlayback = () => {
-    const wasPlaying = isPlaying;
     setIsPlaying(true);
     onPlaybackStart?.();
-    if (!wasPlaying && typeof window !== 'undefined' && window.scrollY > 0) {
+    if (typeof window !== 'undefined' && window.scrollY > 0) {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   };
