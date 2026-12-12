@@ -53,7 +53,7 @@ const PUBLISHED_RECORDS_STORE_NAME = 'publishedRecords';
 function openIdbWithGuard(
   dbName: string,
   storeName: string,
-  timeoutMs = 2500
+  timeoutMs = 15000
 ): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === 'undefined') {
@@ -165,10 +165,12 @@ export async function deleteCreatorDraft(draftId: string): Promise<void> {
 
 export async function savePublishedMediaBlob(videoId: string, blob: Blob): Promise<void> {
   try {
+    const buffer = await blob.arrayBuffer();
+    const mimeType = blob.type || 'video/mp4';
     const db = await openMediaDb();
     await new Promise<void>((resolve) => {
       const tx = db.transaction(MEDIA_STORE_NAME, 'readwrite');
-      tx.objectStore(MEDIA_STORE_NAME).put({ id: videoId, blob });
+      tx.objectStore(MEDIA_STORE_NAME).put({ id: videoId, buffer, mimeType });
       tx.oncomplete = () => {
         db.close();
         resolve();
@@ -191,10 +193,20 @@ export async function loadAllPublishedMediaUrls(): Promise<Record<string, string
       const req = tx.objectStore(MEDIA_STORE_NAME).getAll();
       req.onsuccess = () => {
         db.close();
-        const rows = (req.result as Array<{ id: string; blob?: Blob }>) || [];
+        const rows =
+          (req.result as Array<{
+            id: string;
+            blob?: Blob;
+            buffer?: ArrayBuffer;
+            mimeType?: string;
+          }>) || [];
         const map: Record<string, string> = {};
         for (const row of rows) {
-          if (row?.id && row.blob instanceof Blob) {
+          if (!row?.id) continue;
+          if (row.buffer instanceof ArrayBuffer && row.buffer.byteLength > 0) {
+            const restored = new Blob([row.buffer], { type: row.mimeType || 'video/mp4' });
+            map[row.id] = URL.createObjectURL(restored);
+          } else if (row.blob instanceof Blob && row.blob.size > 0) {
             map[row.id] = URL.createObjectURL(row.blob);
           }
         }
@@ -235,6 +247,8 @@ export async function savePublishedVideoRecord(
   blob?: Blob | null
 ): Promise<void> {
   try {
+    const buffer = blob && blob.size > 0 ? await blob.arrayBuffer() : null;
+    const mimeType = blob?.type || 'video/mp4';
     const db = await openIdbWithGuard(PUBLISHED_RECORDS_DB_NAME, PUBLISHED_RECORDS_STORE_NAME);
     const cleanVideo: VideoItem = {
       ...video,
@@ -245,7 +259,8 @@ export async function savePublishedVideoRecord(
       tx.objectStore(PUBLISHED_RECORDS_STORE_NAME).put({
         id: video.id,
         video: cleanVideo,
-        blob: blob ?? null,
+        buffer,
+        mimeType,
         savedAtMs: Date.now(),
       });
       tx.oncomplete = () => {
@@ -277,14 +292,21 @@ export async function loadAllPublishedVideoRecords(): Promise<
             id: string;
             video?: VideoItem;
             blob?: Blob | null;
+            buffer?: ArrayBuffer | null;
+            mimeType?: string;
             savedAtMs?: number;
           }>) || [];
         rows.sort((a, b) => (b.savedAtMs ?? 0) - (a.savedAtMs ?? 0));
         const list: Array<{ video: VideoItem; blobUrl?: string }> = [];
         for (const row of rows) {
           if (!row?.video?.id) continue;
-          const blobUrl =
-            row.blob instanceof Blob ? URL.createObjectURL(row.blob) : undefined;
+          let blobUrl: string | undefined;
+          if (row.buffer instanceof ArrayBuffer && row.buffer.byteLength > 0) {
+            const restored = new Blob([row.buffer], { type: row.mimeType || 'video/mp4' });
+            blobUrl = URL.createObjectURL(restored);
+          } else if (row.blob instanceof Blob && row.blob.size > 0) {
+            blobUrl = URL.createObjectURL(row.blob);
+          }
           list.push({ video: row.video, blobUrl });
         }
         resolve(list);

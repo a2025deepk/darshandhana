@@ -248,7 +248,7 @@ async function startServer() {
 
       const safeThumb = persistBase64ThumbnailIfNeeded(
         safeId,
-        String(incoming.thumbnail || existing?.thumbnail || '/src/assets/images/video_village_dance_1796835722918.jpg')
+        String(incoming.thumbnail || existing?.thumbnail || '')
       );
 
       // Never persist ephemeral browser blob: URLs on server

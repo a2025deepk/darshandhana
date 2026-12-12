@@ -489,7 +489,7 @@ export default function App() {
       } catch {
         const compactUploads = userUploadsToSave.map((v) => ({
           ...v,
-          thumbnail: v.thumbnail.startsWith('data:') ? ASSET_IMAGES.villageDance : v.thumbnail,
+          thumbnail: v.thumbnail.startsWith('data:') ? '' : v.thumbnail,
         }));
         window.localStorage.setItem(STORAGE_KEYS.uploadedVideos, JSON.stringify(compactUploads));
       }
@@ -527,21 +527,23 @@ export default function App() {
   // Merge Phone-Uploaded Server Videos + Firestore Videos + Local/Curated Videos
   const videos = useMemo(() => {
     const mergedMap = new Map<string, VideoItem>();
+    const isCartoonFallback = (thumb?: string) =>
+      !thumb || thumb.includes('video_village_dance');
 
-    // 1. Server-saved phone uploads (permanent /uploads/... streaming without paid Firebase Storage!)
+    // 1. Server-saved phone uploads (always prefer verified live/IndexedDB blobUrl on this device!)
     for (const sv of serverVideos) {
       const localMatch = localVideos.find((lv) => lv.id === sv.id);
-      const preferredThumb = sv.thumbnail?.startsWith('/uploads/')
-        ? sv.thumbnail
-        : localMatch?.thumbnail?.startsWith('data:')
-          ? localMatch.thumbnail
-          : sv.thumbnail || localMatch?.thumbnail || ASSET_IMAGES.villageDance;
+      const preferredThumb = !isCartoonFallback(localMatch?.thumbnail)
+        ? localMatch!.thumbnail
+        : !isCartoonFallback(sv.thumbnail)
+          ? sv.thumbnail
+          : '';
       mergedMap.set(sv.id, {
         ...sv,
         videoUrl:
-          sv.videoUrl ??
           localBlobUrlsRef.current.get(sv.id) ??
           publishedMediaUrls[sv.id] ??
+          sv.videoUrl ??
           localMatch?.videoUrl,
         thumbnail: preferredThumb,
         comments: cloudCommentsMap[sv.id] ?? sv.comments ?? [],
@@ -552,19 +554,20 @@ export default function App() {
     for (const v of cloudVideos) {
       const existing = mergedMap.get(v.id);
       const localMatch = localVideos.find((lv) => lv.id === v.id);
+      const isUpload = v.id.startsWith('upload-');
       mergedMap.set(v.id, {
         ...v,
         videoUrl:
-          existing?.videoUrl ??
-          v.videoUrl ??
           localBlobUrlsRef.current.get(v.id) ??
           publishedMediaUrls[v.id] ??
+          existing?.videoUrl ??
+          v.videoUrl ??
           localMatch?.videoUrl,
         thumbnail:
-          existing?.thumbnail ||
-          v.thumbnail ||
-          localMatch?.thumbnail ||
-          ASSET_IMAGES.villageDance,
+          (!isCartoonFallback(existing?.thumbnail) ? existing?.thumbnail : '') ||
+          (!isCartoonFallback(v.thumbnail) ? v.thumbnail : '') ||
+          (!isCartoonFallback(localMatch?.thumbnail) ? localMatch?.thumbnail : '') ||
+          (isUpload ? '' : ASSET_IMAGES.villageDance),
         comments: cloudCommentsMap[v.id] ?? v.comments,
       });
     }
@@ -572,9 +575,14 @@ export default function App() {
     // 3. Local & curated videos
     for (const v of localVideos) {
       if (!mergedMap.has(v.id)) {
+        const isUpload = v.id.startsWith('upload-');
         mergedMap.set(v.id, {
           ...v,
-          thumbnail: v.thumbnail || ASSET_IMAGES.villageDance,
+          thumbnail: isUpload
+            ? !isCartoonFallback(v.thumbnail)
+              ? v.thumbnail
+              : ''
+            : v.thumbnail || ASSET_IMAGES.villageDance,
           videoUrl:
             localBlobUrlsRef.current.get(v.id) ??
             publishedMediaUrls[v.id] ??
@@ -821,7 +829,7 @@ export default function App() {
           } catch {
             const compact = uploadsOnly.map((v) => ({
               ...v,
-              thumbnail: v.thumbnail.startsWith('data:') ? ASSET_IMAGES.villageDance : v.thumbnail,
+              thumbnail: v.thumbnail.startsWith('data:') ? '' : v.thumbnail,
             }));
             window.localStorage.setItem(STORAGE_KEYS.uploadedVideos, JSON.stringify(compact));
           }

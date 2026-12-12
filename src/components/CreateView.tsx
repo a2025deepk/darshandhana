@@ -5,7 +5,6 @@ import {
   Clapperboard,
   Film,
   FolderOpen,
-  Image as ImageIcon,
   Maximize2,
   Mic,
   MicOff,
@@ -83,32 +82,67 @@ function getFilterCss(filter: VideoEditConfig['filter']): string {
   return FILTER_PRESETS.find((f) => f.id === filter)?.css ?? 'none';
 }
 
-function compressImageToDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Image read failed'));
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => {
-        const maxW = 960;
-        const scale = img.width > maxW ? maxW / img.width : 1;
-        const w = Math.round(img.width * scale);
-        const h = Math.round(img.height * scale);
+function capturePosterFromVideoUrl(url: string): Promise<string | null> {
+  return new Promise((resolve) => {
+    const v = document.createElement('video');
+    v.muted = true;
+    v.playsInline = true;
+    v.preload = 'auto';
+    v.crossOrigin = 'anonymous';
+    let done = false;
+    const finish = (res: string | null) => {
+      if (done) return;
+      done = true;
+      v.pause();
+      v.removeAttribute('src');
+      v.load();
+      resolve(res);
+    };
+    const timer = window.setTimeout(() => finish(null), 5000);
+    const drawFrame = () => {
+      try {
+        const vw = v.videoWidth || 640;
+        const vh = v.videoHeight || 360;
+        const maxSide = 720;
+        const scale = Math.max(vw, vh) > maxSide ? maxSide / Math.max(vw, vh) : 1;
+        const w = Math.max(1, Math.round(vw * scale));
+        const h = Math.max(1, Math.round(vh * scale));
         const canvas = document.createElement('canvas');
         canvas.width = w;
         canvas.height = h;
         const ctx = canvas.getContext('2d');
         if (!ctx) {
-          resolve(reader.result as string);
+          window.clearTimeout(timer);
+          finish(null);
           return;
         }
-        ctx.drawImage(img, 0, 0, w, h);
-        resolve(canvas.toDataURL('image/jpeg', 0.82));
-      };
-      img.onerror = () => resolve(reader.result as string);
-      img.src = reader.result as string;
+        ctx.drawImage(v, 0, 0, w, h);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+        window.clearTimeout(timer);
+        finish(dataUrl);
+      } catch {
+        window.clearTimeout(timer);
+        finish(null);
+      }
     };
-    reader.readAsDataURL(file);
+    v.onloadeddata = () => {
+      if (v.duration && Number.isFinite(v.duration) && v.duration > 0.35) {
+        try {
+          v.currentTime = Math.min(0.4, v.duration * 0.15);
+          return;
+        } catch {
+          // fall through to drawFrame
+        }
+      }
+      drawFrame();
+    };
+    v.onseeked = drawFrame;
+    v.onerror = () => {
+      window.clearTimeout(timer);
+      finish(null);
+    };
+    v.src = url;
+    v.load();
   });
 }
 
@@ -401,6 +435,10 @@ export function CreateView({
         const url = URL.createObjectURL(blob);
         setVideoBlob(blob);
         setVideoFileUrl(url);
+        setCustomThumbnail(null);
+        void capturePosterFromVideoUrl(url).then((poster) => {
+          if (poster) setCustomThumbnail(poster);
+        });
         setVideoDuration(Math.max(1, recordSecondsRef.current));
         setEditConfig((prev) => ({
           ...prev,
@@ -436,8 +474,9 @@ export function CreateView({
     setIsRecording(false);
   };
 
-  const handleVideoFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const handleVideoFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const inputEl = e.currentTarget;
+    const file = inputEl.files?.[0];
     if (!file) return;
     const isVideoMime =
       file.type.startsWith('video/') ||
@@ -446,21 +485,46 @@ export function CreateView({
       /\.(mp4|webm|mov|m4v|3gp|mkv|avi|ogg)$/i.test(file.name);
     if (!isVideoMime) {
       setError('Please select a valid video file (MP4, WebM, MOV).');
+      inputEl.value = '';
       return;
     }
     setError(null);
     stopCameraStream();
-    const url = URL.createObjectURL(file);
-    setVideoBlob(file);
+
+    // Clone Android content:// File bytes into a rock-solid in-memory Blob BEFORE clearing input!
+    let stableBlob: Blob = file;
+    const guessedMime =
+      file.type && file.type !== 'application/octet-stream'
+        ? file.type
+        : /\.webm$/i.test(file.name)
+          ? 'video/webm'
+          : /\.mov$/i.test(file.name)
+            ? 'video/quicktime'
+            : 'video/mp4';
+    try {
+      const bytes = await file.arrayBuffer();
+      if (bytes.byteLength > 0) {
+        stableBlob = new Blob([bytes], { type: guessedMime });
+      }
+    } catch {
+      // Fallback to original file if arrayBuffer fails
+    }
+
+    const url = URL.createObjectURL(stableBlob);
+    setVideoBlob(stableBlob);
     setVideoFileUrl(url);
+    setCustomThumbnail(null);
     setFileName(file.name || `Camera_Video_${Date.now()}.mp4`);
     setEditConfig((prev) => ({ ...prev, trimStart: 0, trimEnd: 0 }));
     if (!title.trim()) {
       const cleanName = (file.name || '').replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim();
       setTitle(cleanName || `My Video (${new Date().toLocaleDateString('en-IN')})`);
     }
-    flashNotice('Video load ho gaya! Edit, Thumbnail lagayein ya Save/Publish karein.');
-    e.target.value = '';
+    void capturePosterFromVideoUrl(url).then((poster) => {
+      if (poster) setCustomThumbnail(poster);
+    });
+    flashNotice('Video load ho gaya! Ab seedha Publish karein.');
+    inputEl.value = '';
   };
 
   const handleAudioFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -562,48 +626,6 @@ export function CreateView({
     handleDeleteCurrentVideo();
     setSourceMode('camera');
     openNativeMobileCamera(facingMode);
-  };
-
-  // Thumbnail Upload & Capture Frame from Video
-  const handleThumbnailUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      setError('Thumbnail ke liye valid photo (JPG, PNG, WebP) chunein.');
-      return;
-    }
-    try {
-      const dataUrl = await compressImageToDataUrl(file);
-      setCustomThumbnail(dataUrl);
-      flashNotice('Custom Thumbnail set ho gaya!');
-    } catch {
-      setError('Thumbnail photo load nahi ho payi.');
-    }
-    e.target.value = '';
-  };
-
-  const handleCaptureVideoFrame = () => {
-    const v = previewVideoRef.current;
-    if (!v || v.readyState < 2) {
-      setError('Pehle video ko 1 second chalakar pause karein, phir Frame Capture karein.');
-      return;
-    }
-    try {
-      const w = Math.min(960, v.videoWidth || 640);
-      const h = Math.round((w * (v.videoHeight || 360)) / (v.videoWidth || 640));
-      const canvas = document.createElement('canvas');
-      canvas.width = w;
-      canvas.height = h;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-      ctx.filter = getFilterCss(editConfig.filter);
-      ctx.drawImage(v, 0, 0, w, h);
-      const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
-      setCustomThumbnail(dataUrl);
-      flashNotice('Video se Thumbnail frame capture ho gaya!');
-    } catch {
-      setError('Is video se frame capture nahi ho paya — Gallery se Thumbnail upload karein.');
-    }
   };
 
   // Synced Preview Play/Pause respecting Trim + Added Audio
@@ -767,8 +789,6 @@ export function CreateView({
     }
   };
 
-  const activeThumbPreview = customThumbnail ?? COVER_OPTIONS[coverIdx].url;
-
   const effectiveDuration =
     videoDuration > 0
       ? Math.max(
@@ -856,7 +876,7 @@ export function CreateView({
       views: 1,
       likes: 1,
       comments: [],
-      thumbnail: customThumbnail || cover.url,
+      thumbnail: customThumbnail || '',
       avatarBg: activeChannel?.avatarBg ?? '#E11D48',
       avatarInitials: activeChannel?.avatarInitials ?? 'DD',
       videoUrl: videoFileUrl || audioFileUrl,
@@ -1051,7 +1071,7 @@ export function CreateView({
               Creator Studio — Camera, Audio &amp; Video Editor
             </h1>
             <p className="text-xs text-[#881337]">
-              Bada Front/Back Camera · Video &amp; Audio Edit · Thumbnail · Save Draft
+              Phone Gallery se Direct Video Upload · Front/Back Camera · Video &amp; Audio Edit · Save Draft
             </p>
           </div>
           <button
@@ -1955,89 +1975,6 @@ export function CreateView({
               </div>
             </div>
           )}
-
-          {/* CUSTOM THUMBNAIL STUDIO (Gallery Upload + Capture Frame from Video + Quick Covers) */}
-          <div className="rounded-2xl bg-white border border-[#FECDD3] p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <ImageIcon className="w-4 h-4 text-[#E11D48]" />
-                <span className="text-xs font-extrabold text-[#4C0519]">
-                  Thumbnail Option (Custom Photo ya Video Frame)
-                </span>
-              </div>
-              {customThumbnail && (
-                <button
-                  type="button"
-                  onClick={() => setCustomThumbnail(null)}
-                  className="text-xs font-bold text-red-700 hover:underline cursor-pointer"
-                >
-                  Remove Custom
-                </button>
-              )}
-            </div>
-
-            <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3">
-              <img
-                src={activeThumbPreview}
-                alt="Video Thumbnail Preview"
-                referrerPolicy="no-referrer"
-                className="w-full sm:w-40 aspect-video rounded-xl object-cover border border-[#FECDD3] bg-black shrink-0"
-              />
-              <div className="flex flex-wrap gap-2">
-                <label className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer">
-                  <ImageIcon className="w-4 h-4" />
-                  <span>Gallery se Thumbnail Chunein</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={(e) => void handleThumbnailUpload(e)}
-                    className="hidden"
-                  />
-                </label>
-
-                {videoFileUrl && (
-                  <button
-                    type="button"
-                    onClick={handleCaptureVideoFrame}
-                    className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#4C0519] hover:bg-[#881337] text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Camera className="w-4 h-4" />
-                    <span>Video se Frame Pakdein</span>
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <div>
-                <span className="block text-[11px] font-bold text-[#881337] mb-1.5">
-                  Ya Ready Cover Chunein:
-                </span>
-                <div className="grid grid-cols-5 gap-2">
-                  {COVER_OPTIONS.map((cover, idx) => (
-                    <button
-                      key={cover.label}
-                      type="button"
-                      onClick={() => {
-                        setCustomThumbnail(null);
-                        setCoverIdx(idx);
-                      }}
-                      className={`relative rounded-xl overflow-hidden aspect-square border-2 transition-all cursor-pointer ${
-                        !customThumbnail && coverIdx === idx
-                          ? 'border-[#E11D48] ring-2 ring-[#E11D48]/35 scale-[1.03]'
-                          : 'border-transparent opacity-80 hover:opacity-100'
-                      }`}
-                    >
-                      <img
-                        src={cover.url}
-                        alt={cover.label}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
-                    </button>
-                  ))}
-                </div>
-              </div>
-          </div>
 
           {/* Mandatory Publish Metadata */}
           <div className="space-y-3">

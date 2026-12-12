@@ -11,7 +11,6 @@ import {
 } from 'lucide-react';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import {
-  ASSET_IMAGES,
   formatCompactCount,
   VIDEO_CATEGORIES,
 } from '../data/initialData';
@@ -309,12 +308,38 @@ export function HomeFeed({
                 className="w-full m-0 p-0 rounded-none overflow-hidden bg-black border-0"
               >
                 <div className="relative min-h-[280px] sm:min-h-[420px] aspect-[4/3] sm:aspect-video w-full m-0 p-0 rounded-none overflow-hidden bg-black group">
-                  <img
-                    src={video.thumbnail || ASSET_IMAGES.villageDance}
-                    alt={video.title}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
+                  {video.thumbnail && !video.thumbnail.includes('video_village_dance') ? (
+                    <img
+                      src={video.thumbnail}
+                      alt={video.title}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-contain bg-black"
+                    />
+                  ) : video.videoUrl ? (
+                    <video
+                      src={video.videoUrl}
+                      muted
+                      playsInline
+                      preload="metadata"
+                      onLoadedMetadata={(e) => {
+                        const v = e.currentTarget;
+                        if (v.duration && Number.isFinite(v.duration) && v.duration > 0.25) {
+                          try {
+                            v.currentTime = 0.2;
+                          } catch {
+                            // Ignore seek error
+                          }
+                        }
+                      }}
+                      className="w-full h-full object-contain bg-black"
+                    />
+                  ) : (
+                    <div className="w-full h-full bg-gradient-to-br from-[#1f060e] via-black to-[#3b0a1b] flex items-center justify-center p-6 text-center">
+                      <span className="text-xs font-bold text-rose-200/80">
+                        {video.title}
+                      </span>
+                    </div>
+                  )}
                   <div
                     aria-hidden="true"
                     className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-black/25 pointer-events-none"

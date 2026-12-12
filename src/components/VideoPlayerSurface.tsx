@@ -511,11 +511,15 @@ export function VideoPlayerSurface({
             onFlashZoomToast={flashZoomToast}
           />
         ) : externalVideoLink ? (
-          /* 2) Direct Link HTML5 Video — Centered, Pull-only 2-Finger Zoom, Adaptive Auto Quality (never stalls!) */
+          /* 2) Direct Link / Phone Uploaded HTML5 Video — Centered, Pull-only 2-Finger Zoom */
           <video
             ref={videoElRef}
             src={externalVideoLink}
-            poster={video.thumbnail}
+            poster={
+              video.thumbnail && !video.thumbnail.includes('video_village_dance')
+                ? video.thumbnail
+                : undefined
+            }
             preload="auto"
             autoPlay={autoPlay}
             muted={effectiveMainMuted}
@@ -540,9 +544,21 @@ export function VideoPlayerSurface({
               }
             }}
             onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
-            className={`block w-full h-full ${landscapeFullscreen ? 'object-contain' : 'object-cover'} object-center origin-center bg-black transition-transform duration-150 ${qualityFilterClass}`}
+            className={`block w-full h-full ${
+              landscapeFullscreen || video.id.startsWith('upload-')
+                ? 'object-contain'
+                : 'object-cover'
+            } object-center origin-center bg-black transition-transform duration-150 ${qualityFilterClass}`}
             style={mediaTransform ? { transform: mediaTransform } : undefined}
           />
+        ) : video.id.startsWith('upload-') ? (
+          /* 2b) Uploaded video waiting for media / missing old file — NEVER swap with cartoon boy! */
+          <div className="relative w-full h-full bg-black flex flex-col items-center justify-center p-6 text-center text-white space-y-2">
+            <div className="text-sm font-extrabold text-rose-100">{video.title}</div>
+            <p className="text-xs text-rose-200/85 max-w-xs">
+              Video file load ho raha hai. Agar ye purana video hai to Delete karke Phone Gallery se dobara upload karein.
+            </p>
+          </div>
         ) : (
           /* 3) Curated Video Scene — Centered, Pull-only 2-Finger Zoom */
           <div
