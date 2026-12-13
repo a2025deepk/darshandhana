@@ -4,6 +4,7 @@ import {
   GripHorizontal,
   MoveHorizontal,
   Pause,
+  PictureInPicture2,
   Play,
   Rewind,
   RotateCw,
@@ -89,6 +90,7 @@ export function VideoPlayerSurface({
   const [showToolsTray, setShowToolsTray] = useState(false);
   const [rewarded, setRewarded] = useState(false);
   const [playerControlsVisible, setPlayerControlsVisible] = useState(!autoPlay);
+  const [isPiPActive, setIsPiPActive] = useState(false);
   const [seekToast, setSeekToast] = useState<string | null>(null);
   const seekToastTimerRef = useRef<number | null>(null);
 
@@ -498,6 +500,185 @@ export function VideoPlayerSurface({
     handleSeek(currentTime + deltaSec, deltaSec < 0 ? '⏪ -10s' : '+10s ⏩');
   };
 
+  const flashPlayerToast = useCallback((msg: string) => {
+    setSeekToast(msg);
+    if (seekToastTimerRef.current !== null) {
+      window.clearTimeout(seekToastTimerRef.current);
+    }
+    seekToastTimerRef.current = window.setTimeout(() => {
+      setSeekToast(null);
+    }, 1500);
+  }, []);
+
+  const supportsPiP =
+    Boolean(externalVideoLink) &&
+    typeof document !== 'undefined' &&
+    Boolean(
+      document.pictureInPictureEnabled ||
+        (typeof HTMLVideoElement !== 'undefined' &&
+          'webkitSetPresentationMode' in HTMLVideoElement.prototype)
+    );
+
+  const handleTogglePiP = useCallback(async () => {
+    const el = videoElRef.current as
+      | (HTMLVideoElement & {
+          webkitPresentationMode?: string;
+          webkitSetPresentationMode?: (mode: 'inline' | 'picture-in-picture') => void;
+        })
+      | null;
+    if (!el) return;
+
+    try {
+      // Standard Picture-in-Picture (Android Chrome, Desktop Chrome/Edge)
+      if (document.pictureInPictureElement === el) {
+        await document.exitPictureInPicture();
+        setIsPiPActive(false);
+        flashPlayerToast('App me wapas aa gaya');
+        return;
+      }
+
+      if (typeof el.requestPictureInPicture === 'function' && document.pictureInPictureEnabled) {
+        // Ensure video is playing so Android Chrome opens floating mini window immediately
+        if (el.paused) {
+          setIsPlaying(true);
+          await el.play().catch(() => {});
+        }
+        await el.requestPictureInPicture();
+        setIsPiPActive(true);
+        flashPlayerToast('Mini Window ON — ab Home press karein');
+        return;
+      }
+
+      // Safari / iOS fallback
+      if (typeof el.webkitSetPresentationMode === 'function') {
+        const nextMode =
+          el.webkitPresentationMode === 'picture-in-picture' ? 'inline' : 'picture-in-picture';
+        if (nextMode === 'picture-in-picture' && el.paused) {
+          setIsPlaying(true);
+          await el.play().catch(() => {});
+        }
+        el.webkitSetPresentationMode(nextMode);
+        setIsPiPActive(nextMode === 'picture-in-picture');
+        flashPlayerToast(
+          nextMode === 'picture-in-picture' ? 'Mini Window ON' : 'App me wapas aa gaya'
+        );
+        return;
+      }
+
+      flashPlayerToast('Chrome browser me Mini Window chalega');
+    } catch {
+      flashPlayerToast('Pehle video play karein, fir Mini tap karein');
+    }
+  }, [flashPlayerToast]);
+
+  // Keep PiP state synced with native browser floating window events + Auto-PiP on app switch
+  useEffect(() => {
+    const el = videoElRef.current as
+      | (HTMLVideoElement & {
+          webkitPresentationMode?: string;
+        })
+      | null;
+    if (!el || !externalVideoLink) return;
+
+    const onEnterPiP = () => setIsPiPActive(true);
+    const onLeavePiP = () => setIsPiPActive(false);
+    const onWebkitMode = () => {
+      setIsPiPActive(el.webkitPresentationMode === 'picture-in-picture');
+    };
+
+    el.addEventListener('enterpictureinpicture', onEnterPiP);
+    el.addEventListener('leavepictureinpicture', onLeavePiP);
+    el.addEventListener('webkitpresentationmodechanged', onWebkitMode);
+
+    // Try automatic PiP when user presses Home / switches tab while video is playing
+    const onVisibilityChange = () => {
+      if (
+        document.visibilityState === 'hidden' &&
+        isPlayingRef.current &&
+        !el.paused &&
+        document.pictureInPictureEnabled &&
+        !document.pictureInPictureElement &&
+        typeof el.requestPictureInPicture === 'function'
+      ) {
+        void el.requestPictureInPicture().catch(() => {
+          // Some browsers require manual tap on the Mini button first
+        });
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    return () => {
+      el.removeEventListener('enterpictureinpicture', onEnterPiP);
+      el.removeEventListener('leavepictureinpicture', onLeavePiP);
+      el.removeEventListener('webkitpresentationmodechanged', onWebkitMode);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [externalVideoLink]);
+
+  // Register Android/Desktop Media Session (enables lock-screen controls + Automatic Picture-in-Picture!)
+  useEffect(() => {
+    if (!externalVideoLink || typeof navigator === 'undefined' || !('mediaSession' in navigator)) {
+      return;
+    }
+    const ms = navigator.mediaSession;
+    try {
+      const artworkSrc =
+        video.thumbnail &&
+        !video.thumbnail.includes('video_village_dance') &&
+        !video.thumbnail.startsWith('blob:')
+          ? video.thumbnail
+          : '/assets/aistudio/Screenshot_20261210_132047_f9f792fb.jpg';
+
+      ms.metadata = new MediaMetadata({
+        title: video.title,
+        artist: video.channelName,
+        album: 'DarshanDhana',
+        artwork: [{ src: artworkSrc, sizes: '512x512', type: 'image/jpeg' }],
+      });
+      ms.playbackState = isPlaying ? 'playing' : 'paused';
+    } catch {
+      // Ignore unsupported MediaMetadata
+    }
+
+    const safeSetHandler = (
+      action: MediaSessionAction,
+      handler: MediaSessionActionHandler | null
+    ) => {
+      try {
+        ms.setActionHandler(action, handler);
+      } catch {
+        // Browser does not support this MediaSessionAction
+      }
+    };
+
+    safeSetHandler('play', () => setIsPlaying(true));
+    safeSetHandler('pause', () => setIsPlaying(false));
+    safeSetHandler('seekbackward', () => {
+      const el = videoElRef.current;
+      if (el) el.currentTime = Math.max(0, el.currentTime - 10);
+    });
+    safeSetHandler('seekforward', () => {
+      const el = videoElRef.current;
+      if (el) el.currentTime = Math.min(el.duration || effectiveDuration, el.currentTime + 10);
+    });
+    // Chrome / Android Automatic Picture-in-Picture when user minimizes the app!
+    safeSetHandler('enterpictureinpicture' as MediaSessionAction, () => {
+      const el = videoElRef.current;
+      if (
+        el &&
+        document.pictureInPictureEnabled &&
+        !document.pictureInPictureElement &&
+        typeof el.requestPictureInPicture === 'function'
+      ) {
+        void el.requestPictureInPicture().catch(() => {});
+      }
+    });
+
+    return () => {
+      safeSetHandler('enterpictureinpicture' as MediaSessionAction, null);
+    };
+  }, [externalVideoLink, video.title, video.channelName, video.thumbnail, isPlaying, effectiveDuration]);
+
   const fillHeight = aspectClass.includes('h-full');
 
   return (
@@ -585,10 +766,11 @@ export function VideoPlayerSurface({
             muted={effectiveMainMuted}
             loop
             playsInline
-            disablePictureInPicture
             disableRemotePlayback
             controlsList="nodownload noplaybackrate"
             onContextMenu={(e) => e.preventDefault()}
+            onPlay={() => setIsPlaying(true)}
+            onPause={() => setIsPlaying(false)}
             onWaiting={() => {
               reportBuffering();
             }}
@@ -915,6 +1097,27 @@ export function VideoPlayerSurface({
           </div>
         )}
 
+        {/* Floating Mini-Window Active Placeholder inside app */}
+        {isPiPActive && !video.youtubeId && (
+          <div className="absolute inset-0 z-20 bg-black/80 backdrop-blur-sm flex flex-col items-center justify-center gap-3 px-4 text-center">
+            <PictureInPicture2 className="w-8 h-8 text-[#FB7185]" />
+            <p className="text-xs sm:text-sm font-bold text-white">
+              Video bahar Mini Window me chal raha hai
+            </p>
+            <button
+              type="button"
+              data-interactive="true"
+              onClick={(e) => {
+                e.stopPropagation();
+                void handleTogglePiP();
+              }}
+              className="px-4 py-1.5 rounded-full bg-[#E11D48] hover:bg-[#BE123C] text-white text-xs font-extrabold cursor-pointer"
+            >
+              Wapas App me layein
+            </button>
+          </div>
+        )}
+
         {/* Center Play / Pause Button (clean center; -10s & +10s are at the bottom down-screen bar!) */}
         {!video.youtubeId && (
           <div
@@ -1014,6 +1217,40 @@ export function VideoPlayerSurface({
                     {playbackRate}x
                   </button>
                 )}
+                {compactControls && supportsPiP && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void handleTogglePiP();
+                    }}
+                    aria-label="Picture in Picture Mini Window"
+                    title="App ke bahar Mini Window me chalayein"
+                    className={`px-2 py-1 rounded-lg text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+                      isPiPActive ? 'bg-[#E11D48]' : 'bg-white/15 hover:bg-[#E11D48]'
+                    }`}
+                  >
+                    <PictureInPicture2 className="w-3.5 h-3.5" />
+                    <span>Mini</span>
+                  </button>
+                )}
+                {!compactControls && supportsPiP && landscapeFullscreen && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void handleTogglePiP();
+                    }}
+                    aria-label="Picture in Picture Mini Window"
+                    title="App ke bahar Mini Window me chalayein"
+                    className={`px-2 py-1 rounded-lg text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+                      isPiPActive ? 'bg-[#E11D48]' : 'bg-white/15 hover:bg-[#E11D48]'
+                    }`}
+                  >
+                    <PictureInPicture2 className="w-3.5 h-3.5" />
+                    <span>Mini</span>
+                  </button>
+                )}
                 {!compactControls && landscapeFullscreen && (
                   <>
                     <button
@@ -1081,19 +1318,42 @@ export function VideoPlayerSurface({
                   </button>
                 </div>
 
-                {isLongVideo && !landscapeFullscreen && (
-                  <button
-                    type="button"
-                    data-interactive="true"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleFullscreen();
-                    }}
-                    className="bg-[#ff5722] hover:bg-[#e64a19] text-white border-0 px-3.5 py-1.5 rounded-full text-xs font-extrabold shadow-lg cursor-pointer active:scale-95 transition-transform"
-                  >
-                    Full Screen
-                  </button>
-                )}
+                <div className="flex items-center gap-1.5">
+                  {supportsPiP && !landscapeFullscreen && (
+                    <button
+                      type="button"
+                      data-interactive="true"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void handleTogglePiP();
+                      }}
+                      aria-label="Picture in Picture Mini Window"
+                      title="App ke bahar Mini Window me chalayein"
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-white text-xs font-extrabold shadow-md backdrop-blur-sm active:scale-95 transition-transform cursor-pointer ${
+                        isPiPActive
+                          ? 'bg-[#E11D48] border-[#FDA4AF]'
+                          : 'bg-black/75 hover:bg-white/25 border-white/25'
+                      }`}
+                    >
+                      <PictureInPicture2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>Mini</span>
+                    </button>
+                  )}
+
+                  {isLongVideo && !landscapeFullscreen && (
+                    <button
+                      type="button"
+                      data-interactive="true"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleFullscreen();
+                      }}
+                      className="bg-[#ff5722] hover:bg-[#e64a19] text-white border-0 px-3.5 py-1.5 rounded-full text-xs font-extrabold shadow-lg cursor-pointer active:scale-95 transition-transform"
+                    >
+                      Full Screen
+                    </button>
+                  )}
+                </div>
               </div>
             )}
           </div>
