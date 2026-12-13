@@ -554,13 +554,24 @@ export function HomeFeed({
                                   : 'opacity-0 -translate-y-2 pointer-events-none'
                               }`}
                             >
-                              <span className="font-mono-num text-[11px] font-bold text-white bg-black/55 backdrop-blur-sm px-2.5 py-1 rounded-lg">
-                                {video.category} · {video.durationLabel}
-                                {video.youtubeId ? ' · YouTube' : ''}
+                              <span
+                                className={`font-mono-num text-[11px] font-bold text-white backdrop-blur-sm px-2.5 py-1 rounded-lg ${
+                                  video.id.startsWith('news-yt-')
+                                    ? 'bg-[#E11D48]/95'
+                                    : 'bg-black/55'
+                                }`}
+                              >
+                                {video.id.startsWith('news-yt-')
+                                  ? `LIVE NEWS · ${video.channelName}`
+                                  : `${video.category} · ${video.durationLabel}${
+                                      video.youtubeId ? ' · YouTube' : ''
+                                    }`}
                               </span>
 
                               <span className="font-mono-num text-[11px] font-bold text-rose-100 bg-black/55 backdrop-blur-sm px-2.5 py-1 rounded-lg">
-                                {formatCompactCount(video.views)} views
+                                {video.id.startsWith('news-yt-')
+                                  ? video.publishedAt
+                                  : `${formatCompactCount(video.views)} views`}
                               </span>
                             </div>
 
@@ -666,7 +677,9 @@ export function HomeFeed({
                                       ·
                                     </span>
                                     <span className="font-mono-num text-[11px] font-medium text-rose-100/95 whitespace-nowrap">
-                                      {formatCompactCount(video.views)} views · {formatCompactCount(displayLikes)} likes · {formatCompactCount(video.subscribers)} subs
+                                      {video.id.startsWith('news-yt-')
+                                        ? `${video.channelName} · ${video.publishedAt}`
+                                        : `${formatCompactCount(video.views)} views · ${formatCompactCount(displayLikes)} likes · ${formatCompactCount(video.subscribers)} subs`}
                                     </span>
                                   </div>
                                   <p className="text-xs sm:text-sm text-rose-50/95 line-clamp-2 drop-shadow mt-0.5">

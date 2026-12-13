@@ -47,6 +47,7 @@ export const CITY_PRESETS: Array<{
 
 export const VIDEO_CATEGORIES = [
   'All',
+  'News',
   'Wildlife',
   'Sea Animals',
   'Village Life',

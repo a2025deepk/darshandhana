@@ -69,6 +69,7 @@ import {
   fetchLiveWeatherByCity,
   fetchLiveWeatherByCoords,
 } from './services/liveWeatherApi';
+import { fetchLiveNewsVideos } from './services/liveNewsApi';
 import {
   getSystemNotificationPermission,
   isSystemNotificationPrefEnabled,
@@ -169,6 +170,8 @@ export default function App() {
   });
   const [serverVideos, setServerVideos] = useState<VideoItem[]>([]);
   const [cloudVideos, setCloudVideos] = useState<VideoItem[]>([]);
+  const [liveNewsVideos, setLiveNewsVideos] = useState<VideoItem[]>([]);
+  const [liveNewsCommentsMap, setLiveNewsCommentsMap] = useState<Record<string, CommentItem[]>>({});
   const [publishedMediaUrls, setPublishedMediaUrls] = useState<Record<string, string>>({});
   const [latestPublishedId, setLatestPublishedId] = useState<string | null>(null);
   const [cloudCommentsMap, setCloudCommentsMap] = useState<Record<string, CommentItem[]>>({});
@@ -329,6 +332,68 @@ export default function App() {
     return () => {
       window.removeEventListener('focus', syncPerm);
       document.removeEventListener('visibilitychange', syncPerm);
+    };
+  }, []);
+
+  // Load live YouTube Video News (Aaj Tak, ABP News, NDTV) so they ALSO play directly in Home -> All videos
+  useEffect(() => {
+    let active = true;
+
+    const loadHomeNewsVideos = async () => {
+      try {
+        const res = await fetchLiveNewsVideos({ channel: 'all', lang: 'hi' });
+        if (!active || res.videos.length === 0) return;
+
+        const mapped: VideoItem[] = res.videos.map((item) => {
+          const channelMeta =
+            item.channelKey === 'aajtak'
+              ? { handle: '@aajtak', bg: '#DC2626', initials: 'AT', subs: 68000000 }
+              : item.channelKey === 'abp'
+                ? { handle: '@abpnews', bg: '#BE123C', initials: 'AB', subs: 45000000 }
+                : { handle: '@ndtvindia', bg: '#171717', initials: 'ND', subs: 22000000 };
+
+          return {
+            id: `news-yt-${item.videoId}`,
+            format: 'full',
+            title: item.title,
+            handle: channelMeta.handle,
+            channelName: item.channelName,
+            subscribers: channelMeta.subs,
+            caption: `${item.title} — ${item.channelName} Live Video News`,
+            hashtags: ['#LiveNews', '#DarshanDhanaNews', '#India'],
+            category: 'News',
+            durationSec: 180,
+            durationLabel: 'LIVE News',
+            views: 0,
+            likes: 0,
+            comments: [],
+            thumbnail: item.thumbnail,
+            avatarBg: channelMeta.bg,
+            avatarInitials: channelMeta.initials,
+            youtubeId: item.videoId,
+            publishedAt: item.timeAgo,
+            sceneTone: 'sunset',
+            coinReward: 0,
+            moderationStatus: 'approved',
+          };
+        });
+
+        setLiveNewsVideos(mapped);
+      } catch {
+        // Silently skip if offline; News tab has manual Refresh
+      }
+    };
+
+    void loadHomeNewsVideos();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void loadHomeNewsVideos();
+      }
+    }, 10 * 60 * 1000);
+
+    return () => {
+      active = false;
+      window.clearInterval(timer);
     };
   }, []);
 
@@ -787,8 +852,26 @@ export default function App() {
         });
       }
     }
+    // 4. Live Video News (Aaj Tak, ABP News, NDTV) inside Home -> All & News category
+    for (const nv of liveNewsVideos) {
+      if (!mergedMap.has(nv.id)) {
+        mergedMap.set(nv.id, {
+          ...nv,
+          comments: liveNewsCommentsMap[nv.id] ?? nv.comments,
+        });
+      }
+    }
+
     return Array.from(mergedMap.values());
-  }, [serverVideos, cloudVideos, localVideos, cloudCommentsMap, publishedMediaUrls]);
+  }, [
+    serverVideos,
+    cloudVideos,
+    localVideos,
+    liveNewsVideos,
+    liveNewsCommentsMap,
+    cloudCommentsMap,
+    publishedMediaUrls,
+  ]);
 
   // Merge Cloud + Local Channels (attach private email/phone ONLY to current user's channels)
   const channels = useMemo(() => {
@@ -1024,6 +1107,12 @@ export default function App() {
         void addCommentToCloud(authUser.uid, videoId, newComment)
           .then(() => showToast('Comment saved to Firebase'))
           .catch(() => showToast('Comment posted locally'));
+      } else if (videoId.startsWith('news-yt-')) {
+        setLiveNewsCommentsMap((prev) => ({
+          ...prev,
+          [videoId]: [newComment, ...(prev[videoId] ?? [])],
+        }));
+        showToast('Comment posted');
       } else {
         setLocalVideos((prev) =>
           prev.map((v) =>
