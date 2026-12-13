@@ -71,6 +71,7 @@ import {
   fetchLiveWeatherByCoords,
 } from './services/liveWeatherApi';
 import { fetchLiveNewsVideos } from './services/liveNewsApi';
+import { searchLiveSongs } from './services/liveSongsApi';
 import {
   getSystemNotificationPermission,
   isSystemNotificationPrefEnabled,
@@ -172,6 +173,7 @@ export default function App() {
   const [serverVideos, setServerVideos] = useState<VideoItem[]>([]);
   const [cloudVideos, setCloudVideos] = useState<VideoItem[]>([]);
   const [liveNewsVideos, setLiveNewsVideos] = useState<VideoItem[]>([]);
+  const [liveSongVideos, setLiveSongVideos] = useState<VideoItem[]>([]);
   const [liveNewsCommentsMap, setLiveNewsCommentsMap] = useState<Record<string, CommentItem[]>>({});
   const [publishedMediaUrls, setPublishedMediaUrls] = useState<Record<string, string>>({});
   const [latestPublishedId, setLatestPublishedId] = useState<string | null>(null);
@@ -389,6 +391,73 @@ export default function App() {
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
         void loadHomeNewsVideos();
+      }
+    }, 10 * 60 * 1000);
+
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  // Load live YouTube Songs so they ALSO show and play directly inside Home -> All
+  useEffect(() => {
+    let active = true;
+
+    const loadHomeSongs = async () => {
+      try {
+        const res = await searchLiveSongs({ mood: 'trending' });
+        if (!active || res.songs.length === 0) return;
+
+        const mapped: VideoItem[] = res.songs.slice(0, 14).map((song) => {
+          const cleanArtist = song.artist.trim() || 'Music Channel';
+          const handleSlug = cleanArtist
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '')
+            .slice(0, 18);
+          const initials = cleanArtist
+            .split(/\s+/)
+            .filter(Boolean)
+            .slice(0, 2)
+            .map((w) => w[0]?.toUpperCase() || '')
+            .join('') || 'SG';
+
+          return {
+            id: `song-yt-${song.videoId}`,
+            format: 'full',
+            title: song.title,
+            handle: `@${handleSlug || 'music'}`,
+            channelName: cleanArtist,
+            subscribers: 12000000,
+            caption: `${song.title} — ${cleanArtist}`,
+            hashtags: ['#DarshanDhanaSongs', '#Music', '#TrendingSongs'],
+            category: 'Songs',
+            durationSec: 210,
+            durationLabel: song.durationLabel || 'Song',
+            views: 0,
+            likes: 0,
+            comments: [],
+            thumbnail: song.thumbnail,
+            avatarBg: '#9333EA',
+            avatarInitials: initials,
+            youtubeId: song.videoId,
+            publishedAt: song.timeAgo,
+            sceneTone: 'sunset',
+            coinReward: 0,
+            moderationStatus: 'approved',
+          };
+        });
+
+        setLiveSongVideos(mapped);
+      } catch {
+        // Silently skip if offline; Songs tab has manual Refresh
+      }
+    };
+
+    void loadHomeSongs();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void loadHomeSongs();
       }
     }, 10 * 60 * 1000);
 
@@ -853,9 +922,18 @@ export default function App() {
         });
       }
     }
-    // 4. Live Video News (Aaj Tak, ABP News, NDTV) inside Home -> All & News category
-    for (const nv of liveNewsVideos) {
-      if (!mergedMap.has(nv.id)) {
+    // 4. Interleave Live Songs & Live Video News (Aaj Tak, ABP News, NDTV) inside Home -> All
+    const maxLen = Math.max(liveSongVideos.length, liveNewsVideos.length);
+    for (let i = 0; i < maxLen; i += 1) {
+      const sv = liveSongVideos[i];
+      if (sv && !mergedMap.has(sv.id)) {
+        mergedMap.set(sv.id, {
+          ...sv,
+          comments: liveNewsCommentsMap[sv.id] ?? sv.comments,
+        });
+      }
+      const nv = liveNewsVideos[i];
+      if (nv && !mergedMap.has(nv.id)) {
         mergedMap.set(nv.id, {
           ...nv,
           comments: liveNewsCommentsMap[nv.id] ?? nv.comments,
@@ -868,6 +946,7 @@ export default function App() {
     serverVideos,
     cloudVideos,
     localVideos,
+    liveSongVideos,
     liveNewsVideos,
     liveNewsCommentsMap,
     cloudCommentsMap,
@@ -1108,7 +1187,7 @@ export default function App() {
         void addCommentToCloud(authUser.uid, videoId, newComment)
           .then(() => showToast('Comment saved to Firebase'))
           .catch(() => showToast('Comment posted locally'));
-      } else if (videoId.startsWith('news-yt-')) {
+      } else if (videoId.startsWith('news-yt-') || videoId.startsWith('song-yt-')) {
         setLiveNewsCommentsMap((prev) => ({
           ...prev,
           [videoId]: [newComment, ...(prev[videoId] ?? [])],

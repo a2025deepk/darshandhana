@@ -558,18 +558,22 @@ export function HomeFeed({
                                 className={`font-mono-num text-[11px] font-bold text-white backdrop-blur-sm px-2.5 py-1 rounded-lg ${
                                   video.id.startsWith('news-yt-')
                                     ? 'bg-[#E11D48]/95'
-                                    : 'bg-black/55'
+                                    : video.id.startsWith('song-yt-')
+                                      ? 'bg-purple-600/95'
+                                      : 'bg-black/55'
                                 }`}
                               >
                                 {video.id.startsWith('news-yt-')
                                   ? `LIVE NEWS · ${video.channelName}`
-                                  : `${video.category} · ${video.durationLabel}${
-                                      video.youtubeId ? ' · YouTube' : ''
-                                    }`}
+                                  : video.id.startsWith('song-yt-')
+                                    ? `SONG · ${video.channelName}`
+                                    : `${video.category} · ${video.durationLabel}${
+                                        video.youtubeId ? ' · YouTube' : ''
+                                      }`}
                               </span>
 
                               <span className="font-mono-num text-[11px] font-bold text-rose-100 bg-black/55 backdrop-blur-sm px-2.5 py-1 rounded-lg">
-                                {video.id.startsWith('news-yt-')
+                                {video.id.startsWith('news-yt-') || video.id.startsWith('song-yt-')
                                   ? video.publishedAt
                                   : `${formatCompactCount(video.views)} views`}
                               </span>
@@ -677,7 +681,7 @@ export function HomeFeed({
                                       ·
                                     </span>
                                     <span className="font-mono-num text-[11px] font-medium text-rose-100/95 whitespace-nowrap">
-                                      {video.id.startsWith('news-yt-')
+                                      {video.id.startsWith('news-yt-') || video.id.startsWith('song-yt-')
                                         ? `${video.channelName} · ${video.publishedAt}`
                                         : `${formatCompactCount(video.views)} views · ${formatCompactCount(displayLikes)} likes · ${formatCompactCount(video.subscribers)} subs`}
                                     </span>
