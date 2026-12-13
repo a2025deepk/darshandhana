@@ -2,6 +2,15 @@ import express, { type Request, type Response } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  fetchWatermarkFreeSectionVideos,
+  fetchWatermarkFreeSongs,
+  searchWatermarkFreeVideos,
+  StockSectionId,
+  StockSectionVideoItem,
+  StockSongItem,
+  StockSongMood,
+} from './api/_mixkit.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1329,376 +1338,52 @@ async function startServer() {
   });
 
   // ============================================================================
-  // LIVE VIDEO NEWS PROXY (/api/news/videos) — Aaj Tak, ABP News, NDTV
-  // Uses YouTube Data API v3 (process.env.YOUTUBE_API_KEY) + Official YouTube
-  // Channel Atom Feeds fallback, strict 11-char videoId validation & 10-min cache
+  // COPYRIGHT-FREE GUARD — Shared Server-Side Filter for ALL Video Endpoints
+  // Strictly enforces YouTube Creative Commons (videoLicense=creativeCommon /
+  // sp=EgIwAQ==) and blocks commercial labels, studios, OTT, TV news & sports.
   // ============================================================================
-  type ServerVideoChannelKey = 'aajtak' | 'abp' | 'ndtv';
-
-  interface ServerNewsVideoItem {
-    id: string;
-    videoId: string;
-    title: string;
-    channelKey: ServerVideoChannelKey;
-    channelName: string;
-    thumbnail: string;
-    publishedAt: string;
-    timeAgo: string;
-    watchUrl: string;
-  }
-
-  interface CachedNewsVideosEntry {
-    expiresAt: number;
-    videos: ServerNewsVideoItem[];
-    provider: 'youtube-api' | 'youtube-feed';
-    updatedAt: string;
-  }
-
-  const NEWS_VIDEO_CHANNELS: Array<{
-    key: ServerVideoChannelKey;
-    channelId: string;
-    displayName: string;
-    lang: 'hi' | 'en';
-  }> = [
-    { key: 'aajtak', channelId: 'UCt4t-jeY85JegMlZ-E5UWtA', displayName: 'Aaj Tak', lang: 'hi' },
-    { key: 'abp', channelId: 'UCRWFSbif-RFENbBrSiez1DA', displayName: 'ABP News', lang: 'hi' },
-    { key: 'ndtv', channelId: 'UC9CYT9gSNLevX5ey2_6CK0Q', displayName: 'NDTV India', lang: 'hi' },
-    { key: 'ndtv', channelId: 'UCZFMm1mMw0F81Z37aaEzTUA', displayName: 'NDTV 24x7', lang: 'en' },
-  ];
-
   const YOUTUBE_VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
-  const newsVideoCache = new Map<string, CachedNewsVideosEntry>();
+
+  const SERVER_COPYRIGHT_BLOCK_RE =
+    /\b(t-?series|zee\s*music|sony\s*music|sony\s*sab|set\s*india|saregama|tips\s*(official|music|films)|wave\s*music|speed\s*records|yrf|yash\s*raj|dharma\s*productions?|red\s*chillies|hombale|mythri|maddock|shemaroo|eros\s*now|vevo|netflix|prime\s*video|hotstar|jio\s*cinema|disney\+|star\s*(sports|plus)|colors\s*tv|aaj\s*tak|abp\s*news|ndtv|zee\s*news|republic\s*(bharat|tv)|india\s*tv|news\s*18|tv9|icc\s*cricket|bcci|cricket\s*australia|sports\s*tak|ipl\s*(live|match|highlights)|bollywood|official\s*(trailer|teaser|music\s*video|video\s*song)|full\s*movie|warner\s*bros|universal\s*pictures|marvel\s*studios|paramount|arijit\s*singh|pawan\s*singh|khesari\s*lal|kishore\s*kumar|lata\s*mangeshkar|shreya\s*ghoshal|neha\s*kakkar|badshah|honey\s*singh|diljit\s*dosanjh)\b/i;
+
+  function isServerVideoCopyrightSafe(title: string, channelName: string): boolean {
+    return !SERVER_COPYRIGHT_BLOCK_RE.test(`${title} ${channelName}`);
+  }
 
   function getYoutubeApiKey(): string {
     return (process.env.YOUTUBE_API_KEY || '').trim();
   }
 
-  async function fetchChannelVideosViaYoutubeApi(
-    channelCfg: (typeof NEWS_VIDEO_CHANNELS)[number],
-    apiKey: string,
-    query: string
-  ): Promise<ServerNewsVideoItem[]> {
-    const url = new URL('https://www.googleapis.com/youtube/v3/search');
-    url.searchParams.set('part', 'snippet');
-    url.searchParams.set('channelId', channelCfg.channelId);
-    url.searchParams.set('order', 'date');
-    url.searchParams.set('type', 'video');
-    url.searchParams.set('maxResults', '8');
-    if (query) {
-      url.searchParams.set('q', query);
-    }
-    url.searchParams.set('key', apiKey);
-
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 6500);
-    try {
-      const resp = await fetch(url.toString(), {
-        headers: { Accept: 'application/json' },
-        signal: controller.signal,
-      });
-      if (!resp.ok) return [];
-      const data = await resp.json();
-      if (!Array.isArray(data?.items)) return [];
-
-      const items: ServerNewsVideoItem[] = [];
-      for (const raw of data.items) {
-        const videoId = String(raw?.id?.videoId || '').trim();
-        if (!YOUTUBE_VIDEO_ID_RE.test(videoId)) continue;
-        const title = stripHtmlToPlainText(raw?.snippet?.title || '', 180);
-        if (!title) continue;
-        const publishedAt =
-          typeof raw?.snippet?.publishedAt === 'string'
-            ? raw.snippet.publishedAt
-            : new Date().toISOString();
-        const thumbRaw =
-          raw?.snippet?.thumbnails?.high?.url ||
-          raw?.snippet?.thumbnails?.medium?.url ||
-          `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
-        const thumbnail =
-          sanitizeHttpUrl(thumbRaw) || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
-
-        items.push({
-          id: `ytv-${channelCfg.key}-${videoId}`,
-          videoId,
-          title,
-          channelKey: channelCfg.key,
-          channelName: channelCfg.displayName,
-          thumbnail,
-          publishedAt,
-          timeAgo: formatRelativeNewsTime(publishedAt),
-          watchUrl: `https://www.youtube.com/watch?v=${videoId}`,
-        });
-      }
-      return items;
-    } catch {
-      return [];
-    } finally {
-      clearTimeout(timeout);
-    }
-  }
-
-  async function fetchChannelVideosViaAtomFeed(
-    channelCfg: (typeof NEWS_VIDEO_CHANNELS)[number]
-  ): Promise<ServerNewsVideoItem[]> {
-    const feedUrl = `https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(
-      channelCfg.channelId
-    )}`;
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 6500);
-    try {
-      const resp = await fetch(feedUrl, {
-        headers: {
-          Accept: 'application/atom+xml, application/xml, text/xml',
-          'User-Agent': 'DarshanDhanaNews/1.0',
-        },
-        signal: controller.signal,
-      });
-      if (!resp.ok) return [];
-      const xml = await resp.text();
-      const entryRegex = /<entry>([\s\S]*?)<\/entry>/gi;
-      const items: ServerNewsVideoItem[] = [];
-      let match: RegExpExecArray | null = null;
-
-      while ((match = entryRegex.exec(xml)) !== null && items.length < 10) {
-        const block = match[1];
-        const rawVid = (block.match(/<yt:videoId>([^<]+)<\/yt:videoId>/i) || [])[1] || '';
-        const videoId = rawVid.trim();
-        if (!YOUTUBE_VIDEO_ID_RE.test(videoId)) continue;
-
-        const rawTitle = (block.match(/<title>([\s\S]*?)<\/title>/i) || [])[1] || '';
-        const rawPublished = (block.match(/<published>([^<]+)<\/published>/i) || [])[1] || '';
-        const title = stripHtmlToPlainText(rawTitle, 180);
-        if (!title) continue;
-        const publishedAt = stripHtmlToPlainText(rawPublished, 60) || new Date().toISOString();
-
-        items.push({
-          id: `ytv-${channelCfg.key}-${videoId}`,
-          videoId,
-          title,
-          channelKey: channelCfg.key,
-          channelName: channelCfg.displayName,
-          thumbnail: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
-          publishedAt,
-          timeAgo: formatRelativeNewsTime(publishedAt),
-          watchUrl: `https://www.youtube.com/watch?v=${videoId}`,
-        });
-      }
-      return items;
-    } catch {
-      return [];
-    } finally {
-      clearTimeout(timeout);
-    }
-  }
-
-  app.get('/api/news/videos', async (req: Request, res: Response) => {
-    try {
-      const rawChannel =
-        typeof req.query.channel === 'string' ? req.query.channel.trim().toLowerCase() : 'all';
-      const channelFilter: 'all' | ServerVideoChannelKey =
-        rawChannel === 'aajtak' || rawChannel === 'abp' || rawChannel === 'ndtv'
-          ? rawChannel
-          : 'all';
-      const lang: 'hi' | 'en' = req.query.lang === 'en' ? 'en' : 'hi';
-      const query =
-        typeof req.query.q === 'string'
-          ? req.query.q.replace(/[\x00-\x1F\x7F]/g, '').trim().slice(0, 80)
-          : '';
-      const forceRefresh = req.query.force === '1';
-
-      const cacheKey = `${channelFilter}:${lang}:${query.toLowerCase()}`;
-      const cached = newsVideoCache.get(cacheKey);
-      const ytApiKey = getYoutubeApiKey();
-
-      if (!forceRefresh && cached && cached.expiresAt > Date.now()) {
-        res.setHeader('Cache-Control', 'no-store');
-        res.json({
-          videos: cached.videos,
-          provider: cached.provider,
-          updatedAt: cached.updatedAt,
-          channel: channelFilter,
-          keyConfigured: Boolean(ytApiKey),
-        });
-        return;
-      }
-
-      const selectedChannels = NEWS_VIDEO_CHANNELS.filter((ch) => {
-        if (channelFilter !== 'all' && ch.key !== channelFilter) return false;
-        if (ch.key === 'ndtv') {
-          return lang === 'en' ? ch.lang === 'en' : ch.lang === 'hi';
-        }
-        return true;
-      });
-
-      let provider: 'youtube-api' | 'youtube-feed' = 'youtube-feed';
-      let combined: ServerNewsVideoItem[] = [];
-
-      if (ytApiKey) {
-        const apiBatches = await Promise.all(
-          selectedChannels.map((ch) => fetchChannelVideosViaYoutubeApi(ch, ytApiKey, query))
-        );
-        combined = apiBatches.flat();
-        if (combined.length > 0) {
-          provider = 'youtube-api';
-        }
-      }
-
-      if (combined.length === 0) {
-        const feedBatches = await Promise.all(
-          selectedChannels.map((ch) => fetchChannelVideosViaAtomFeed(ch))
-        );
-        combined = feedBatches.flat();
-        if (query) {
-          const qLower = query.toLowerCase();
-          const matched = combined.filter(
-            (v) =>
-              v.title.toLowerCase().includes(qLower) ||
-              v.channelName.toLowerCase().includes(qLower)
-          );
-          if (matched.length > 0) {
-            combined = matched;
-          }
-        }
-        provider = 'youtube-feed';
-      }
-
-      // Deduplicate by videoId & sort newest first
-      const seenIds = new Set<string>();
-      const deduped = combined
-        .filter((v) => {
-          if (seenIds.has(v.videoId)) return false;
-          seenIds.add(v.videoId);
-          return true;
-        })
-        .sort((a, b) => (Date.parse(b.publishedAt) || 0) - (Date.parse(a.publishedAt) || 0))
-        .slice(0, 24);
-
-      const updatedAt = formatUpdatedTimeLabel();
-      if (deduped.length > 0) {
-        if (newsVideoCache.size >= 40) {
-          const oldestKey = newsVideoCache.keys().next().value;
-          if (oldestKey) newsVideoCache.delete(oldestKey);
-        }
-        newsVideoCache.set(cacheKey, {
-          expiresAt: Date.now() + NEWS_CACHE_TTL_MS,
-          videos: deduped,
-          provider,
-          updatedAt,
-        });
-      }
-
-      res.setHeader('Cache-Control', 'no-store');
-      res.json({
-        videos: deduped,
-        provider,
-        updatedAt,
-        channel: channelFilter,
-        keyConfigured: Boolean(ytApiKey),
-      });
-    } catch (err) {
-      console.error('Live video news proxy failed:', err);
-      res.status(500).json({ error: 'Unable to load video news right now' });
-    }
+  // Disabled copyrighted TV news video proxy (text headlines remain live on /api/news/live)
+  app.get('/api/news/videos', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      videos: [],
+      provider: 'copyright-free-disabled',
+      updatedAt: 'Copyright-Free Mode',
+      channel: 'all',
+      keyConfigured: Boolean(getYoutubeApiKey()),
+      notice: 'Copyrighted TV broadcast video clips have been removed for 100% copyright safety.',
+    });
   });
 
-  // ============================================================================
-  // LIVE SONG SEARCH PROXY (/api/songs/search) — Reuses process.env.YOUTUBE_API_KEY
-  // with Public YouTube Music Search & Official Label Feeds Fallback + 10-Min Cache
-  // ============================================================================
-  type ServerSongMood =
-    | 'trending'
-    | 'bollywood'
-    | 'bhojpuri'
-    | 'bhakti'
-    | 'punjabi'
-    | 'romantic'
-    | 'old'
-    | 'lofi'
-    | 'party';
-
-  interface ServerSongItem {
-    id: string;
-    videoId: string;
-    title: string;
-    artist: string;
-    thumbnail: string;
-    publishedAt: string;
-    timeAgo: string;
-    durationLabel?: string;
-    mood: ServerSongMood;
-    watchUrl: string;
-  }
-
-  interface CachedSongsEntry {
-    expiresAt: number;
-    songs: ServerSongItem[];
-    provider: 'youtube-api' | 'youtube-search' | 'youtube-feed';
-  }
-
-  const SONG_MOOD_QUERY_MAP: Record<ServerSongMood, string> = {
-    trending: 'latest trending hindi songs 2025 official video',
-    bollywood: 'latest bollywood hit songs official video',
-    bhojpuri: 'latest bhojpuri hit songs official video',
-    bhakti: 'hindi bhakti bhajan devotional songs',
-    punjabi: 'latest punjabi hit songs official video',
-    romantic: 'best romantic hindi songs arijit singh',
-    old: 'evergreen old hindi songs kishore kumar lata mangeshkar',
-    lofi: 'hindi lofi chill slow reverb songs',
-    party: 'bollywood party dj dance hit songs',
-  };
-
-  const ALLOWED_SONG_MOODS = new Set<ServerSongMood>(
-    Object.keys(SONG_MOOD_QUERY_MAP) as ServerSongMood[]
-  );
-
-  const MUSIC_CHANNEL_FEEDS: Array<{
-    channelId: string;
-    name: string;
-    moods: ServerSongMood[];
-  }> = [
-    {
-      channelId: 'UCq-Fj5jknLsUf-MWSy4_brA',
-      name: 'T-Series',
-      moods: ['trending', 'bollywood', 'romantic', 'party', 'punjabi'],
-    },
-    {
-      channelId: 'UCFFbwnve3yF62-tVXkTyHqg',
-      name: 'Zee Music Company',
-      moods: ['trending', 'bollywood', 'romantic', 'lofi'],
-    },
-    {
-      channelId: 'UC56gTxNs4f9xZ7Pa2i5xNzg',
-      name: 'Sony Music India',
-      moods: ['trending', 'bollywood', 'romantic', 'party'],
-    },
-    {
-      channelId: 'UC_A7K2dXFsTMAciGmnNxy-Q',
-      name: 'Saregama Music',
-      moods: ['old', 'bollywood', 'romantic'],
-    },
-    {
-      channelId: 'UCJrDMFOdv1I2k8n9oK_V21w',
-      name: 'Tips Official',
-      moods: ['old', 'bollywood', 'party'],
-    },
-    {
-      channelId: 'UC22nIfOTM7KLIQuFGMKzQbg',
-      name: 'Wave Music',
-      moods: ['bhojpuri', 'party'],
-    },
-    {
-      channelId: 'UCaayLD9i5x4MmIoVZxXSv_g',
-      name: 'T-Series Bhakti Sagar',
-      moods: ['bhakti'],
-    },
-  ];
-
-  const songsCache = new Map<string, CachedSongsEntry>();
+  // Disabled copyrighted broadcast cricket video proxy
+  app.get('/api/cricket/live', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      matches: [],
+      provider: 'copyright-free-disabled',
+      filter: 'all',
+      keyConfigured: Boolean(getYoutubeApiKey()),
+      notice: 'Copyrighted broadcast cricket feeds have been removed for 100% copyright safety.',
+    });
+  });
 
   function collectYtVideoRenderers(
     node: unknown,
     out: Array<Record<string, unknown>>,
-    limit = 22
+    limit = 24
   ): void {
     if (!node || out.length >= limit) return;
     if (Array.isArray(node)) {
@@ -1732,6 +1417,55 @@ async function startServer() {
     return '';
   }
 
+  // ============================================================================
+  // COPYRIGHT-FREE SONGS PROXY (/api/songs/search) — Strictly Creative Commons
+  // ============================================================================
+  type ServerSongMood =
+    | 'trending'
+    | 'bollywood'
+    | 'bhojpuri'
+    | 'bhakti'
+    | 'punjabi'
+    | 'romantic'
+    | 'old'
+    | 'lofi'
+    | 'party';
+
+  interface ServerSongItem {
+    id: string;
+    videoId: string;
+    title: string;
+    artist: string;
+    thumbnail: string;
+    publishedAt: string;
+    timeAgo: string;
+    durationLabel?: string;
+    mood: ServerSongMood;
+    watchUrl: string;
+    license: 'creativeCommon';
+  }
+
+  const SONG_MOOD_QUERY_MAP: Record<ServerSongMood, string> = {
+    trending: 'no copyright background music royalty free audio library creative commons',
+    bollywood: 'indian flute sitar instrumental no copyright royalty free music',
+    bhojpuri: 'indian folk dholak tabla acoustic no copyright royalty free music',
+    bhakti: 'peaceful meditation flute devotional instrumental no copyright music',
+    punjabi: 'upbeat energetic beat workout no copyright royalty free music',
+    romantic: 'soft romantic piano acoustic guitar no copyright royalty free music',
+    old: 'vintage classical acoustic instrumental no copyright public domain music',
+    lofi: 'lofi chill beats study relax no copyright royalty free music',
+    party: 'electronic dance vlog upbeat no copyright royalty free music',
+  };
+
+  const ALLOWED_SONG_MOODS = new Set<ServerSongMood>(
+    Object.keys(SONG_MOOD_QUERY_MAP) as ServerSongMood[]
+  );
+
+  const songsCache = new Map<
+    string,
+    { expiresAt: number; songs: ServerSongItem[]; provider: 'youtube-api' | 'youtube-search' }
+  >();
+
   async function fetchSongsViaYoutubeApiServer(
     searchQuery: string,
     mood: ServerSongMood,
@@ -1742,8 +1476,10 @@ async function startServer() {
     url.searchParams.set('type', 'video');
     url.searchParams.set('videoCategoryId', '10');
     url.searchParams.set('videoEmbeddable', 'true');
+    url.searchParams.set('videoLicense', 'creativeCommon');
+    url.searchParams.set('safeSearch', 'strict');
     url.searchParams.set('regionCode', 'IN');
-    url.searchParams.set('maxResults', '18');
+    url.searchParams.set('maxResults', '20');
     url.searchParams.set('q', searchQuery);
     url.searchParams.set('key', apiKey);
 
@@ -1765,8 +1501,9 @@ async function startServer() {
         const title = stripHtmlToPlainText(raw?.snippet?.title || '', 160);
         if (!title) continue;
         const artist =
-          stripHtmlToPlainText(raw?.snippet?.channelTitle || 'Music Channel', 70) ||
-          'Music Channel';
+          stripHtmlToPlainText(raw?.snippet?.channelTitle || 'Royalty Free Audio', 70) ||
+          'Royalty Free Audio';
+        if (!isServerVideoCopyrightSafe(title, artist)) continue;
         const publishedAt =
           typeof raw?.snippet?.publishedAt === 'string'
             ? raw.snippet.publishedAt
@@ -1787,9 +1524,10 @@ async function startServer() {
           timeAgo: formatRelativeNewsTime(publishedAt),
           mood,
           watchUrl: `https://www.youtube.com/watch?v=${videoId}`,
+          license: 'creativeCommon',
         });
       }
-      return items;
+      return items.slice(0, 18);
     } catch {
       return [];
     } finally {
@@ -1803,6 +1541,7 @@ async function startServer() {
   ): Promise<ServerSongItem[]> {
     const url = new URL('https://www.youtube.com/results');
     url.searchParams.set('search_query', searchQuery);
+    url.searchParams.set('sp', 'EgIwAQ==');
     url.searchParams.set('hl', 'en');
     url.searchParams.set('gl', 'IN');
 
@@ -1828,7 +1567,7 @@ async function startServer() {
 
       const parsed = JSON.parse(html.slice(jsonStart, endIdx));
       const renderers: Array<Record<string, unknown>> = [];
-      collectYtVideoRenderers(parsed, renderers, 22);
+      collectYtVideoRenderers(parsed, renderers, 24);
 
       const items: ServerSongItem[] = [];
       const seen = new Set<string>();
@@ -1842,13 +1581,14 @@ async function startServer() {
           stripHtmlToPlainText(
             extractYtRendererText(vr.ownerText) ||
               extractYtRendererText(vr.longBylineText) ||
-              'YouTube Music',
+              'Royalty Free Music',
             70
-          ) || 'YouTube Music';
+          ) || 'Royalty Free Music';
+        if (!isServerVideoCopyrightSafe(title, artist)) continue;
         const durationLabel =
           stripHtmlToPlainText(extractYtRendererText(vr.lengthText), 16) || undefined;
         const timeAgo =
-          stripHtmlToPlainText(extractYtRendererText(vr.publishedTimeText), 32) || 'Popular';
+          stripHtmlToPlainText(extractYtRendererText(vr.publishedTimeText), 32) || 'CC Free';
 
         items.push({
           id: `song-${videoId}`,
@@ -1861,6 +1601,7 @@ async function startServer() {
           durationLabel,
           mood,
           watchUrl: `https://www.youtube.com/watch?v=${videoId}`,
+          license: 'creativeCommon',
         });
       }
       return items.slice(0, 18);
@@ -1871,94 +1612,17 @@ async function startServer() {
     }
   }
 
-  async function fetchSongsViaMusicAtomFeedsServer(
-    mood: ServerSongMood,
-    userQuery: string
-  ): Promise<ServerSongItem[]> {
-    const matched = MUSIC_CHANNEL_FEEDS.filter((ch) => ch.moods.includes(mood));
-    const selected = (matched.length > 0 ? matched : MUSIC_CHANNEL_FEEDS).slice(0, 3);
-
-    const batches = await Promise.all(
-      selected.map(async (ch) => {
-        const feedUrl = `https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(
-          ch.channelId
-        )}`;
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 6000);
-        try {
-          const resp = await fetch(feedUrl, {
-            headers: {
-              Accept: 'application/atom+xml, application/xml, text/xml',
-              'User-Agent': 'DarshanDhanaSongs/1.0',
-            },
-            signal: controller.signal,
-          });
-          if (!resp.ok) return [] as ServerSongItem[];
-          const xml = await resp.text();
-          const entryRegex = /<entry>([\s\S]*?)<\/entry>/gi;
-          const out: ServerSongItem[] = [];
-          let match: RegExpExecArray | null = null;
-          while ((match = entryRegex.exec(xml)) !== null && out.length < 8) {
-            const block = match[1];
-            const videoId = ((block.match(/<yt:videoId>([^<]+)<\/yt:videoId>/i) || [])[1] || '').trim();
-            if (!YOUTUBE_VIDEO_ID_RE.test(videoId)) continue;
-            const title = stripHtmlToPlainText(
-              (block.match(/<title>([\s\S]*?)<\/title>/i) || [])[1] || '',
-              160
-            );
-            if (!title) continue;
-            const publishedAt =
-              stripHtmlToPlainText(
-                (block.match(/<published>([^<]+)<\/published>/i) || [])[1] || '',
-                60
-              ) || new Date().toISOString();
-
-            out.push({
-              id: `song-${videoId}`,
-              videoId,
-              title,
-              artist: ch.name,
-              thumbnail: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
-              publishedAt,
-              timeAgo: formatRelativeNewsTime(publishedAt),
-              mood,
-              watchUrl: `https://www.youtube.com/watch?v=${videoId}`,
-            });
-          }
-          return out;
-        } catch {
-          return [] as ServerSongItem[];
-        } finally {
-          clearTimeout(timeout);
-        }
-      })
-    );
-
-    let combined = batches.flat();
-    if (userQuery) {
-      const qLower = userQuery.toLowerCase();
-      const filtered = combined.filter(
-        (s) => s.title.toLowerCase().includes(qLower) || s.artist.toLowerCase().includes(qLower)
-      );
-      if (filtered.length > 0) combined = filtered;
-    }
-
-    const seen = new Set<string>();
-    return combined
-      .filter((s) => {
-        if (seen.has(s.videoId)) return false;
-        seen.add(s.videoId);
-        return true;
-      })
-      .slice(0, 18);
-  }
+  const mixkitSongsCache = new Map<
+    string,
+    { expiresAt: number; songs: StockSongItem[]; provider: 'mixkit-free' | 'mixkit-curated' }
+  >();
 
   app.get('/api/songs/search', async (req: Request, res: Response) => {
     try {
       const rawMood =
         typeof req.query.mood === 'string' ? req.query.mood.trim().toLowerCase() : 'trending';
-      const mood: ServerSongMood = ALLOWED_SONG_MOODS.has(rawMood as ServerSongMood)
-        ? (rawMood as ServerSongMood)
+      const mood: StockSongMood = ALLOWED_SONG_MOODS.has(rawMood as ServerSongMood)
+        ? (rawMood as StockSongMood)
         : 'trending';
       const userQuery =
         typeof req.query.q === 'string'
@@ -1966,9 +1630,8 @@ async function startServer() {
           : '';
       const forceRefresh = req.query.force === '1';
 
-      const cacheKey = `${mood}:${userQuery.toLowerCase()}`;
-      const cached = songsCache.get(cacheKey);
-      const ytApiKey = getYoutubeApiKey();
+      const cacheKey = `mk:${mood}:${userQuery.toLowerCase()}`;
+      const cached = mixkitSongsCache.get(cacheKey);
 
       if (!forceRefresh && cached && cached.expiresAt > Date.now()) {
         res.setHeader('Cache-Control', 'no-store');
@@ -1977,486 +1640,48 @@ async function startServer() {
           provider: cached.provider,
           mood,
           query: userQuery,
-          keyConfigured: Boolean(ytApiKey),
+          copyrightFreeOnly: true,
+          watermarkFree: true,
         });
         return;
       }
 
-      const effectiveQuery = userQuery
-        ? /song|gaana|gana|music|bhajan|audio|dj|lofi|remix|status|video/i.test(userQuery)
-          ? userQuery
-          : `${userQuery} song`
-        : SONG_MOOD_QUERY_MAP[mood];
-
-      let songs: ServerSongItem[] = [];
-      let provider: 'youtube-api' | 'youtube-search' | 'youtube-feed' = 'youtube-feed';
-
-      if (ytApiKey) {
-        songs = await fetchSongsViaYoutubeApiServer(effectiveQuery, mood, ytApiKey);
-        if (songs.length > 0) provider = 'youtube-api';
-      }
-
-      if (songs.length === 0) {
-        songs = await fetchSongsViaPublicYoutubeSearchServer(effectiveQuery, mood);
-        if (songs.length > 0) provider = 'youtube-search';
-      }
-
-      if (songs.length === 0) {
-        songs = await fetchSongsViaMusicAtomFeedsServer(mood, userQuery);
-        provider = 'youtube-feed';
-      }
-
-      if (songs.length > 0) {
-        if (songsCache.size >= 50) {
-          const oldestKey = songsCache.keys().next().value;
-          if (oldestKey) songsCache.delete(oldestKey);
-        }
-        songsCache.set(cacheKey, {
-          expiresAt: Date.now() + NEWS_CACHE_TTL_MS,
-          songs,
-          provider,
-        });
-      }
-
-      res.setHeader('Cache-Control', 'no-store');
-      res.json({
-        songs,
-        provider,
+      const result = await fetchWatermarkFreeSongs({
         mood,
         query: userQuery,
-        keyConfigured: Boolean(ytApiKey),
+        limit: 18,
       });
-    } catch (err) {
-      console.error('Live songs search proxy failed:', err);
-      res.status(500).json({ error: 'Unable to load songs right now' });
-    }
-  });
 
-  // ============================================================================
-  // LIVE CRICKET MATCHES PROXY (/api/cricket/live) — Reuses YOUTUBE_API_KEY
-  // with YouTube Live Cricket Search & Official Cricket Feeds Fallback + Cache
-  // ============================================================================
-  type ServerCricketFilter = 'all' | 'india' | 't20' | 'highlights';
-
-  interface ServerCricketMatch {
-    id: string;
-    videoId: string;
-    title: string;
-    channelName: string;
-    thumbnail: string;
-    isLive: boolean;
-    publishedAt: string;
-    timeAgo: string;
-    filter: ServerCricketFilter;
-    watchUrl: string;
-  }
-
-  const CRICKET_FILTER_QUERIES: Record<
-    ServerCricketFilter,
-    { liveQ: string; fallbackQ: string }
-  > = {
-    all: {
-      liveQ: 'live cricket match today stream',
-      fallbackQ: 'cricket match today live highlights india',
-    },
-    india: {
-      liveQ: 'india live cricket match today',
-      fallbackQ: 'team india cricket match highlights today',
-    },
-    t20: {
-      liveQ: 'IPL T20 live cricket match today',
-      fallbackQ: 'IPL T20 cricket match highlights',
-    },
-    highlights: {
-      liveQ: 'cricket match highlights today official',
-      fallbackQ: 'india cricket match highlights 2025',
-    },
-  };
-
-  const ALLOWED_CRICKET_FILTERS = new Set<ServerCricketFilter>([
-    'all',
-    'india',
-    't20',
-    'highlights',
-  ]);
-
-  const CRICKET_ATOM_CHANNELS = [
-    { channelId: 'UCt2JXfkxjWO7b2M5X61l_9Q', name: 'ICC Cricket' },
-    { channelId: 'UCkBY0aHJP9BwjZ_EayrSARw', name: 'Cricket Australia' },
-    { channelId: 'UCVXCo0W9pk2dDkEBNLhTt7A', name: 'Sports Tak' },
-  ];
-
-  const cricketCache = new Map<
-    string,
-    {
-      expiresAt: number;
-      matches: ServerCricketMatch[];
-      provider: 'youtube-api' | 'youtube-search' | 'youtube-feed';
-    }
-  >();
-
-  function hasLiveCricketBadge(vr: Record<string, unknown>): boolean {
-    const badges = vr.badges;
-    if (Array.isArray(badges)) {
-      for (const b of badges) {
-        const meta = (b as { metadataBadgeRenderer?: { style?: string; label?: string } })
-          ?.metadataBadgeRenderer;
-        if (
-          meta?.style === 'BADGE_STYLE_TYPE_LIVE_NOW' ||
-          String(meta?.label || '').toUpperCase() === 'LIVE'
-        ) {
-          return true;
+      if (result.songs.length > 0) {
+        if (mixkitSongsCache.size >= 50) {
+          const oldestKey = mixkitSongsCache.keys().next().value;
+          if (oldestKey) mixkitSongsCache.delete(oldestKey);
         }
-      }
-    }
-    const overlays = vr.thumbnailOverlays;
-    if (Array.isArray(overlays)) {
-      for (const o of overlays) {
-        const style = (o as { thumbnailOverlayTimeStatusRenderer?: { style?: string } })
-          ?.thumbnailOverlayTimeStatusRenderer?.style;
-        if (style === 'LIVE') return true;
-      }
-    }
-    return false;
-  }
-
-  async function fetchCricketViaYoutubeApiServer(
-    query: string,
-    filter: ServerCricketFilter,
-    apiKey: string,
-    liveOnly: boolean
-  ): Promise<ServerCricketMatch[]> {
-    const url = new URL('https://www.googleapis.com/youtube/v3/search');
-    url.searchParams.set('part', 'snippet');
-    url.searchParams.set('type', 'video');
-    url.searchParams.set('videoEmbeddable', 'true');
-    url.searchParams.set('regionCode', 'IN');
-    url.searchParams.set('maxResults', '14');
-    url.searchParams.set('q', query);
-    if (liveOnly) {
-      url.searchParams.set('eventType', 'live');
-    } else {
-      url.searchParams.set('order', 'date');
-    }
-    url.searchParams.set('key', apiKey);
-
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 7000);
-    try {
-      const resp = await fetch(url.toString(), {
-        headers: { Accept: 'application/json' },
-        signal: controller.signal,
-      });
-      if (!resp.ok) return [];
-      const data = await resp.json();
-      if (!Array.isArray(data?.items)) return [];
-
-      const out: ServerCricketMatch[] = [];
-      for (const raw of data.items) {
-        const videoId = String(raw?.id?.videoId || '').trim();
-        if (!YOUTUBE_VIDEO_ID_RE.test(videoId)) continue;
-        const title = stripHtmlToPlainText(raw?.snippet?.title || '', 170);
-        if (!title) continue;
-        const channelName =
-          stripHtmlToPlainText(raw?.snippet?.channelTitle || 'Cricket Live', 64) ||
-          'Cricket Live';
-        const publishedAt =
-          typeof raw?.snippet?.publishedAt === 'string'
-            ? raw.snippet.publishedAt
-            : new Date().toISOString();
-        const thumbRaw =
-          raw?.snippet?.thumbnails?.high?.url ||
-          raw?.snippet?.thumbnails?.medium?.url ||
-          `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
-        const isLive =
-          liveOnly ||
-          raw?.snippet?.liveBroadcastContent === 'live' ||
-          /\blive\b/i.test(title);
-
-        out.push({
-          id: `cricket-${videoId}`,
-          videoId,
-          title,
-          channelName,
-          thumbnail:
-            sanitizeHttpUrl(thumbRaw) || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
-          isLive,
-          publishedAt,
-          timeAgo: isLive ? 'LIVE NOW' : formatRelativeNewsTime(publishedAt),
-          filter,
-          watchUrl: `https://www.youtube.com/watch?v=${videoId}`,
-        });
-      }
-      return out;
-    } catch {
-      return [];
-    } finally {
-      clearTimeout(timeout);
-    }
-  }
-
-  async function fetchCricketViaPublicYoutubeServer(
-    query: string,
-    filter: ServerCricketFilter,
-    liveOnly: boolean
-  ): Promise<ServerCricketMatch[]> {
-    const url = new URL('https://www.youtube.com/results');
-    url.searchParams.set('search_query', query);
-    if (liveOnly) {
-      url.searchParams.set('sp', 'EgJAAQ==');
-    }
-    url.searchParams.set('hl', 'en');
-    url.searchParams.set('gl', 'IN');
-
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 6500);
-    try {
-      const resp = await fetch(url.toString(), {
-        headers: {
-          'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-          'Accept-Language': 'en-IN,en;q=0.9,hi;q=0.8',
-        },
-        signal: controller.signal,
-      });
-      if (!resp.ok) return [];
-      const html = await resp.text();
-      const marker = 'var ytInitialData = ';
-      const startIdx = html.indexOf(marker);
-      if (startIdx < 0) return [];
-      const jsonStart = startIdx + marker.length;
-      const endIdx = html.indexOf(';</script>', jsonStart);
-      if (endIdx < 0) return [];
-
-      const parsed = JSON.parse(html.slice(jsonStart, endIdx));
-      const renderers: Array<Record<string, unknown>> = [];
-      collectYtVideoRenderers(parsed, renderers, 20);
-
-      const items: ServerCricketMatch[] = [];
-      const seen = new Set<string>();
-      for (const vr of renderers) {
-        const videoId = String(vr.videoId || '').trim();
-        if (!YOUTUBE_VIDEO_ID_RE.test(videoId) || seen.has(videoId)) continue;
-        seen.add(videoId);
-        const title = stripHtmlToPlainText(extractYtRendererText(vr.title), 170);
-        if (!title) continue;
-        const channelName =
-          stripHtmlToPlainText(
-            extractYtRendererText(vr.ownerText) ||
-              extractYtRendererText(vr.longBylineText) ||
-              'Cricket Live',
-            64
-          ) || 'Cricket Live';
-        const isLive = liveOnly || hasLiveCricketBadge(vr);
-        const timeAgo = isLive
-          ? 'LIVE NOW'
-          : stripHtmlToPlainText(extractYtRendererText(vr.publishedTimeText), 32) || 'Match';
-
-        items.push({
-          id: `cricket-${videoId}`,
-          videoId,
-          title,
-          channelName,
-          thumbnail: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
-          isLive,
-          publishedAt: new Date().toISOString(),
-          timeAgo,
-          filter,
-          watchUrl: `https://www.youtube.com/watch?v=${videoId}`,
-        });
-      }
-      return items.slice(0, 14);
-    } catch {
-      return [];
-    } finally {
-      clearTimeout(timeout);
-    }
-  }
-
-  async function fetchCricketViaAtomFeedsServer(
-    filter: ServerCricketFilter
-  ): Promise<ServerCricketMatch[]> {
-    const batches = await Promise.all(
-      CRICKET_ATOM_CHANNELS.map(async (ch) => {
-        const feedUrl = `https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(
-          ch.channelId
-        )}`;
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 6000);
-        try {
-          const resp = await fetch(feedUrl, {
-            headers: {
-              Accept: 'application/atom+xml, application/xml, text/xml',
-              'User-Agent': 'DarshanDhanaCricket/1.0',
-            },
-            signal: controller.signal,
-          });
-          if (!resp.ok) return [] as ServerCricketMatch[];
-          const xml = await resp.text();
-          const entryRegex = /<entry>([\s\S]*?)<\/entry>/gi;
-          const out: ServerCricketMatch[] = [];
-          let match: RegExpExecArray | null = null;
-          while ((match = entryRegex.exec(xml)) !== null && out.length < 6) {
-            const block = match[1];
-            const videoId = ((block.match(/<yt:videoId>([^<]+)<\/yt:videoId>/i) || [])[1] || '').trim();
-            if (!YOUTUBE_VIDEO_ID_RE.test(videoId)) continue;
-            const title = stripHtmlToPlainText(
-              (block.match(/<title>([\s\S]*?)<\/title>/i) || [])[1] || '',
-              170
-            );
-            if (!title) continue;
-            const publishedAt =
-              stripHtmlToPlainText(
-                (block.match(/<published>([^<]+)<\/published>/i) || [])[1] || '',
-                60
-              ) || new Date().toISOString();
-            const isLive = /\blive\b/i.test(title);
-            out.push({
-              id: `cricket-${videoId}`,
-              videoId,
-              title,
-              channelName: ch.name,
-              thumbnail: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
-              isLive,
-              publishedAt,
-              timeAgo: isLive ? 'LIVE NOW' : formatRelativeNewsTime(publishedAt),
-              filter,
-              watchUrl: `https://www.youtube.com/watch?v=${videoId}`,
-            });
-          }
-          return out;
-        } catch {
-          return [] as ServerCricketMatch[];
-        } finally {
-          clearTimeout(timeout);
-        }
-      })
-    );
-
-    const seen = new Set<string>();
-    return batches
-      .flat()
-      .filter((m) => {
-        if (seen.has(m.videoId)) return false;
-        seen.add(m.videoId);
-        return true;
-      })
-      .slice(0, 14);
-  }
-
-  app.get('/api/cricket/live', async (req: Request, res: Response) => {
-    try {
-      const rawFilter =
-        typeof req.query.filter === 'string' ? req.query.filter.trim().toLowerCase() : 'all';
-      const filter: ServerCricketFilter = ALLOWED_CRICKET_FILTERS.has(
-        rawFilter as ServerCricketFilter
-      )
-        ? (rawFilter as ServerCricketFilter)
-        : 'all';
-      const userQuery =
-        typeof req.query.q === 'string'
-          ? req.query.q.replace(/[\x00-\x1F\x7F]/g, '').trim().slice(0, 80)
-          : '';
-      const forceRefresh = req.query.force === '1';
-
-      const cacheKey = `${filter}:${userQuery.toLowerCase()}`;
-      const cached = cricketCache.get(cacheKey);
-      const ytApiKey = getYoutubeApiKey();
-
-      if (!forceRefresh && cached && cached.expiresAt > Date.now()) {
-        res.setHeader('Cache-Control', 'no-store');
-        res.json({
-          matches: cached.matches,
-          provider: cached.provider,
-          filter,
-          keyConfigured: Boolean(ytApiKey),
-        });
-        return;
-      }
-
-      const wantLive = filter !== 'highlights';
-      const liveQuery = userQuery
-        ? `${userQuery} live cricket match`
-        : CRICKET_FILTER_QUERIES[filter].liveQ;
-      const fallbackQuery = userQuery
-        ? `${userQuery} cricket match highlights`
-        : CRICKET_FILTER_QUERIES[filter].fallbackQ;
-
-      let matches: ServerCricketMatch[] = [];
-      let provider: 'youtube-api' | 'youtube-search' | 'youtube-feed' = 'youtube-feed';
-
-      if (ytApiKey) {
-        matches = await fetchCricketViaYoutubeApiServer(liveQuery, filter, ytApiKey, wantLive);
-        if (matches.length < 4) {
-          const extra = await fetchCricketViaYoutubeApiServer(
-            fallbackQuery,
-            filter,
-            ytApiKey,
-            false
-          );
-          const seen = new Set(matches.map((m) => m.videoId));
-          for (const item of extra) {
-            if (!seen.has(item.videoId)) {
-              seen.add(item.videoId);
-              matches.push(item);
-            }
-          }
-        }
-        if (matches.length > 0) provider = 'youtube-api';
-      }
-
-      if (matches.length === 0) {
-        matches = await fetchCricketViaPublicYoutubeServer(liveQuery, filter, wantLive);
-        if (matches.length < 4) {
-          const extra = await fetchCricketViaPublicYoutubeServer(fallbackQuery, filter, false);
-          const seen = new Set(matches.map((m) => m.videoId));
-          for (const item of extra) {
-            if (!seen.has(item.videoId)) {
-              seen.add(item.videoId);
-              matches.push(item);
-            }
-          }
-        }
-        if (matches.length > 0) provider = 'youtube-search';
-      }
-
-      if (matches.length === 0) {
-        matches = await fetchCricketViaAtomFeedsServer(filter);
-        provider = 'youtube-feed';
-      }
-
-      matches.sort((a, b) => Number(b.isLive) - Number(a.isLive));
-      const trimmed = matches.slice(0, 14);
-
-      if (trimmed.length > 0) {
-        if (cricketCache.size >= 30) {
-          const oldestKey = cricketCache.keys().next().value;
-          if (oldestKey) cricketCache.delete(oldestKey);
-        }
-        cricketCache.set(cacheKey, {
-          expiresAt: Date.now() + 5 * 60 * 1000,
-          matches: trimmed,
-          provider,
+        mixkitSongsCache.set(cacheKey, {
+          expiresAt: Date.now() + NEWS_CACHE_TTL_MS,
+          songs: result.songs,
+          provider: result.provider,
         });
       }
 
       res.setHeader('Cache-Control', 'no-store');
       res.json({
-        matches: trimmed,
-        provider,
-        filter,
-        keyConfigured: Boolean(ytApiKey),
+        songs: result.songs,
+        provider: result.provider,
+        mood,
+        query: userQuery,
+        copyrightFreeOnly: true,
+        watermarkFree: true,
       });
     } catch (err) {
-      console.error('Live cricket proxy failed:', err);
-      res.status(500).json({ error: 'Unable to load live cricket matches right now' });
+      console.error('Watermark-free songs proxy failed:', err);
+      res.status(500).json({ error: 'Unable to load royalty-free music right now', songs: [] });
     }
   });
 
   // ============================================================================
-  // YOUTUBE HOME SECTIONS PROXY (/api/youtube/sections)
-  // Serves Short Videos, Movie Trailers, All Trailers (Web Series/Song/Game),
-  // and Poet/Shayari using process.env.YOUTUBE_API_KEY + automatic fallbacks
+  // COPYRIGHT-FREE YOUTUBE HOME SECTIONS PROXY (/api/youtube/sections)
+  // Strictly Creative Commons (videoLicense=creativeCommon / sp=EgIwAQ==) ONLY
   // ============================================================================
   type ServerYtSectionId = 'shorts' | 'movie_trailers' | 'all_trailers' | 'shayari';
 
@@ -2473,34 +1698,35 @@ async function startServer() {
     section: ServerYtSectionId;
     subTag: string;
     watchUrl: string;
+    license: 'creativeCommon';
   }
 
   const YT_SECTION_QUERIES: Record<ServerYtSectionId, Record<string, string>> = {
     shorts: {
-      all: 'trending hindi youtube shorts reels entertainment #shorts',
-      comedy: 'funny hindi comedy youtube shorts reels #shorts',
-      dance: 'indian viral dance reels youtube shorts #shorts',
-      motivation: 'hindi motivational status youtube shorts #shorts',
-      facts: 'amazing facts hindi youtube shorts #shorts',
+      all: 'no copyright free stock nature travel vertical video creative commons',
+      comedy: 'funny animals pets creative commons no copyright short video',
+      dance: 'indian village folk culture festival creative commons no copyright video',
+      motivation: 'motivational nature sunrise landscape creative commons no copyright',
+      facts: 'amazing science space earth facts creative commons no copyright',
     },
     movie_trailers: {
-      all: 'new bollywood hindi movie official trailer 2025 2026',
-      bollywood: 'latest bollywood movie official trailer 2025 2026',
-      south: 'new south indian hindi dubbed movie official trailer 2025',
-      hollywood: 'new hollywood movie official hindi trailer 2025 2026',
+      all: 'creative commons open movie animated short film 4k no copyright',
+      bollywood: '4k cinematic drone india nature temple village no copyright footage',
+      south: 'blender open movie 3d animation short film creative commons',
+      hollywood: 'public domain classic cinema nature documentary 4k creative commons',
     },
     all_trailers: {
-      all: 'new hindi web series song game official trailer 2025',
-      webseries: 'new hindi web series official trailer netflix prime hotstar 2025',
-      song: 'new bollywood hindi song official teaser trailer 2025',
-      game: 'new game official trailer GTA 6 BGMI PS5 PC 2025',
+      all: '4k wildlife nature underwater space documentary creative commons no copyright',
+      webseries: '4k wildlife forest animals birds no copyright stock footage',
+      song: 'ocean coral reef sea animals underwater 4k no copyright footage',
+      game: 'nasa space earth galaxies universe 4k public domain creative commons',
     },
     shayari: {
-      all: 'best hindi shayari poem poetry status video',
-      love: 'romantic love hindi shayari poetry video',
-      sad: 'heart touching sad hindi shayari poetry video',
-      motivational: 'motivational hindi shayari kavita poetry video',
-      kavita: 'hindi kavita kavi sammelan poet shayari live',
+      all: 'hindi shayari poem poetry creative commons no copyright',
+      love: 'romantic hindi kavita poetry creative commons no copyright',
+      sad: 'emotional hindi poetry shayari creative commons no copyright',
+      motivational: 'motivational hindi kavita zindagi shayari creative commons',
+      kavita: 'hindi kavita literature poetry recitation creative commons',
     },
   };
 
@@ -2511,70 +1737,51 @@ async function startServer() {
     'shayari',
   ]);
 
-  const YT_SECTION_FALLBACK_FEEDS: Record<
-    ServerYtSectionId,
-    Array<{ channelId: string; name: string }>
-  > = {
-    shorts: [
-      { channelId: 'UCq-Fj5jknLsUf-MWSy4_brA', name: 'T-Series' },
-      { channelId: 'UCFFbwnve3yF62-tVXkTyHqg', name: 'Zee Music Company' },
-    ],
-    movie_trailers: [
-      { channelId: 'UCbTLwN10NoCU4WDzLf1JMOA', name: 'YRF' },
-      { channelId: 'UCKQKIY2YlI4L5Qgr7gqF1Ow', name: 'Dharma Productions' },
-    ],
-    all_trailers: [
-      { channelId: 'UCZSNzBgFub_WWil6TOTYwAg', name: 'Netflix India' },
-      { channelId: 'UC4zWG9LccdWGUlF77LZ8toA', name: 'Prime Video India' },
-    ],
-    shayari: [
-      { channelId: 'UC_A7K2dXFsTMAciGmnNxy-Q', name: 'Saregama Music' },
-      { channelId: 'UCFFbwnve3yF62-tVXkTyHqg', name: 'Zee Music Company' },
-    ],
-  };
-
   const ytSectionCache = new Map<
     string,
     {
       expiresAt: number;
       items: ServerYtSectionItem[];
-      provider: 'youtube-api' | 'youtube-search' | 'youtube-feed';
+      provider: 'youtube-api' | 'youtube-search';
     }
   >();
 
   function inferSectionSubTag(section: ServerYtSectionId, sub: string, title: string): string {
     const lower = title.toLowerCase();
     if (section === 'all_trailers') {
-      if (sub === 'webseries' || /web series|season|netflix|prime|hotstar|jiocinema/i.test(lower)) {
-        return 'Web Series';
+      if (sub === 'webseries' || /wildlife|forest|animal|bird|lion|tiger/i.test(lower)) {
+        return 'Wildlife CC';
       }
-      if (sub === 'game' || /game|gameplay|ps5|xbox|gta|bgmi|free fire|pc trailer/i.test(lower)) {
-        return 'Game Trailer';
+      if (sub === 'song' || /ocean|sea|underwater|coral|fish|whale/i.test(lower)) {
+        return 'Ocean 4K CC';
       }
-      if (sub === 'song' || /song|music|teaser|lyrical|album/i.test(lower)) {
-        return 'Song Trailer';
+      if (sub === 'game' || /space|nasa|galaxy|planet|earth|universe/i.test(lower)) {
+        return 'Space Free';
       }
-      return 'Trailer';
+      return 'Nature & Tech CC';
     }
     if (section === 'movie_trailers') {
-      if (sub === 'south' || /south|telugu|tamil|kannada|malayalam|hindi dubbed/i.test(lower)) {
-        return 'South Movie';
+      if (sub === 'south' || /blender|3d|animation|animated/i.test(lower)) {
+        return 'Open Animation';
       }
-      if (sub === 'hollywood' || /hollywood|marvel|dc|avengers/i.test(lower)) {
-        return 'Hollywood';
+      if (sub === 'bollywood' || /india|drone|village|nature/i.test(lower)) {
+        return '4K Stock Film';
       }
-      return 'Movie Trailer';
+      if (sub === 'hollywood' || /public domain|documentary/i.test(lower)) {
+        return 'Public Domain';
+      }
+      return 'CC Short Film';
     }
     if (section === 'shayari') {
-      if (sub === 'love' || /love|ishq|mohabbat|pyar|romantic/i.test(lower)) return 'Love Shayari';
-      if (sub === 'sad' || /sad|dard|bewafa|broken|judai/i.test(lower)) return 'Dard Shayari';
+      if (sub === 'love' || /love|ishq|mohabbat|pyar|romantic/i.test(lower)) return 'Love Shayari CC';
+      if (sub === 'sad' || /sad|dard|emotional/i.test(lower)) return 'Dard Shayari CC';
       if (sub === 'motivational' || /motivat|zindagi|safalta|inspire/i.test(lower)) {
-        return 'Motivational';
+        return 'Motivational CC';
       }
-      if (sub === 'kavita' || /kavita|poem|poet|kavi|mushaira/i.test(lower)) return 'Hindi Kavita';
-      return 'Hindi Shayari';
+      if (sub === 'kavita' || /kavita|poem|poet|kavi/i.test(lower)) return 'Hindi Kavita CC';
+      return 'Free Shayari';
     }
-    return sub !== 'all' ? `${sub.charAt(0).toUpperCase()}${sub.slice(1)} Short` : 'Short Reel';
+    return 'Free Stock Short';
   }
 
   async function fetchYtSectionViaApiServer(
@@ -2587,8 +1794,10 @@ async function startServer() {
     url.searchParams.set('part', 'snippet');
     url.searchParams.set('type', 'video');
     url.searchParams.set('videoEmbeddable', 'true');
+    url.searchParams.set('videoLicense', 'creativeCommon');
+    url.searchParams.set('safeSearch', 'strict');
     url.searchParams.set('regionCode', 'IN');
-    url.searchParams.set('maxResults', '16');
+    url.searchParams.set('maxResults', '20');
     url.searchParams.set('q', query);
     if (section === 'shorts') {
       url.searchParams.set('videoDuration', 'short');
@@ -2613,8 +1822,9 @@ async function startServer() {
         const title = stripHtmlToPlainText(raw?.snippet?.title || '', 165);
         if (!title) continue;
         const channelName =
-          stripHtmlToPlainText(raw?.snippet?.channelTitle || 'DarshanDhana TV', 64) ||
-          'DarshanDhana TV';
+          stripHtmlToPlainText(raw?.snippet?.channelTitle || 'Creative Commons', 64) ||
+          'Creative Commons';
+        if (!isServerVideoCopyrightSafe(title, channelName)) continue;
         const publishedAt =
           typeof raw?.snippet?.publishedAt === 'string'
             ? raw.snippet.publishedAt
@@ -2641,9 +1851,10 @@ async function startServer() {
             section === 'shorts'
               ? `https://www.youtube.com/shorts/${videoId}`
               : `https://www.youtube.com/watch?v=${videoId}`,
+          license: 'creativeCommon',
         });
       }
-      return out;
+      return out.slice(0, 16);
     } catch {
       return [];
     } finally {
@@ -2658,9 +1869,8 @@ async function startServer() {
   ): Promise<ServerYtSectionItem[]> {
     const url = new URL('https://www.youtube.com/results');
     url.searchParams.set('search_query', query);
-    if (section === 'shorts') {
-      url.searchParams.set('sp', 'EgIYAQ==');
-    }
+    // sp=EgIwAQ== strictly restricts public YouTube search to Creative Commons videos
+    url.searchParams.set('sp', 'EgIwAQ==');
     url.searchParams.set('hl', 'en');
     url.searchParams.set('gl', 'IN');
 
@@ -2686,7 +1896,7 @@ async function startServer() {
 
       const parsed = JSON.parse(html.slice(jsonStart, endIdx));
       const renderers: Array<Record<string, unknown>> = [];
-      collectYtVideoRenderers(parsed, renderers, 20);
+      collectYtVideoRenderers(parsed, renderers, 24);
 
       const out: ServerYtSectionItem[] = [];
       const seen = new Set<string>();
@@ -2700,14 +1910,15 @@ async function startServer() {
           stripHtmlToPlainText(
             extractYtRendererText(vr.ownerText) ||
               extractYtRendererText(vr.longBylineText) ||
-              'YouTube',
+              'Creative Commons',
             64
-          ) || 'YouTube';
+          ) || 'Creative Commons';
+        if (!isServerVideoCopyrightSafe(title, channelName)) continue;
         const durationLabel =
           stripHtmlToPlainText(extractYtRendererText(vr.lengthText), 16) ||
           (section === 'shorts' ? '0:59' : undefined);
         const timeAgo =
-          stripHtmlToPlainText(extractYtRendererText(vr.publishedTimeText), 32) || 'Popular';
+          stripHtmlToPlainText(extractYtRendererText(vr.publishedTimeText), 32) || 'CC Free';
 
         out.push({
           id: `${section}-${videoId}`,
@@ -2725,6 +1936,7 @@ async function startServer() {
             section === 'shorts'
               ? `https://www.youtube.com/shorts/${videoId}`
               : `https://www.youtube.com/watch?v=${videoId}`,
+          license: 'creativeCommon',
         });
       }
       return out.slice(0, 16);
@@ -2735,101 +1947,36 @@ async function startServer() {
     }
   }
 
-  async function fetchYtSectionViaAtomFeedsServer(
-    section: ServerYtSectionId,
-    sub: string
-  ): Promise<ServerYtSectionItem[]> {
-    const feeds = YT_SECTION_FALLBACK_FEEDS[section];
-    const batches = await Promise.all(
-      feeds.map(async (ch) => {
-        const feedUrl = `https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(
-          ch.channelId
-        )}`;
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 6000);
-        try {
-          const resp = await fetch(feedUrl, {
-            headers: {
-              Accept: 'application/atom+xml, application/xml, text/xml',
-              'User-Agent': 'DarshanDhanaSections/1.0',
-            },
-            signal: controller.signal,
-          });
-          if (!resp.ok) return [] as ServerYtSectionItem[];
-          const xml = await resp.text();
-          const entryRegex = /<entry>([\s\S]*?)<\/entry>/gi;
-          const items: ServerYtSectionItem[] = [];
-          let match: RegExpExecArray | null = null;
-          while ((match = entryRegex.exec(xml)) !== null && items.length < 8) {
-            const block = match[1];
-            const videoId = ((block.match(/<yt:videoId>([^<]+)<\/yt:videoId>/i) || [])[1] || '').trim();
-            if (!YOUTUBE_VIDEO_ID_RE.test(videoId)) continue;
-            const title = stripHtmlToPlainText(
-              (block.match(/<title>([\s\S]*?)<\/title>/i) || [])[1] || '',
-              165
-            );
-            if (!title) continue;
-            const publishedAt =
-              stripHtmlToPlainText(
-                (block.match(/<published>([^<]+)<\/published>/i) || [])[1] || '',
-                60
-              ) || new Date().toISOString();
-
-            items.push({
-              id: `${section}-${videoId}`,
-              videoId,
-              title,
-              channelName: ch.name,
-              thumbnail: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
-              posterUrl: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
-              publishedAt,
-              timeAgo: formatRelativeNewsTime(publishedAt),
-              section,
-              subTag: inferSectionSubTag(section, sub, title),
-              watchUrl: `https://www.youtube.com/watch?v=${videoId}`,
-            });
-          }
-          return items;
-        } catch {
-          return [] as ServerYtSectionItem[];
-        } finally {
-          clearTimeout(timeout);
-        }
-      })
-    );
-
-    const seen = new Set<string>();
-    return batches
-      .flat()
-      .filter((item) => {
-        if (seen.has(item.videoId)) return false;
-        seen.add(item.videoId);
-        return true;
-      })
-      .slice(0, 16);
-  }
+  const mixkitSectionCache = new Map<
+    string,
+    { expiresAt: number; items: StockSectionVideoItem[]; provider: 'mixkit-free' | 'mixkit-curated' }
+  >();
 
   app.get('/api/youtube/sections', async (req: Request, res: Response) => {
     try {
       const rawSection =
         typeof req.query.section === 'string'
           ? req.query.section.trim().toLowerCase()
-          : 'movie_trailers';
-      const section: ServerYtSectionId = ALLOWED_YT_SECTIONS.has(rawSection as ServerYtSectionId)
-        ? (rawSection as ServerYtSectionId)
-        : 'movie_trailers';
-      const rawSub = typeof req.query.sub === 'string' ? req.query.sub.trim().toLowerCase() : 'all';
-      const subMap = YT_SECTION_QUERIES[section];
-      const sub = Object.prototype.hasOwnProperty.call(subMap, rawSub) ? rawSub : 'all';
+          : 'shorts';
+      const section: StockSectionId = ALLOWED_YT_SECTIONS.has(rawSection as ServerYtSectionId)
+        ? (rawSection as StockSectionId)
+        : 'shorts';
+      const sub =
+        typeof req.query.sub === 'string'
+          ? req.query.sub.replace(/[^a-z0-9_-]/gi, '').trim().toLowerCase().slice(0, 30) || 'all'
+          : 'all';
       const userQuery =
         typeof req.query.q === 'string'
           ? req.query.q.replace(/[\x00-\x1F\x7F]/g, '').trim().slice(0, 80)
           : '';
+      const page =
+        typeof req.query.page === 'string' && /^\d+$/.test(req.query.page)
+          ? Math.max(1, Math.min(10, Number(req.query.page)))
+          : 1;
       const forceRefresh = req.query.force === '1';
 
-      const cacheKey = `${section}:${sub}:${userQuery.toLowerCase()}`;
-      const cached = ytSectionCache.get(cacheKey);
-      const ytApiKey = getYoutubeApiKey();
+      const cacheKey = `mk:${section}:${sub}:p${page}:${userQuery.toLowerCase()}`;
+      const cached = mixkitSectionCache.get(cacheKey);
 
       if (!forceRefresh && cached && cached.expiresAt > Date.now()) {
         res.setHeader('Cache-Control', 'no-store');
@@ -2838,62 +1985,111 @@ async function startServer() {
           section,
           sub,
           provider: cached.provider,
-          keyConfigured: Boolean(ytApiKey),
+          copyrightFreeOnly: true,
+          watermarkFree: true,
         });
         return;
       }
 
-      const effectiveQuery = userQuery
-        ? section === 'shorts'
-          ? `${userQuery} #shorts`
-          : section === 'movie_trailers'
-            ? `${userQuery} official movie trailer`
-            : section === 'all_trailers'
-              ? `${userQuery} official trailer`
-              : `${userQuery} hindi shayari poem`
-        : subMap[sub];
+      const result = await fetchWatermarkFreeSectionVideos({
+        section,
+        sub,
+        query: userQuery,
+        page,
+        limit: 16,
+      });
 
-      let items: ServerYtSectionItem[] = [];
-      let provider: 'youtube-api' | 'youtube-search' | 'youtube-feed' = 'youtube-feed';
-
-      if (ytApiKey) {
-        items = await fetchYtSectionViaApiServer(section, sub, effectiveQuery, ytApiKey);
-        if (items.length > 0) provider = 'youtube-api';
-      }
-
-      if (items.length === 0) {
-        items = await fetchYtSectionViaPublicSearchServer(section, sub, effectiveQuery);
-        if (items.length > 0) provider = 'youtube-search';
-      }
-
-      if (items.length === 0) {
-        items = await fetchYtSectionViaAtomFeedsServer(section, sub);
-        provider = 'youtube-feed';
-      }
-
-      if (items.length > 0) {
-        if (ytSectionCache.size >= 60) {
-          const oldestKey = ytSectionCache.keys().next().value;
-          if (oldestKey) ytSectionCache.delete(oldestKey);
+      if (result.items.length > 0) {
+        if (mixkitSectionCache.size >= 80) {
+          const oldestKey = mixkitSectionCache.keys().next().value;
+          if (oldestKey) mixkitSectionCache.delete(oldestKey);
         }
-        ytSectionCache.set(cacheKey, {
+        mixkitSectionCache.set(cacheKey, {
           expiresAt: Date.now() + NEWS_CACHE_TTL_MS,
-          items,
-          provider,
+          items: result.items,
+          provider: result.provider,
         });
       }
 
       res.setHeader('Cache-Control', 'no-store');
       res.json({
-        items,
+        items: result.items,
         section,
         sub,
-        provider,
-        keyConfigured: Boolean(ytApiKey),
+        provider: result.provider,
+        copyrightFreeOnly: true,
+        watermarkFree: true,
       });
     } catch (err) {
-      console.error('YouTube sections proxy failed:', err);
-      res.status(500).json({ error: 'Unable to load YouTube section right now' });
+      console.error('Watermark-free section proxy failed:', err);
+      res.status(500).json({ error: 'Unable to load watermark-free videos right now', items: [] });
+    }
+  });
+
+  // UNIVERSAL 100% WATERMARK-FREE & COPYRIGHT-FREE VIDEO SEARCH (/api/youtube/search?q=...)
+  const mixkitSearchCache = new Map<
+    string,
+    { expiresAt: number; items: StockSectionVideoItem[]; provider: 'mixkit-free' | 'mixkit-curated' }
+  >();
+
+  app.get('/api/youtube/search', async (req: Request, res: Response) => {
+    try {
+      const q =
+        typeof req.query.q === 'string'
+          ? req.query.q.replace(/[\x00-\x1F\x7F]/g, '').trim().slice(0, 80)
+          : '';
+      if (!q) {
+        res.setHeader('Cache-Control', 'no-store');
+        res.json({
+          items: [],
+          query: '',
+          provider: 'none',
+          copyrightFreeOnly: true,
+          watermarkFree: true,
+        });
+        return;
+      }
+
+      const cacheKey = `mk:${q.toLowerCase()}`;
+      const cached = mixkitSearchCache.get(cacheKey);
+
+      if (cached && cached.expiresAt > Date.now()) {
+        res.setHeader('Cache-Control', 'no-store');
+        res.json({
+          items: cached.items,
+          query: q,
+          provider: cached.provider,
+          copyrightFreeOnly: true,
+          watermarkFree: true,
+        });
+        return;
+      }
+
+      const result = await searchWatermarkFreeVideos(q, 16);
+
+      if (result.items.length > 0) {
+        if (mixkitSearchCache.size >= 80) {
+          const oldest = mixkitSearchCache.keys().next().value;
+          if (oldest) mixkitSearchCache.delete(oldest);
+        }
+        mixkitSearchCache.set(cacheKey, {
+          expiresAt: Date.now() + 5 * 60 * 1000,
+          items: result.items,
+          provider: result.provider,
+        });
+      }
+
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        items: result.items,
+        query: q,
+        provider: result.provider,
+        copyrightFreeOnly: true,
+        watermarkFree: true,
+      });
+    } catch (err) {
+      console.error('Watermark-free video search failed:', err);
+      res.status(500).json({ error: 'Unable to search watermark-free videos right now', items: [] });
     }
   });
 

@@ -2,20 +2,17 @@ import {
   Clock,
   ExternalLink,
   Newspaper,
-  Play,
   Radio,
   RefreshCw,
   Search,
   Share2,
-  SkipForward,
-  Tv,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { fetchLiveNews, fetchLiveNewsVideos } from '../services/liveNewsApi';
-import { NewsArticle, NewsCategory, NewsVideoItem, VideoNewsChannelId } from '../types';
+import { fetchLiveNews } from '../services/liveNewsApi';
+import { NewsArticle, NewsCategory } from '../types';
 
 interface NewsViewProps {
   city: string;
@@ -25,24 +22,13 @@ interface NewsViewProps {
 const NEWS_CATEGORIES: Array<{ id: NewsCategory; labelHi: string; labelEn: string }> = [
   { id: 'top', labelHi: 'मुख्य खबरें', labelEn: 'Top News' },
   { id: 'india', labelHi: 'भारत', labelEn: 'India' },
-  { id: 'sports', labelHi: 'खेल / क्रिकेट', labelEn: 'Sports' },
+  { id: 'sports', labelHi: 'खेल', labelEn: 'Sports' },
   { id: 'entertainment', labelHi: 'मनोरंजन', labelEn: 'Entertainment' },
   { id: 'business', labelHi: 'बिज़नेस', labelEn: 'Business' },
   { id: 'technology', labelHi: 'टेक', labelEn: 'Tech' },
   { id: 'world', labelHi: 'दुनिया', labelEn: 'World' },
   { id: 'health', labelHi: 'स्वास्थ्य', labelEn: 'Health' },
   { id: 'science', labelHi: 'विज्ञान', labelEn: 'Science' },
-];
-
-const VIDEO_CHANNELS: Array<{
-  id: VideoNewsChannelId;
-  label: string;
-  badgeBg: string;
-}> = [
-  { id: 'all', label: 'All Channels', badgeBg: 'bg-[#E11D48]' },
-  { id: 'aajtak', label: 'Aaj Tak', badgeBg: 'bg-red-600' },
-  { id: 'abp', label: 'ABP News', badgeBg: 'bg-rose-700' },
-  { id: 'ndtv', label: 'NDTV', badgeBg: 'bg-neutral-900' },
 ];
 
 const CARD_GRADIENTS = [
@@ -52,8 +38,6 @@ const CARD_GRADIENTS = [
   'from-[#14532D] via-[#0F766E] to-[#042F2E]',
   'from-[#581C87] via-[#7E22CE] to-[#2E1065]',
 ];
-
-const SAFE_YOUTUBE_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 
 function getSafeExternalUrl(raw: string): string | null {
   try {
@@ -67,27 +51,13 @@ function getSafeExternalUrl(raw: string): string | null {
   }
 }
 
-function getChannelBadgeStyle(channelKey: NewsVideoItem['channelKey']): string {
-  if (channelKey === 'aajtak') return 'bg-red-600 text-white';
-  if (channelKey === 'abp') return 'bg-rose-700 text-white';
-  return 'bg-neutral-900 text-white';
-}
-
 export function NewsView({ city, onToast }: NewsViewProps) {
-  const [sectionMode, setSectionMode] = useState<'all' | 'videos' | 'articles'>('all');
-  const [videoChannel, setVideoChannel] = useState<VideoNewsChannelId>('all');
   const [category, setCategory] = useState<NewsCategory>('top');
   const [lang, setLang] = useState<'hi' | 'en'>('hi');
   const [searchInput, setSearchInput] = useState('');
   const [activeQuery, setActiveQuery] = useState('');
 
-  // Video News state (Aaj Tak, ABP News, NDTV)
-  const [videoNews, setVideoNews] = useState<NewsVideoItem[]>([]);
-  const [videosLoading, setVideosLoading] = useState<boolean>(true);
-  const [videosError, setVideosError] = useState<string | null>(null);
-  const [playingVideo, setPlayingVideo] = useState<NewsVideoItem | null>(null);
-
-  // Breaking News Articles state
+  // Breaking News Articles state (100% Copyright-Free Headlines & Audio Bulletin)
   const [articles, setArticles] = useState<NewsArticle[]>([]);
   const [updatedAt, setUpdatedAt] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(true);
@@ -96,7 +66,6 @@ export function NewsView({ city, onToast }: NewsViewProps) {
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const [isBulletinPlaying, setIsBulletinPlaying] = useState(false);
 
-  const playerAnchorRef = useRef<HTMLDivElement | null>(null);
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -109,32 +78,6 @@ export function NewsView({ city, onToast }: NewsViewProps) {
     };
   }, []);
 
-  const loadVideos = useCallback(
-    async (opts?: { force?: boolean; qOverride?: string }) => {
-      setVideosLoading(true);
-      setVideosError(null);
-      try {
-        const res = await fetchLiveNewsVideos({
-          channel: videoChannel,
-          lang,
-          q: opts?.qOverride !== undefined ? opts.qOverride : activeQuery,
-          force: opts?.force,
-        });
-        if (!mountedRef.current) return;
-        setVideoNews(res.videos);
-        if (res.updatedAt) setUpdatedAt(res.updatedAt);
-        if (res.videos.length === 0) {
-          setVideosError('Abhi video news load nahi ho payi — Refresh dabayein.');
-        }
-      } catch {
-        if (!mountedRef.current) return;
-        setVideosError('Video News load nahi ho payi. Dobara Refresh karein.');
-      } finally {
-        if (mountedRef.current) setVideosLoading(false);
-      }
-    },
-    [videoChannel, lang, activeQuery]
-  );
 
   const loadNews = useCallback(
     async (opts?: { force?: boolean; qOverride?: string }) => {
@@ -172,10 +115,6 @@ export function NewsView({ city, onToast }: NewsViewProps) {
   );
 
   useEffect(() => {
-    void loadVideos();
-  }, [loadVideos]);
-
-  useEffect(() => {
     void loadNews();
   }, [loadNews]);
 
@@ -186,49 +125,6 @@ export function NewsView({ city, onToast }: NewsViewProps) {
     setSpeakingId(null);
     setIsBulletinPlaying(false);
   }, []);
-
-  const handlePlayVideoNews = useCallback(
-    (item: NewsVideoItem) => {
-      if (!SAFE_YOUTUBE_ID_RE.test(item.videoId)) return;
-      stopSpeech();
-      setPlayingVideo(item);
-      window.requestAnimationFrame(() => {
-        playerAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      });
-    },
-    [stopSpeech]
-  );
-
-  const handlePlayRelatedVideoForArticle = useCallback(
-    (article: NewsArticle) => {
-      if (videoNews.length === 0) {
-        onToast('Video News load ho raha hai...');
-        return;
-      }
-      // Pick the best matching live video news by title/source keywords, or fallback to latest breaking video
-      const words = article.title
-        .toLowerCase()
-        .split(/\s+/)
-        .filter((w) => w.length >= 4);
-      const matched =
-        videoNews.find((v) => {
-          const hay = `${v.title} ${v.channelName}`.toLowerCase();
-          return words.some((w) => hay.includes(w));
-        }) || videoNews[0];
-      if (sectionMode === 'articles') {
-        setSectionMode('all');
-      }
-      handlePlayVideoNews(matched);
-    },
-    [videoNews, sectionMode, handlePlayVideoNews, onToast]
-  );
-
-  const handlePlayNextVideo = useCallback(() => {
-    if (!playingVideo || videoNews.length === 0) return;
-    const idx = videoNews.findIndex((v) => v.videoId === playingVideo.videoId);
-    const next = videoNews[(idx + 1) % videoNews.length];
-    if (next) handlePlayVideoNews(next);
-  }, [playingVideo, videoNews, handlePlayVideoNews]);
 
   const speakArticle = useCallback(
     (article: NewsArticle) => {
@@ -322,29 +218,24 @@ export function NewsView({ city, onToast }: NewsViewProps) {
   };
 
   const handleRefreshAll = () => {
-    void loadVideos({ force: true });
     void loadNews({ force: true });
   };
 
   const tickerHeadlines = useMemo(() => {
-    const vidTitles = videoNews.slice(0, 3).map((v) => `${v.channelName}: ${v.title}`);
-    const artTitles = articles.slice(0, 4).map((a) => a.title);
-    return [...vidTitles, ...artTitles].slice(0, 6);
-  }, [videoNews, articles]);
+    return articles.slice(0, 6).map((a) => a.title);
+  }, [articles]);
 
   const heroArticle = articles[0] ?? null;
   const restArticles = articles.slice(1);
-  const showVideosSection = sectionMode === 'all' || sectionMode === 'videos';
-  const showArticlesSection = sectionMode === 'all' || sectionMode === 'articles';
 
   return (
     <section className="w-full max-w-5xl mx-auto space-y-4 pt-2 pb-8">
-      {/* Broadcast TV News Channel Header */}
+      {/* Live News Headlines Header */}
       <div className="rounded-3xl bg-gradient-to-br from-[#2B0410] via-[#4C0519] to-[#1A0208] text-white border border-rose-300/20 shadow-xl overflow-hidden">
         <div className="px-4 sm:px-6 pt-4 pb-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <span className="w-11 h-11 rounded-2xl bg-[#E11D48] flex items-center justify-center shadow-lg shrink-0">
-              <Tv className="w-6 h-6 text-white" />
+              <Newspaper className="w-6 h-6 text-white" />
             </span>
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
@@ -357,7 +248,7 @@ export function NewsView({ city, onToast }: NewsViewProps) {
                 </span>
               </div>
               <p className="text-[11px] sm:text-xs text-rose-100/80 mt-0.5 truncate">
-                Aaj Tak · ABP News · NDTV Video News & Breaking Headlines
+                100% Copyright-Free Live Breaking Headlines & Audio Bulletin
                 {updatedAt ? ` · ${updatedAt}` : ''}
               </p>
             </div>
@@ -421,7 +312,7 @@ export function NewsView({ city, onToast }: NewsViewProps) {
               aria-label="Refresh live news"
               className="w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer"
             >
-              <RefreshCw className={`w-4 h-4 ${loading || videosLoading ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
             </button>
           </div>
         </div>
@@ -448,45 +339,6 @@ export function NewsView({ city, onToast }: NewsViewProps) {
         )}
       </div>
 
-      {/* Mode Switcher: All | Video News (Aaj Tak, ABP, NDTV) | Breaking Headlines */}
-      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
-        <button
-          type="button"
-          onClick={() => setSectionMode('all')}
-          className={`px-4 py-2 rounded-2xl text-xs font-extrabold whitespace-nowrap cursor-pointer transition-colors shrink-0 ${
-            sectionMode === 'all'
-              ? 'bg-[#4C0519] text-white shadow-sm'
-              : 'bg-white/90 text-[#4C0519] border border-[#FDA4AF]/70 hover:bg-[#FFE4E8]'
-          }`}
-        >
-          All (Video + Headlines)
-        </button>
-        <button
-          type="button"
-          onClick={() => setSectionMode('videos')}
-          className={`px-4 py-2 rounded-2xl text-xs font-extrabold whitespace-nowrap flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 ${
-            sectionMode === 'videos'
-              ? 'bg-[#E11D48] text-white shadow-sm'
-              : 'bg-white/90 text-[#4C0519] border border-[#FDA4AF]/70 hover:bg-[#FFE4E8]'
-          }`}
-        >
-          <Play className="w-3.5 h-3.5 fill-current" />
-          <span>Video News (Aaj Tak · ABP · NDTV)</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setSectionMode('articles')}
-          className={`px-4 py-2 rounded-2xl text-xs font-extrabold whitespace-nowrap flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 ${
-            sectionMode === 'articles'
-              ? 'bg-[#E11D48] text-white shadow-sm'
-              : 'bg-white/90 text-[#4C0519] border border-[#FDA4AF]/70 hover:bg-[#FFE4E8]'
-          }`}
-        >
-          <Newspaper className="w-3.5 h-3.5" />
-          <span>Breaking Headlines</span>
-        </button>
-      </div>
-
       {/* Live News Search + Local City Quick Button */}
       <form
         onSubmit={handleSearchSubmit}
@@ -500,8 +352,8 @@ export function NewsView({ city, onToast }: NewsViewProps) {
             onChange={(e) => setSearchInput(e.target.value)}
             placeholder={
               lang === 'hi'
-                ? `Khabar ya video khojein (${city || 'Ranchi'}, Bihar, Cricket, Aaj Tak)...`
-                : `Search news or videos (${city || 'Ranchi'}, Cricket, India)...`
+                ? `Khabar khojein (${city || 'Ranchi'}, Bihar, Jharkhand, India)...`
+                : `Search breaking headlines (${city || 'Ranchi'}, India, Tech)...`
             }
             className="w-full h-9 pl-9 pr-8 rounded-xl bg-[#FFF5F7] text-xs sm:text-sm text-[#4C0519] placeholder:text-[#9F1239]/60 focus:outline-none focus:ring-2 focus:ring-[#E11D48]"
           />
@@ -541,258 +393,8 @@ export function NewsView({ city, onToast }: NewsViewProps) {
         </button>
       </form>
 
-      {/* ACTIVE VIDEO NEWS PLAYER STAGE (Plays immediately when any Play button is tapped!) */}
-      <div ref={playerAnchorRef} className="scroll-mt-20">
-        {playingVideo && SAFE_YOUTUBE_ID_RE.test(playingVideo.videoId) && (
-          <div className="rounded-3xl overflow-hidden bg-[#0F0F0F] text-white border border-rose-400/35 shadow-2xl">
-            <div className="aspect-video w-full bg-black relative">
-              <iframe
-                key={playingVideo.videoId}
-                src={`https://www.youtube.com/embed/${playingVideo.videoId}?autoplay=1&rel=0&modestbranding=1&playsinline=1`}
-                title={playingVideo.title}
-                className="w-full h-full border-0"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen; web-share"
-                allowFullScreen
-              />
-            </div>
-
-            <div className="p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#141414]">
-              <div className="min-w-0 space-y-1">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span
-                    className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider ${getChannelBadgeStyle(
-                      playingVideo.channelKey
-                    )}`}
-                  >
-                    {playingVideo.channelName}
-                  </span>
-                  <span className="inline-flex items-center gap-1 text-[11px] text-neutral-400 font-mono-num">
-                    <Clock className="w-3 h-3" />
-                    {playingVideo.timeAgo}
-                  </span>
-                </div>
-                <h2 className="font-display text-sm sm:text-base font-extrabold text-white leading-snug">
-                  {playingVideo.title}
-                </h2>
-              </div>
-
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={handlePlayNextVideo}
-                  className="h-8 px-3 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
-                >
-                  <SkipForward className="w-3.5 h-3.5" />
-                  <span>Next</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    void handleShareItem(
-                      playingVideo.title,
-                      playingVideo.channelName,
-                      playingVideo.watchUrl
-                    )
-                  }
-                  className="h-8 px-3 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Share2 className="w-3.5 h-3.5" />
-                  <span>Share</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPlayingVideo(null)}
-                  aria-label="Close video player"
-                  className="h-8 px-3 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                  <span>Close</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* SECTION 1: YOUTUBE LIVE VIDEO NEWS (Aaj Tak, ABP News, NDTV) */}
-      {showVideosSection && (
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-red-600 animate-pulse" />
-              <h2 className="font-display text-base sm:text-lg font-black text-[#4C0519]">
-                Video News · Aaj Tak, ABP News & NDTV
-              </h2>
-            </div>
-
-            {/* Channel Filter Pills */}
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-              {VIDEO_CHANNELS.map((ch) => {
-                const isSelected = videoChannel === ch.id;
-                return (
-                  <button
-                    key={ch.id}
-                    type="button"
-                    onClick={() => setVideoChannel(ch.id)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-extrabold whitespace-nowrap transition-colors cursor-pointer shrink-0 ${
-                      isSelected
-                        ? `${ch.badgeBg} text-white shadow-sm`
-                        : 'bg-white/95 text-[#4C0519] border border-[#FDA4AF]/70 hover:bg-[#FFE4E8]'
-                    }`}
-                  >
-                    {ch.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {videosLoading && videoNews.length === 0 ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-              {[0, 1, 2].map((n) => (
-                <div
-                  key={n}
-                  className="rounded-2xl bg-white/85 border border-[#FDA4AF]/40 overflow-hidden animate-pulse"
-                >
-                  <div className="aspect-video bg-[#FFE4E8]" />
-                  <div className="p-3 space-y-2">
-                    <div className="h-3.5 w-4/5 rounded bg-[#FECDD3]" />
-                    <div className="h-3 w-1/2 rounded bg-[#FFE4E8]" />
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : videosError && videoNews.length === 0 ? (
-            <div className="rounded-2xl bg-white/95 border border-[#FDA4AF] p-5 text-center space-y-2">
-              <p className="text-xs sm:text-sm font-bold text-[#4C0519]">{videosError}</p>
-              <button
-                type="button"
-                onClick={() => void loadVideos({ force: true })}
-                className="px-4 py-1.5 rounded-xl bg-[#E11D48] text-white text-xs font-extrabold cursor-pointer"
-              >
-                Refresh Video News
-              </button>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-              {(sectionMode === 'all' ? videoNews.slice(0, 9) : videoNews).map((item) => {
-                const isNowPlaying = playingVideo?.videoId === item.videoId;
-                return (
-                  <article
-                    key={item.id}
-                    onClick={() => handlePlayVideoNews(item)}
-                    className={`rounded-2xl bg-white overflow-hidden border shadow-sm hover:shadow-md transition-all cursor-pointer group flex flex-col justify-between ${
-                      isNowPlaying
-                        ? 'border-[#E11D48] ring-2 ring-[#E11D48]/30'
-                        : 'border-[#FDA4AF]/60'
-                    }`}
-                  >
-                    <div>
-                      {/* Video Thumbnail with Prominent Play Button */}
-                      <div className="relative aspect-video bg-black overflow-hidden">
-                        <img
-                          src={item.thumbnail}
-                          alt={item.title}
-                          loading="lazy"
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
-                        />
-                        <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/15 to-transparent" />
-
-                        {/* Channel Badge */}
-                        <span
-                          className={`absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider shadow ${getChannelBadgeStyle(
-                            item.channelKey
-                          )}`}
-                        >
-                          {item.channelName}
-                        </span>
-
-                        {/* Time Badge */}
-                        <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md bg-black/70 text-white font-mono-num text-[10px] font-bold">
-                          {item.timeAgo}
-                        </span>
-
-                        {/* Center Bold Play Button — Tap to Play Immediately! */}
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handlePlayVideoNews(item);
-                          }}
-                          aria-label={`Play ${item.title}`}
-                          className="absolute inset-0 flex items-center justify-center cursor-pointer"
-                        >
-                          <span
-                            className={`w-13 h-13 rounded-full flex items-center justify-center shadow-2xl border-2 border-white/90 transition-transform group-hover:scale-110 active:scale-95 ${
-                              isNowPlaying ? 'bg-emerald-600' : 'bg-[#E11D48]/95'
-                            }`}
-                          >
-                            <Play className="w-6 h-6 text-white fill-white ml-0.5" />
-                          </span>
-                        </button>
-                      </div>
-
-                      <div className="p-3 space-y-1">
-                        <h3 className="font-display text-xs sm:text-sm font-extrabold text-[#4C0519] leading-snug line-clamp-2 group-hover:text-[#BE123C]">
-                          {item.title}
-                        </h3>
-                      </div>
-                    </div>
-
-                    <div className="px-3 py-2 bg-[#FFF8F9] border-t border-[#FFE4E8] flex items-center justify-between gap-2">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handlePlayVideoNews(item);
-                        }}
-                        className={`h-7 px-3 rounded-lg text-[11px] font-extrabold flex items-center gap-1.5 cursor-pointer ${
-                          isNowPlaying
-                            ? 'bg-emerald-600 text-white'
-                            : 'bg-[#E11D48] hover:bg-[#BE123C] text-white'
-                        }`}
-                      >
-                        <Play className="w-3 h-3 fill-white" />
-                        <span>{isNowPlaying ? 'Playing Now' : 'Play Video'}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void handleShareItem(item.title, item.channelName, item.watchUrl);
-                        }}
-                        aria-label="Share video news"
-                        className="h-7 px-2.5 rounded-lg bg-white hover:bg-[#FFE4E8] text-[#881337] text-[11px] font-bold flex items-center gap-1 border border-[#FDA4AF]/50 cursor-pointer"
-                      >
-                        <Share2 className="w-3 h-3" />
-                        <span>Share</span>
-                      </button>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          )}
-
-          {sectionMode === 'all' && videoNews.length > 9 && (
-            <div className="flex justify-center">
-              <button
-                type="button"
-                onClick={() => setSectionMode('videos')}
-                className="px-4 py-2 rounded-xl bg-[#FFE4E8] hover:bg-[#FECDD3] text-[#881337] text-xs font-extrabold cursor-pointer"
-              >
-                Show All {videoNews.length} Video News
-              </button>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* SECTION 2: BREAKING TEXT HEADLINES (with Play Video + Listen Audio buttons on every card!) */}
-      {showArticlesSection && (
-        <div className="space-y-3 pt-2">
+      {/* BREAKING TEXT HEADLINES & AUDIO BULLETIN (Zero copyrighted TV clips) */}
+      <div className="space-y-3 pt-1">
           <div className="flex items-center justify-between gap-2">
             <h2 className="font-display text-base sm:text-lg font-black text-[#4C0519] flex items-center gap-2">
               <Newspaper className="w-5 h-5 text-[#E11D48]" />
@@ -909,17 +511,6 @@ export function NewsView({ city, onToast }: NewsViewProps) {
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          handlePlayRelatedVideoForArticle(heroArticle);
-                        }}
-                        className="h-8 px-3 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <Play className="w-3.5 h-3.5 fill-white" />
-                        <span>Play Video</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
                           speakArticle(heroArticle);
                         }}
                         className={`h-8 px-3 rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer ${
@@ -1029,17 +620,6 @@ export function NewsView({ city, onToast }: NewsViewProps) {
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            handlePlayRelatedVideoForArticle(article);
-                          }}
-                          className="h-7 px-2.5 rounded-lg bg-[#E11D48] hover:bg-[#BE123C] text-white text-[11px] font-extrabold flex items-center gap-1 cursor-pointer"
-                        >
-                          <Play className="w-3 h-3 fill-white" />
-                          <span>Play</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
                             speakArticle(article);
                           }}
                           className={`h-7 px-2.5 rounded-lg text-[11px] font-extrabold flex items-center gap-1 cursor-pointer ${
@@ -1090,8 +670,7 @@ export function NewsView({ city, onToast }: NewsViewProps) {
               })}
             </div>
           )}
-        </div>
-      )}
+      </div>
 
       {/* Article Reader Modal */}
       {selectedArticle && (
@@ -1143,19 +722,6 @@ export function NewsView({ city, onToast }: NewsViewProps) {
               </p>
 
               <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#FFE4E8]">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const art = selectedArticle;
-                    setSelectedArticle(null);
-                    handlePlayRelatedVideoForArticle(art);
-                  }}
-                  className="flex-1 py-2.5 px-3 rounded-xl bg-[#4C0519] hover:bg-[#881337] text-white text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Play className="w-4 h-4 fill-white" />
-                  <span>Video News Chalayein</span>
-                </button>
-
                 <button
                   type="button"
                   onClick={() => speakArticle(selectedArticle)}

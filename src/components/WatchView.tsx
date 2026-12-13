@@ -1,5 +1,5 @@
-import { ArrowLeft, PlaySquare } from 'lucide-react';
-import { useState } from 'react';
+import { ArrowLeft, ChevronDown, Minimize2, PlaySquare } from 'lucide-react';
+import { useRef, useState } from 'react';
 import { formatCompactCount } from '../data/initialData';
 import { LocalAd, VideoItem } from '../types';
 import { LocalAdBanner } from './LocalAdBanner';
@@ -18,6 +18,7 @@ interface WatchViewProps {
   currentUserName?: string;
   currentUserEmail?: string;
   onBack: () => void;
+  onMinimizeVideo?: (video: VideoItem) => void;
   onSelectVideo: (video: VideoItem) => void;
   onOpenChannel: (handle: string) => void;
   onToggleLike: (videoId: string) => void;
@@ -41,6 +42,7 @@ export function WatchView({
   currentUserName,
   currentUserEmail,
   onBack,
+  onMinimizeVideo,
   onSelectVideo,
   onOpenChannel,
   onToggleLike,
@@ -52,6 +54,7 @@ export function WatchView({
   onCoinEarned,
 }: WatchViewProps) {
   const [adTestNonce, setAdTestNonce] = useState(0);
+  const pullStartYRef = useRef<number | null>(null);
 
   const locationText = [video.city, video.state, video.country].filter(Boolean).join(', ');
 
@@ -88,12 +91,46 @@ export function WatchView({
       {/* Full Edge-to-Edge Watch Layout */}
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_310px] gap-0 xl:gap-5 items-start xl:items-stretch">
         <div className="w-full space-y-0 m-0 p-0">
-          {/* STICKY PINNED LONG VIDEO + STICKY PINNED AD DIRECTLY BENEATH IT! */}
+          {/* STICKY PINNED LONG VIDEO + PULL-DOWN MINI FLOAT BAR + STICKY PINNED AD */}
           <div
             className={`sticky z-30 has-[[data-landscape-stage]]:z-[9998] w-full m-0 p-0 bg-black transition-[top] duration-200 ${
               uiVisible ? 'top-[64px]' : 'top-0'
             }`}
           >
+            {onMinimizeVideo && (
+              <div
+                onTouchStart={(e) => {
+                  pullStartYRef.current = e.touches[0]?.clientY ?? null;
+                }}
+                onTouchEnd={(e) => {
+                  const startY = pullStartYRef.current;
+                  pullStartYRef.current = null;
+                  if (startY === null) return;
+                  const delta = (e.changedTouches[0]?.clientY ?? startY) - startY;
+                  if (delta > 45) {
+                    onMinimizeVideo(video);
+                  }
+                }}
+                className="px-3 py-1.5 bg-[#160A18] border-b border-white/10 text-white flex items-center justify-between gap-2"
+              >
+                <button
+                  type="button"
+                  onClick={() => onMinimizeVideo(video)}
+                  className="flex items-center gap-1.5 text-[11px] font-bold text-rose-200 hover:text-white cursor-pointer truncate"
+                >
+                  <ChevronDown className="w-4 h-4 text-[#FB7185] shrink-0" />
+                  <span className="truncate">Niche khinchein — Chhota Mini Player (Uper/Niche Drag)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onMinimizeVideo(video)}
+                  className="h-6 px-2.5 rounded-lg bg-[#E11D48] hover:bg-[#BE123C] text-white text-[10px] font-extrabold flex items-center gap-1 shrink-0 cursor-pointer"
+                >
+                  <Minimize2 className="w-3 h-3" />
+                  <span>Mini Float</span>
+                </button>
+              </div>
+            )}
             <div className="w-full m-0 p-0 rounded-none overflow-hidden bg-black">
               <VideoPlayerSurface
                 video={video}

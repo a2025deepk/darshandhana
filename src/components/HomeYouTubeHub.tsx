@@ -19,6 +19,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchYouTubeSection } from '../services/youtubeSectionsApi';
 import { VideoItem, YouTubeSectionId, YouTubeSectionItem } from '../types';
+import { VideoPlayerSurface } from './VideoPlayerSurface';
 
 export type HubSectionChoice = 'none' | YouTubeSectionId;
 
@@ -32,8 +33,6 @@ interface HomeYouTubeHubProps {
   onToast?: (msg: string) => void;
 }
 
-const SAFE_YT_ID_RE = /^[A-Za-z0-9_-]{11}$/;
-
 const HUB_BUTTONS: Array<{
   id: YouTubeSectionId;
   label: string;
@@ -45,23 +44,23 @@ const HUB_BUTTONS: Array<{
   {
     id: 'shorts',
     label: 'Short Video',
-    sub: 'Reels / Shorts',
+    sub: 'No Copyright Shorts',
     icon: Flame,
     gradient: 'from-[#E11D48] via-[#F43F5E] to-[#FB7185]',
     activeRing: 'ring-[#E11D48]',
   },
   {
     id: 'movie_trailers',
-    label: 'Movie Trailer',
-    sub: 'Poster ke saath',
+    label: 'Free Cinema',
+    sub: 'CC Short Films · 4K',
     icon: Film,
     gradient: 'from-[#7C3AED] via-[#9333EA] to-[#C026D3]',
     activeRing: 'ring-purple-500',
   },
   {
     id: 'all_trailers',
-    label: 'All Trailer',
-    sub: 'Series · Song · Game',
+    label: 'Nature & Tech',
+    sub: 'Wildlife · Ocean · Space',
     icon: Gamepad2,
     gradient: 'from-[#0284C7] via-[#2563EB] to-[#4F46E5]',
     activeRing: 'ring-blue-500',
@@ -69,7 +68,7 @@ const HUB_BUTTONS: Array<{
   {
     id: 'shayari',
     label: 'Poet / Shayari',
-    sub: 'Hindi Shayari & Poem',
+    sub: 'Free Hindi Shayari',
     icon: Feather,
     gradient: 'from-[#B45309] via-[#D97706] to-[#E11D48]',
     activeRing: 'ring-amber-500',
@@ -78,23 +77,23 @@ const HUB_BUTTONS: Array<{
 
 const SUB_FILTERS: Record<YouTubeSectionId, Array<{ id: string; label: string }>> = {
   shorts: [
-    { id: 'all', label: 'Trending' },
-    { id: 'comedy', label: 'Comedy' },
-    { id: 'dance', label: 'Dance' },
+    { id: 'all', label: 'Free Stock' },
+    { id: 'comedy', label: 'Funny Pets' },
+    { id: 'dance', label: 'Folk & Village' },
     { id: 'motivation', label: 'Motivation' },
-    { id: 'facts', label: 'Facts' },
+    { id: 'facts', label: 'Science Facts' },
   ],
   movie_trailers: [
-    { id: 'all', label: 'Latest Movies' },
-    { id: 'bollywood', label: 'Bollywood' },
-    { id: 'south', label: 'South Hindi' },
-    { id: 'hollywood', label: 'Hollywood' },
+    { id: 'all', label: 'CC Short Films' },
+    { id: 'bollywood', label: 'India 4K Stock' },
+    { id: 'south', label: '3D Animation' },
+    { id: 'hollywood', label: 'Public Domain' },
   ],
   all_trailers: [
-    { id: 'all', label: 'All Trailers' },
-    { id: 'webseries', label: 'Web Series' },
-    { id: 'song', label: 'Song Trailer' },
-    { id: 'game', label: 'Game Trailer' },
+    { id: 'all', label: 'All 4K Free' },
+    { id: 'webseries', label: 'Wildlife' },
+    { id: 'song', label: 'Ocean 4K' },
+    { id: 'game', label: 'Space & NASA' },
   ],
   shayari: [
     { id: 'all', label: 'All Shayari' },
@@ -172,9 +171,9 @@ export function youtubeSectionItemToVideoItem(item: YouTubeSectionItem): VideoIt
     item.section === 'shorts'
       ? 'Short Video'
       : item.section === 'movie_trailers'
-        ? 'Movie Trailer'
+        ? 'Free Cinema'
         : item.section === 'all_trailers'
-          ? 'All Trailer'
+          ? 'Nature & Tech'
           : 'Poet / Shayari';
 
   const avatarBg =
@@ -187,25 +186,26 @@ export function youtubeSectionItemToVideoItem(item: YouTubeSectionItem): VideoIt
           : '#D97706';
 
   return {
-    id: `sec-${item.section}-${item.videoId}`,
+    id: item.id || `mk-${item.section}-${item.videoId}`,
     format: item.section === 'shorts' ? 'short' : 'full',
     title: item.title,
-    handle: `@${handleSlug || 'darshandhana'}`,
+    handle: `@${handleSlug || 'freestock'}`,
     channelName: cleanChannel,
-    subscribers: 5400000,
-    caption: `${item.title} — ${cleanChannel} (${item.subTag})`,
-    hashtags: [`#${categoryLabel.replace(/[^a-zA-Z0-9]/g, '')}`, '#DarshanDhana'],
+    subscribers: 0,
+    caption: `${item.title} — ${cleanChannel} (${item.subTag} · 100% No Watermark · Free)`,
+    hashtags: ['#NoWatermark', '#NoCopyright', '#DarshanDhana'],
     category: categoryLabel,
-    durationSec: item.section === 'shorts' ? 45 : 165,
+    durationSec: item.section === 'shorts' ? 15 : 22,
     durationLabel: item.durationLabel || item.subTag,
     views: 0,
     likes: 0,
     comments: [],
     thumbnail: item.thumbnail,
+    videoUrl: item.videoUrl,
+    audioUrl: item.audioUrl,
     avatarBg,
     avatarInitials: initials,
-    youtubeId: item.videoId,
-    publishedAt: item.timeAgo,
+    publishedAt: item.timeAgo || 'No Watermark · Free',
     sceneTone: 'sunset',
     coinReward: 0,
     moderationStatus: 'approved',
@@ -291,15 +291,17 @@ export function HomeYouTubeHub({
     reelLoadingMoreRef.current = true;
     setLoadingMoreReels(true);
 
-    const batches: Array<{ sub: string; q?: string }> = [
+    const batches: Array<{ sub: string; page?: number; q?: string }> = [
+      { sub: 'all', page: 2 },
       { sub: 'comedy' },
       { sub: 'dance' },
       { sub: 'motivation' },
       { sub: 'facts' },
-      { sub: 'all', q: 'viral hindi comedy shorts 2026' },
-      { sub: 'all', q: 'bollywood trending reels shorts' },
-      { sub: 'all', q: 'desi funny village shorts india' },
-      { sub: 'all', q: 'hindi shayari status reels shorts' },
+      { sub: 'all', page: 3 },
+      { sub: 'all', q: 'waterfall' },
+      { sub: 'all', q: 'sunset' },
+      { sub: 'all', q: 'ocean' },
+      { sub: 'all', q: 'forest' },
     ];
     const pick = batches[reelBatchRef.current % batches.length];
     reelBatchRef.current += 1;
@@ -308,6 +310,7 @@ export function HomeYouTubeHub({
       const res = await fetchYouTubeSection({
         section: 'shorts',
         sub: pick.sub,
+        page: pick.page,
         q: activeQuery || pick.q,
       });
       if (res.items.length > 0) {
@@ -375,27 +378,6 @@ export function HomeYouTubeHub({
     observer.observe(node);
     return () => observer.disconnect();
   }, [activeSection, items.length, loadMoreHomeReels]);
-
-  const forceUnmuteIframe = (iframe: HTMLIFrameElement | null) => {
-    if (!iframe?.contentWindow) return;
-    const send = (func: string, args: unknown[] = []) => {
-      try {
-        iframe.contentWindow?.postMessage(
-          JSON.stringify({ event: 'command', func, args }),
-          'https://www.youtube.com'
-        );
-      } catch {
-        // Ignore
-      }
-    };
-    send('unMute');
-    send('setVolume', [100]);
-    send('playVideo');
-    window.setTimeout(() => {
-      send('unMute');
-      send('setVolume', [100]);
-    }, 500);
-  };
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -570,12 +552,12 @@ export function HomeYouTubeHub({
                   onChange={(e) => setSearchInput(e.target.value)}
                   placeholder={
                     activeSection === 'shorts'
-                      ? 'Short video / Reel search karein...'
+                      ? 'Copyright-Free Short video search karein...'
                       : activeSection === 'movie_trailers'
-                        ? 'Movie Trailer search karein (e.g. Pushpa, Sikandar, War 2)...'
+                        ? 'Creative Commons short film ya 4K nature video search karein...'
                         : activeSection === 'all_trailers'
-                          ? 'Web Series, Song ya Game Trailer search karein...'
-                          : 'Hindi Shayari ya Poet ka naam likhein (e.g. Kumar Vishwas, Dard)...'
+                          ? 'Wildlife, Ocean, NASA Space ya Tech CC video search karein...'
+                          : 'Copyright-Free Hindi Shayari ya Kavita search karein...'
                   }
                   className="w-full h-8 pl-8 pr-7 rounded-xl bg-white border border-[#FDA4AF]/70 text-xs text-[#4C0519] placeholder:text-[#9F1239]/60 focus:outline-none focus:ring-2 focus:ring-[#E11D48]"
                 />
@@ -612,7 +594,7 @@ export function HomeYouTubeHub({
                   <div className="mx-auto w-full max-w-[400px] flex flex-col gap-4">
                     {items.map((item, idx) => {
                       const isCurrent = idx === safeReelIndex;
-                      const validId = SAFE_YT_ID_RE.test(item.videoId);
+                      const playableShort = youtubeSectionItemToVideoItem(item);
                       return (
                         <article
                           key={item.id}
@@ -626,15 +608,15 @@ export function HomeYouTubeHub({
                           }`}
                         >
                           <div className="relative h-[66dvh] min-h-[450px] max-h-[650px] w-full bg-black overflow-hidden">
-                            {isCurrent && validId ? (
-                              <iframe
-                                key={item.videoId}
-                                src={`https://www.youtube.com/embed/${item.videoId}?autoplay=1&mute=0&enablejsapi=1&playsinline=1&rel=0&modestbranding=1&loop=1&playlist=${item.videoId}`}
-                                title={item.title}
-                                onLoad={(e) => forceUnmuteIframe(e.currentTarget)}
-                                className="w-full h-full border-0"
-                                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
-                                allowFullScreen
+                            {isCurrent && playableShort.videoUrl ? (
+                              <VideoPlayerSurface
+                                key={playableShort.id}
+                                video={playableShort}
+                                uiVisible={uiVisible}
+                                autoPlay
+                                compactControls
+                                allowDragResize={false}
+                                aspectClass="h-full"
                               />
                             ) : (
                               <button
@@ -809,7 +791,7 @@ export function HomeYouTubeHub({
                               }`}
                             >
                               <Play className="w-3 h-3 fill-white" />
-                              <span>{isPlaying ? 'Playing' : 'Watch Trailer'}</span>
+                              <span>{isPlaying ? 'Playing' : 'Watch Free CC'}</span>
                             </button>
                           </div>
                         </article>
@@ -908,7 +890,7 @@ export function HomeYouTubeHub({
                               }`}
                             >
                               <Play className="w-3 h-3 fill-white" />
-                              <span>{isPlaying ? 'Playing' : 'Play Trailer'}</span>
+                              <span>{isPlaying ? 'Playing' : 'Play Free CC'}</span>
                             </button>
                             <button
                               type="button"

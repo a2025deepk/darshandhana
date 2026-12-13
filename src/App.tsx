@@ -3,9 +3,9 @@ import { Lock, LogIn, Power, ShieldCheck, Sparkles, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CommentsDrawer } from './components/CommentsDrawer';
 import { CreateView } from './components/CreateView';
+import { FloatingMiniPlayer } from './components/FloatingMiniPlayer';
 import { HomeFeed } from './components/HomeFeed';
 import { youtubeSectionItemToVideoItem } from './components/HomeYouTubeHub';
-import { cricketMatchToVideoItem } from './components/LiveMatchesSection';
 import { NavigationChrome } from './components/NavigationChrome';
 import { NewsView } from './components/NewsView';
 import { OwnerPanel } from './components/OwnerPanel';
@@ -27,6 +27,7 @@ import {
   LOCAL_ADS,
 } from './data/initialData';
 import { FreeSoundTrack } from './services/royaltyFreeAudio';
+import { searchLiveYouTubeVideos } from './services/youtubeSearchApi';
 import {
   auth,
   ensureFirebaseUid,
@@ -74,10 +75,13 @@ import {
   fetchLiveWeatherByCity,
   fetchLiveWeatherByCoords,
 } from './services/liveWeatherApi';
-import { fetchLiveCricketMatches } from './services/liveCricketApi';
-import { fetchLiveNewsVideos } from './services/liveNewsApi';
 import { searchLiveSongs } from './services/liveSongsApi';
 import { fetchYouTubeSection } from './services/youtubeSectionsApi';
+import {
+  hasCopyrightRisk,
+  hasYouTubeWatermark,
+  isLegacyCopyrightedVideoId,
+} from './utils/copyrightGuard';
 import {
   getSystemNotificationPermission,
   isSystemNotificationPrefEnabled,
@@ -93,7 +97,6 @@ import {
   CommentItem,
   CreatorChannel,
   GiveawayRecord,
-  LiveCricketMatch,
   LocalAd,
   ModerationStatus,
   TabId,
@@ -168,27 +171,39 @@ export default function App() {
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [firestoreOnline, setFirestoreOnline] = useState(false);
 
-  // Phone-Uploaded Videos ONLY (all code-generated dummy videos permanently removed)
+  // Phone-Uploaded Videos ONLY (all code-generated, YouTube-watermarked & copyrighted videos permanently removed)
   const [localVideos, setLocalVideos] = useState<VideoItem[]>(() => {
     const savedUploads = readJson<VideoItem[]>(STORAGE_KEYS.uploadedVideos, []).filter(
-      (v) => !isCodeGeneratedVideoId(v.id)
+      (v) =>
+        !isCodeGeneratedVideoId(v.id) &&
+        !isLegacyCopyrightedVideoId(v.id) &&
+        !hasYouTubeWatermark(v) &&
+        !hasCopyrightRisk([v.title, v.channelName, v.caption])
     );
     const seen = new Set(savedUploads.map((v) => v.id));
     return [
       ...savedUploads,
-      ...INITIAL_VIDEOS.filter((v) => !seen.has(v.id) && !isCodeGeneratedVideoId(v.id)),
+      ...INITIAL_VIDEOS.filter(
+        (v) =>
+          !seen.has(v.id) &&
+          !isCodeGeneratedVideoId(v.id) &&
+          !isLegacyCopyrightedVideoId(v.id) &&
+          !hasYouTubeWatermark(v) &&
+          !hasCopyrightRisk([v.title, v.channelName, v.caption])
+      ),
     ];
   });
   const [serverVideos, setServerVideos] = useState<VideoItem[]>([]);
   const [cloudVideos, setCloudVideos] = useState<VideoItem[]>([]);
-  const [liveNewsVideos, setLiveNewsVideos] = useState<VideoItem[]>([]);
   const [liveSongVideos, setLiveSongVideos] = useState<VideoItem[]>([]);
-  const [liveCricketMatches, setLiveCricketMatches] = useState<LiveCricketMatch[]>([]);
   const [ytSectionsMap, setYtSectionsMap] = useState<
     Partial<Record<YouTubeSectionId, YouTubeSectionItem[]>>
   >({});
   const [isLoadingMoreShorts, setIsLoadingMoreShorts] = useState(false);
   const [pendingCreateSound, setPendingCreateSound] = useState<FreeSoundTrack | null>(null);
+  const [miniPlayerVideo, setMiniPlayerVideo] = useState<VideoItem | null>(null);
+  const [liveSearchResults, setLiveSearchResults] = useState<VideoItem[]>([]);
+  const [isSearchingLive, setIsSearchingLive] = useState(false);
   const shortsBatchIndexRef = useRef<number>(0);
   const shortsLoadingRef = useRef<boolean>(false);
   const [liveNewsCommentsMap, setLiveNewsCommentsMap] = useState<Record<string, CommentItem[]>>({});
@@ -355,69 +370,7 @@ export default function App() {
     };
   }, []);
 
-  // Load live YouTube Video News (Aaj Tak, ABP News, NDTV) so they ALSO play directly in Home -> All videos
-  useEffect(() => {
-    let active = true;
-
-    const loadHomeNewsVideos = async () => {
-      try {
-        const res = await fetchLiveNewsVideos({ channel: 'all', lang: 'hi' });
-        if (!active || res.videos.length === 0) return;
-
-        const mapped: VideoItem[] = res.videos.map((item) => {
-          const channelMeta =
-            item.channelKey === 'aajtak'
-              ? { handle: '@aajtak', bg: '#DC2626', initials: 'AT', subs: 68000000 }
-              : item.channelKey === 'abp'
-                ? { handle: '@abpnews', bg: '#BE123C', initials: 'AB', subs: 45000000 }
-                : { handle: '@ndtvindia', bg: '#171717', initials: 'ND', subs: 22000000 };
-
-          return {
-            id: `news-yt-${item.videoId}`,
-            format: 'full',
-            title: item.title,
-            handle: channelMeta.handle,
-            channelName: item.channelName,
-            subscribers: channelMeta.subs,
-            caption: `${item.title} — ${item.channelName} Live Video News`,
-            hashtags: ['#LiveNews', '#DarshanDhanaNews', '#India'],
-            category: 'News',
-            durationSec: 180,
-            durationLabel: 'LIVE News',
-            views: 0,
-            likes: 0,
-            comments: [],
-            thumbnail: item.thumbnail,
-            avatarBg: channelMeta.bg,
-            avatarInitials: channelMeta.initials,
-            youtubeId: item.videoId,
-            publishedAt: item.timeAgo,
-            sceneTone: 'sunset',
-            coinReward: 0,
-            moderationStatus: 'approved',
-          };
-        });
-
-        setLiveNewsVideos(mapped);
-      } catch {
-        // Silently skip if offline; News tab has manual Refresh
-      }
-    };
-
-    void loadHomeNewsVideos();
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        void loadHomeNewsVideos();
-      }
-    }, 10 * 60 * 1000);
-
-    return () => {
-      active = false;
-      window.clearInterval(timer);
-    };
-  }, []);
-
-  // Load live YouTube Songs so they ALSO show and play directly inside Home -> All
+  // Load 100% Copyright-Free Creative Commons music so it also plays inside Home -> All
   useEffect(() => {
     let active = true;
 
@@ -426,44 +379,48 @@ export default function App() {
         const res = await searchLiveSongs({ mood: 'trending' });
         if (!active || res.songs.length === 0) return;
 
-        const mapped: VideoItem[] = res.songs.slice(0, 14).map((song) => {
-          const cleanArtist = song.artist.trim() || 'Music Channel';
-          const handleSlug = cleanArtist
-            .toLowerCase()
-            .replace(/[^a-z0-9]+/g, '')
-            .slice(0, 18);
-          const initials = cleanArtist
-            .split(/\s+/)
-            .filter(Boolean)
-            .slice(0, 2)
-            .map((w) => w[0]?.toUpperCase() || '')
-            .join('') || 'SG';
+        const mapped: VideoItem[] = res.songs
+          .filter((song) => !hasCopyrightRisk([song.title, song.artist]))
+          .slice(0, 14)
+          .map((song) => {
+            const cleanArtist = song.artist.trim() || 'Free Music Creator';
+            const handleSlug = cleanArtist
+              .toLowerCase()
+              .replace(/[^a-z0-9]+/g, '')
+              .slice(0, 18);
+            const initials = cleanArtist
+              .split(/\s+/)
+              .filter(Boolean)
+              .slice(0, 2)
+              .map((w) => w[0]?.toUpperCase() || '')
+              .join('') || 'FM';
 
-          return {
-            id: `song-yt-${song.videoId}`,
-            format: 'full',
-            title: song.title,
-            handle: `@${handleSlug || 'music'}`,
-            channelName: cleanArtist,
-            subscribers: 12000000,
-            caption: `${song.title} — ${cleanArtist}`,
-            hashtags: ['#DarshanDhanaSongs', '#Music', '#TrendingSongs'],
-            category: 'Songs',
-            durationSec: 210,
-            durationLabel: song.durationLabel || 'Song',
-            views: 0,
-            likes: 0,
-            comments: [],
-            thumbnail: song.thumbnail,
-            avatarBg: '#9333EA',
-            avatarInitials: initials,
-            youtubeId: song.videoId,
-            publishedAt: song.timeAgo,
-            sceneTone: 'sunset',
-            coinReward: 0,
-            moderationStatus: 'approved',
-          };
-        });
+            return {
+              id: `mk-song-${song.videoId}`,
+              format: 'full',
+              title: song.title,
+              handle: `@${handleSlug || 'freemusic'}`,
+              channelName: cleanArtist,
+              subscribers: 0,
+              caption: `${song.title} — ${cleanArtist} (100% No Watermark · No Copyright)`,
+              hashtags: ['#NoWatermark', '#NoCopyright', '#FreeMusic'],
+              category: 'Free Songs',
+              durationSec: 210,
+              durationLabel: song.durationLabel || 'Free Audio',
+              views: 0,
+              likes: 0,
+              comments: [],
+              thumbnail: song.thumbnail,
+              videoUrl: song.videoUrl,
+              audioUrl: song.audioUrl,
+              avatarBg: '#9333EA',
+              avatarInitials: initials,
+              publishedAt: song.timeAgo || 'No Watermark · Free',
+              sceneTone: 'sunset',
+              coinReward: 0,
+              moderationStatus: 'approved',
+            };
+          });
 
         setLiveSongVideos(mapped);
       } catch {
@@ -484,34 +441,7 @@ export default function App() {
     };
   }, []);
 
-  // Load live YouTube Cricket Matches so they show in Home Live Matches section AND Home -> All
-  useEffect(() => {
-    let active = true;
-
-    const loadHomeCricket = async () => {
-      try {
-        const res = await fetchLiveCricketMatches({ filter: 'all' });
-        if (!active || res.matches.length === 0) return;
-        setLiveCricketMatches(res.matches);
-      } catch {
-        // Silently skip if offline; Live Matches section has manual Refresh
-      }
-    };
-
-    void loadHomeCricket();
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        void loadHomeCricket();
-      }
-    }, 5 * 60 * 1000);
-
-    return () => {
-      active = false;
-      window.clearInterval(timer);
-    };
-  }, []);
-
-  // Load all 4 YouTube sections (Short Video, Movie Trailer, All Trailer, Poet / Shayari)
+  // Load all 4 100% Copyright-Free Creative Commons sections (Short Video, Free Cinema, Nature & Tech, Poet / Shayari)
   // so they appear in Home -> All AND instantly inside each dedicated Home button section
   useEffect(() => {
     let active = true;
@@ -559,19 +489,19 @@ export default function App() {
     shortsLoadingRef.current = true;
     setIsLoadingMoreShorts(true);
 
-    const batches: Array<{ sub: string; q?: string }> = [
+    const batches: Array<{ sub: string; q?: string; page?: number }> = [
+      { sub: 'all', page: 2 },
       { sub: 'comedy' },
       { sub: 'dance' },
       { sub: 'motivation' },
       { sub: 'facts' },
-      { sub: 'all', q: 'viral hindi comedy shorts 2026' },
-      { sub: 'all', q: 'bollywood trending reels shorts' },
-      { sub: 'all', q: 'desi funny village shorts india' },
-      { sub: 'all', q: 'cricket viral shorts india' },
-      { sub: 'all', q: 'hindi shayari status reels shorts' },
-      { sub: 'all', q: 'new hindi song status reels shorts' },
-      { sub: 'all', q: 'amazing facts shorts hindi' },
-      { sub: 'all', q: 'trending indian shorts reels' },
+      { sub: 'all', page: 3 },
+      { sub: 'all', q: 'waterfall' },
+      { sub: 'all', q: 'sunset' },
+      { sub: 'all', q: 'ocean' },
+      { sub: 'all', q: 'forest' },
+      { sub: 'all', q: 'mountains' },
+      { sub: 'all', q: 'stars' },
     ];
 
     const pick = batches[shortsBatchIndexRef.current % batches.length];
@@ -582,6 +512,7 @@ export default function App() {
         section: 'shorts',
         sub: pick.sub,
         q: pick.q,
+        page: pick.page,
       });
       if (res.items.length > 0) {
         setYtSectionsMap((prev) => {
@@ -602,6 +533,47 @@ export default function App() {
       setIsLoadingMoreShorts(false);
     }
   }, []);
+
+  // Live Universal Search (debounced as user types OR immediate on Search submit!)
+  const runLiveSearch = useCallback(async (rawQuery: string) => {
+    const q = rawQuery.trim();
+    if (q.length < 2) {
+      setLiveSearchResults([]);
+      setIsSearchingLive(false);
+      return;
+    }
+    setIsSearchingLive(true);
+    try {
+      const results = await searchLiveYouTubeVideos(q);
+      setLiveSearchResults(results);
+    } catch {
+      // Keep existing results
+    } finally {
+      setIsSearchingLive(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (q.length < 2) {
+      setLiveSearchResults([]);
+      setIsSearchingLive(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void runLiveSearch(q);
+    }, 420);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery, runLiveSearch]);
+
+  const handleMinimizeToMiniPlayer = useCallback(
+    (video: VideoItem) => {
+      setWatchingVideoId(null);
+      setMiniPlayerVideo(video);
+      showToast('Chhota Mini Player ON — Uper, niche, kahi bhi drag karein!');
+    },
+    [showToast]
+  );
 
   const handleToggleNotifications = useCallback(async () => {
     const current = getSystemNotificationPermission();
@@ -1058,23 +1030,20 @@ export default function App() {
         });
       }
     }
-    // 4. Interleave Live Matches, Songs, Movie Trailers, All Trailers, Poet/Shayari, Shorts & News inside Home -> All
-    const liveCricketVideos = liveCricketMatches.map(cricketMatchToVideoItem);
+    // 4. Interleave 100% Copyright-Free Music, Free Cinema, Nature & Tech, Poet/Shayari & Shorts inside Home -> All
     const shortSectionVideos = (ytSectionsMap.shorts ?? []).map(youtubeSectionItemToVideoItem);
-    const movieTrailerVideos = (ytSectionsMap.movie_trailers ?? []).map(
+    const freeCinemaVideos = (ytSectionsMap.movie_trailers ?? []).map(
       youtubeSectionItemToVideoItem
     );
-    const allTrailerVideos = (ytSectionsMap.all_trailers ?? []).map(youtubeSectionItemToVideoItem);
+    const natureTechVideos = (ytSectionsMap.all_trailers ?? []).map(youtubeSectionItemToVideoItem);
     const shayariVideos = (ytSectionsMap.shayari ?? []).map(youtubeSectionItemToVideoItem);
 
     const pools = [
-      liveCricketVideos,
       liveSongVideos,
-      movieTrailerVideos,
+      freeCinemaVideos,
       shortSectionVideos,
-      allTrailerVideos,
+      natureTechVideos,
       shayariVideos,
-      liveNewsVideos,
     ];
     const maxLen = Math.max(0, ...pools.map((p) => p.length));
     for (let i = 0; i < maxLen; i += 1) {
@@ -1089,15 +1058,19 @@ export default function App() {
       }
     }
 
-    return Array.from(mergedMap.values());
+    // Final safety sweep: strip any YouTube-watermarked, legacy copyrighted, or risky videos across ALL sources
+    return Array.from(mergedMap.values()).filter(
+      (v) =>
+        !isLegacyCopyrightedVideoId(v.id) &&
+        !hasYouTubeWatermark(v) &&
+        !hasCopyrightRisk([v.title, v.channelName, v.caption])
+    );
   }, [
     serverVideos,
     cloudVideos,
     localVideos,
-    liveCricketMatches,
     ytSectionsMap,
     liveSongVideos,
-    liveNewsVideos,
     liveNewsCommentsMap,
     cloudCommentsMap,
     publishedMediaUrls,
@@ -1144,7 +1117,7 @@ export default function App() {
   const fullVideos = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return approvedVideos.filter((v) => {
-      if (v.format !== 'full' && !v.id.startsWith('sec-shorts-')) return false;
+      if (v.format !== 'full' && !v.id.startsWith('mk-shorts-')) return false;
       if (
         selectedCategory === 'My Uploads' &&
         !v.id.startsWith('upload-') &&
@@ -1172,9 +1145,19 @@ export default function App() {
 
   const shortVideos = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const liveAndUserShorts = approvedVideos.filter((v) => v.format === 'short');
+    const liveAndUserShorts = approvedVideos.filter(
+      (v) =>
+        v.format === 'short' &&
+        !hasYouTubeWatermark(v) &&
+        !hasCopyrightRisk([v.title, v.channelName, v.caption])
+    );
     const seen = new Set(liveAndUserShorts.map((v) => v.id));
-    const stockExtras = FREE_STOCK_DEMO_SHORTS.filter((s) => !seen.has(s.id));
+    const stockExtras = FREE_STOCK_DEMO_SHORTS.filter(
+      (s) =>
+        !seen.has(s.id) &&
+        !hasYouTubeWatermark(s) &&
+        !hasCopyrightRisk([s.title, s.channelName, s.caption])
+    );
     const combined =
       liveAndUserShorts.length > 0
         ? [...liveAndUserShorts, ...stockExtras]
@@ -2200,6 +2183,14 @@ export default function App() {
           setSearchQuery(q);
           if (watchingVideoId) setWatchingVideoId(null);
         }}
+        onSearchSubmit={(q) => {
+          setSearchQuery(q);
+          if (watchingVideoId) setWatchingVideoId(null);
+          if (activeTab !== 'home' && activeTab !== 'songs') {
+            handleSelectTab('home');
+          }
+          void runLiveSearch(q);
+        }}
         onOpenWeather={() => setWeatherModalOpen(true)}
         onOpenShop={() => handleSelectTab('shop')}
         onOpenOwner={() => handleSelectTab('owner')}
@@ -2311,6 +2302,7 @@ export default function App() {
               ''
             }
             onBack={() => handleGoBack(false)}
+            onMinimizeVideo={handleMinimizeToMiniPlayer}
             onSelectVideo={handleWatchVideo}
             onOpenChannel={handleOpenChannel}
             onToggleLike={handleToggleLike}
@@ -2332,8 +2324,15 @@ export default function App() {
                 serverVideos.some((sv) => sv.id === v.id)
             )}
             latestPublishedId={latestPublishedId}
-            liveCricketMatches={liveCricketMatches}
             prefetchedYouTubeSections={ytSectionsMap}
+            searchQuery={searchQuery}
+            liveSearchResults={liveSearchResults}
+            isSearchingLive={isSearchingLive}
+            onClearSearch={() => {
+              setSearchQuery('');
+              setLiveSearchResults([]);
+            }}
+            onMinimizeVideo={handleMinimizeToMiniPlayer}
             onToast={showToast}
             ads={LOCAL_ADS}
             city={weather.city}
@@ -2353,7 +2352,10 @@ export default function App() {
               ''
             }
             uiVisible={uiVisible}
-            onWatchVideo={handleWatchVideo}
+            onWatchVideo={(vid) => {
+              setMiniPlayerVideo(null);
+              handleWatchVideo(vid);
+            }}
             onToggleLike={handleToggleLike}
             onToggleSubscribe={handleToggleSubscribe}
             onToggleSave={handleToggleSave}
@@ -2526,6 +2528,19 @@ export default function App() {
         onClose={() => setCommentVideoId(null)}
         onAddComment={handleAddComment}
       />
+
+      {/* Draggable Floating Mini-Player (Uper/Niche/Left/Right kahi bhi drag karein + Phone Menu PiP!) */}
+      {miniPlayerVideo && !watchingVideo && (
+        <FloatingMiniPlayer
+          video={miniPlayerVideo}
+          onExpand={(vid) => {
+            setMiniPlayerVideo(null);
+            handleWatchVideo(vid);
+          }}
+          onClose={() => setMiniPlayerVideo(null)}
+          onToast={showToast}
+        />
+      )}
 
       {/* Share Modal */}
       <ShareModal video={shareVideo} onClose={() => setShareVideo(null)} />

@@ -1,29 +1,30 @@
 import {
+  ChevronDown,
   Flame,
   Heart,
+  Loader2,
   MessageCircle,
+  Minimize2,
   Play,
+  Search,
   Share2,
   Trash2,
   Trophy,
   X,
 } from 'lucide-react';
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import {
   formatCompactCount,
   VIDEO_CATEGORIES,
 } from '../data/initialData';
 import {
-  LiveCricketMatch,
   LocalAd,
   VideoItem,
   YouTubeSectionId,
   YouTubeSectionItem,
 } from '../types';
 import { HomeYouTubeHub, HubSectionChoice } from './HomeYouTubeHub';
-import { LiveMatchesSection } from './LiveMatchesSection';
 import { LocalAdBanner } from './LocalAdBanner';
-import { MoviesSection } from './MoviesSection';
 import { VideoEngagementPanel } from './VideoEngagementPanel';
 import { VideoPlayerSurface } from './VideoPlayerSurface';
 
@@ -32,8 +33,12 @@ interface HomeFeedProps {
   allApprovedVideos: VideoItem[];
   firestoreVideos: VideoItem[];
   latestPublishedId?: string | null;
-  liveCricketMatches?: LiveCricketMatch[];
   prefetchedYouTubeSections?: Partial<Record<YouTubeSectionId, YouTubeSectionItem[]>>;
+  searchQuery?: string;
+  liveSearchResults?: VideoItem[];
+  isSearchingLive?: boolean;
+  onClearSearch?: () => void;
+  onMinimizeVideo?: (video: VideoItem) => void;
   onToast?: (msg: string) => void;
   ads: LocalAd[];
   city: string;
@@ -64,8 +69,12 @@ export function HomeFeed({
   allApprovedVideos,
   firestoreVideos,
   latestPublishedId = null,
-  liveCricketMatches = [],
   prefetchedYouTubeSections = {},
+  searchQuery = '',
+  liveSearchResults = [],
+  isSearchingLive = false,
+  onClearSearch,
+  onMinimizeVideo,
   onToast,
   ads,
   city,
@@ -93,21 +102,17 @@ export function HomeFeed({
   const [sortMode, setSortMode] = useState<'top' | 'latest'>('top');
   const [inlinePlayingId, setInlinePlayingId] = useState<string | null>(null);
   const [topPlayingId, setTopPlayingId] = useState<string | null>(latestPublishedId);
-  const [selectedLiveMatchVideo, setSelectedLiveMatchVideo] = useState<VideoItem | null>(null);
+  const [selectedHubVideo, setSelectedHubVideo] = useState<VideoItem | null>(null);
   const [activeHubSection, setActiveHubSection] = useState<HubSectionChoice>('none');
-  const [stopMovieSignal, setStopMovieSignal] = useState(0);
-  const [moviePinnedHeight, setMoviePinnedHeight] = useState(0);
   const pinnedHomeDockRef = useRef<HTMLDivElement | null>(null);
+  const pullStartYRef = useRef<number | null>(null);
   const [pinnedHomeHeight, setPinnedHomeHeight] = useState<number>(330);
-
-  const handleMoviePinnedHeight = useCallback((h: number) => setMoviePinnedHeight(h), []);
-  const externalPinnedHeight = moviePinnedHeight;
 
   // Keep Home 4-section buttons synced with Home category chips
   useEffect(() => {
     if (selectedCategory === 'Short Video') setActiveHubSection('shorts');
-    else if (selectedCategory === 'Movie Trailer') setActiveHubSection('movie_trailers');
-    else if (selectedCategory === 'All Trailer') setActiveHubSection('all_trailers');
+    else if (selectedCategory === 'Free Cinema') setActiveHubSection('movie_trailers');
+    else if (selectedCategory === 'Nature & Tech') setActiveHubSection('all_trailers');
     else if (selectedCategory === 'Poet / Shayari') setActiveHubSection('shayari');
     else if (selectedCategory === 'All') setActiveHubSection('none');
   }, [selectedCategory]);
@@ -117,8 +122,7 @@ export function HomeFeed({
     if (latestPublishedId) {
       setTopPlayingId(latestPublishedId);
       setInlinePlayingId(null);
-      setSelectedLiveMatchVideo(null);
-      setStopMovieSignal((n) => n + 1);
+      setSelectedHubVideo(null);
     }
   }, [latestPublishedId]);
 
@@ -179,7 +183,7 @@ export function HomeFeed({
   const activePinnedVideo =
     publishedTopVideos.find((v) => v.id === topPlayingId) ??
     sortedVideos.find((v) => v.id === inlinePlayingId) ??
-    selectedLiveMatchVideo ??
+    selectedHubVideo ??
     null;
   const activePinnedIsPublished = Boolean(
     activePinnedVideo && publishedTopIdSet.has(activePinnedVideo.id)
@@ -206,15 +210,6 @@ export function HomeFeed({
 
   return (
     <div className="w-full space-y-0 m-0 p-0">
-      {/* TOP SPACER FOR PINNED TRAILER / 10-MIN / WILDLIFE PLAYER — Pushes Published Videos cleanly BELOW the playing video so nothing is covered or hidden! */}
-      {!activePinnedVideo && externalPinnedHeight > 0 && (
-        <div
-          aria-hidden="true"
-          style={{ height: `${externalPinnedHeight}px` }}
-          className="w-full m-0 p-0 bg-black"
-        />
-      )}
-
       {/* FIXED TOP PINNED PLAYER — Published OR Home Feed Playing Video NEVER Scrolls Away! */}
       {activePinnedVideo && (
         <>
@@ -230,6 +225,73 @@ export function HomeFeed({
               uiVisible ? 'top-[68px] lg:left-60' : 'top-0 lg:left-0'
             }`}
           >
+            {/* Pull-Down Drag Handle Bar: Khinchein niche ya Mini Float dabakar kahi bhi ghumayein! */}
+            <div
+              onTouchStart={(e) => {
+                pullStartYRef.current = e.touches[0]?.clientY ?? null;
+              }}
+              onTouchEnd={(e) => {
+                const startY = pullStartYRef.current;
+                pullStartYRef.current = null;
+                if (startY === null || !onMinimizeVideo) return;
+                const delta = (e.changedTouches[0]?.clientY ?? startY) - startY;
+                if (delta > 45) {
+                  const vid = activePinnedVideo;
+                  setTopPlayingId(null);
+                  setInlinePlayingId(null);
+                  setSelectedHubVideo(null);
+                  onMinimizeVideo(vid);
+                }
+              }}
+              className="px-3 py-1.5 bg-[#160A18] border-b border-white/10 text-white flex items-center justify-between gap-2"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  if (!onMinimizeVideo) return;
+                  const vid = activePinnedVideo;
+                  setTopPlayingId(null);
+                  setInlinePlayingId(null);
+                  setSelectedHubVideo(null);
+                  onMinimizeVideo(vid);
+                }}
+                className="flex items-center gap-1.5 text-[11px] font-bold text-rose-200 hover:text-white cursor-pointer truncate"
+              >
+                <ChevronDown className="w-4 h-4 text-[#FB7185] shrink-0" />
+                <span className="truncate">Niche khinchein ya tap karein — Chhota Mini Player</span>
+              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {onMinimizeVideo && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const vid = activePinnedVideo;
+                      setTopPlayingId(null);
+                      setInlinePlayingId(null);
+                      setSelectedHubVideo(null);
+                      onMinimizeVideo(vid);
+                    }}
+                    className="h-6 px-2 rounded-lg bg-[#E11D48] hover:bg-[#BE123C] text-white text-[10px] font-extrabold flex items-center gap-1 cursor-pointer"
+                  >
+                    <Minimize2 className="w-3 h-3" />
+                    <span>Mini Float</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTopPlayingId(null);
+                    setInlinePlayingId(null);
+                    setSelectedHubVideo(null);
+                  }}
+                  aria-label="Close player"
+                  className="w-6 h-6 rounded-lg bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
             <div className="relative w-full m-0 p-0 bg-black">
               <VideoPlayerSurface
                 key={activePinnedVideo.id}
@@ -244,7 +306,7 @@ export function HomeFeed({
                 onClosePlayer={() => {
                   setTopPlayingId(null);
                   setInlinePlayingId(null);
-                  setSelectedLiveMatchVideo(null);
+                  setSelectedHubVideo(null);
                 }}
               />
             </div>
@@ -288,6 +350,100 @@ export function HomeFeed({
             }}
           />
         </>
+      )}
+
+      {/* LIVE SEARCH RESULTS PANEL (Instant YouTube + App Search when user searches from Top Bar!) */}
+      {searchQuery.trim().length > 0 && (
+        <section
+          aria-label="Live Search Results"
+          className="w-full bg-[#150A17] border-b border-white/15 px-3 sm:px-4 py-3.5 text-white space-y-3"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <Search className="w-4 h-4 text-[#FB7185] shrink-0" />
+              <h2 className="font-display text-sm sm:text-base font-black truncate">
+                Free Search: &ldquo;{searchQuery.trim()}&rdquo;
+              </h2>
+              <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-400/40 text-[10px] font-extrabold text-emerald-300 shrink-0">
+                100% No Watermark · Free
+              </span>
+              {isSearchingLive && (
+                <Loader2 className="w-4 h-4 animate-spin text-[#FB7185] shrink-0" />
+              )}
+            </div>
+            {onClearSearch && (
+              <button
+                type="button"
+                onClick={onClearSearch}
+                className="h-7 px-2.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>Clear</span>
+              </button>
+            )}
+          </div>
+
+          {isSearchingLive && liveSearchResults.length === 0 ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {[0, 1, 2].map((n) => (
+                <div key={n} className="aspect-video rounded-2xl bg-white/10 animate-pulse" />
+              ))}
+            </div>
+          ) : liveSearchResults.length > 0 ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {liveSearchResults.map((item) => {
+                const isPlaying = activePinnedVideo?.id === item.id;
+                return (
+                  <article
+                    key={item.id}
+                    onClick={() => {
+                      setTopPlayingId(null);
+                      setInlinePlayingId(null);
+                      setSelectedHubVideo(item);
+                    }}
+                    className={`rounded-2xl overflow-hidden bg-white/5 border transition-all cursor-pointer group ${
+                      isPlaying
+                        ? 'border-[#E11D48] ring-2 ring-[#E11D48]/50'
+                        : 'border-white/15 hover:border-[#FB7185]/60'
+                    }`}
+                  >
+                    <div className="relative aspect-video bg-black overflow-hidden">
+                      <img
+                        src={item.thumbnail}
+                        alt={item.title}
+                        loading="lazy"
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent" />
+                      <div className="absolute inset-0 flex items-center justify-center">
+                        <span
+                          className={`w-12 h-12 rounded-full flex items-center justify-center border-2 border-white shadow-xl ${
+                            isPlaying ? 'bg-emerald-500' : 'bg-[#E11D48]/95'
+                          }`}
+                        >
+                          <Play className="w-5 h-5 text-white fill-white ml-0.5" />
+                        </span>
+                      </div>
+                    </div>
+                    <div className="p-2.5 space-y-0.5">
+                      <h3 className="font-display text-xs sm:text-sm font-extrabold text-white line-clamp-2">
+                        {item.title}
+                      </h3>
+                      <p className="text-[11px] font-semibold text-rose-200/80 truncate">
+                        {item.channelName} · {item.publishedAt}
+                      </p>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="text-xs text-rose-200/80 py-2">
+              Koi copyright-free result nahi mila — Nature, Drone, Folk Music, ya Shayari search karein.
+            </p>
+          )}
+        </section>
       )}
 
       {/* NEWLY PUBLISHED VIDEOS RIGHT AT THE VERY TOP OF HOME SCREEN (Permanent · Full Edge-to-Edge) */}
@@ -393,9 +549,8 @@ export function HomeFeed({
                     <button
                       type="button"
                       onClick={() => {
-                        setStopMovieSignal((n) => n + 1);
                         setInlinePlayingId(null);
-                        setSelectedLiveMatchVideo(null);
+                        setSelectedHubVideo(null);
                         setTopPlayingId(video.id);
                       }}
                       aria-label={`Play ${video.title}`}
@@ -455,7 +610,7 @@ export function HomeFeed({
         </section>
       )}
 
-      {/* 4 SEPARATE HOME SECTION BUTTONS: Short Video, Movie Trailer, All Trailer, Poet / Shayari */}
+      {/* 4 COPYRIGHT-FREE HOME SECTIONS: Short Video, Free Cinema, Nature & Tech, Poet / Shayari */}
       <HomeYouTubeHub
         uiVisible={uiVisible}
         activeSection={activeHubSection}
@@ -467,8 +622,8 @@ export function HomeFeed({
           if (sec === 'none') {
             if (
               selectedCategory === 'Short Video' ||
-              selectedCategory === 'Movie Trailer' ||
-              selectedCategory === 'All Trailer' ||
+              selectedCategory === 'Free Cinema' ||
+              selectedCategory === 'Nature & Tech' ||
               selectedCategory === 'Poet / Shayari'
             ) {
               onSelectCategory('All');
@@ -476,37 +631,9 @@ export function HomeFeed({
           }
         }}
         onPlayVideo={(vid) => {
-          setStopMovieSignal((n) => n + 1);
           setTopPlayingId(null);
           setInlinePlayingId(null);
-          setSelectedLiveMatchVideo(vid);
-        }}
-      />
-
-      {/* LIVE MATCHES Section — YouTube Live Cricket Matches right inside Home! */}
-      <LiveMatchesSection
-        uiVisible={uiVisible}
-        initialMatches={liveCricketMatches}
-        activeVideoId={activePinnedVideo?.id ?? null}
-        onPlayMatch={(matchVideo) => {
-          setStopMovieSignal((n) => n + 1);
-          setTopPlayingId(null);
-          setInlinePlayingId(null);
-          setSelectedLiveMatchVideo(matchVideo);
-        }}
-      />
-
-      {/* MOVIES Section — 10 Embedded Official YouTube Trailers */}
-      <MoviesSection
-        uiVisible={uiVisible}
-        currentUserName={currentUserName}
-        currentUserEmail={currentUserEmail}
-        stopSignal={stopMovieSignal}
-        onPinnedHeightChange={handleMoviePinnedHeight}
-        onPlaybackStart={() => {
-          setInlinePlayingId(null);
-          setTopPlayingId(null);
-          setSelectedLiveMatchVideo(null);
+          setSelectedHubVideo(vid);
         }}
       />
 
@@ -627,49 +754,34 @@ export function HomeFeed({
                             >
                               <span
                                 className={`font-mono-num text-[11px] font-bold text-white backdrop-blur-sm px-2.5 py-1 rounded-lg ${
-                                  video.id.startsWith('news-yt-')
-                                    ? 'bg-[#E11D48]/95'
-                                    : video.id.startsWith('cricket-yt-')
-                                      ? video.durationLabel === 'LIVE'
-                                        ? 'bg-red-600/95'
-                                        : 'bg-emerald-600/95'
-                                      : video.id.startsWith('song-yt-')
-                                        ? 'bg-purple-600/95'
-                                        : video.id.startsWith('sec-shorts-')
-                                          ? 'bg-rose-600/95'
-                                          : video.id.startsWith('sec-movie_trailers-')
-                                            ? 'bg-fuchsia-700/95'
-                                            : video.id.startsWith('sec-all_trailers-')
-                                              ? 'bg-blue-600/95'
-                                              : video.id.startsWith('sec-shayari-')
-                                                ? 'bg-amber-600/95'
-                                                : 'bg-black/55'
+                                  video.id.startsWith('mk-song-')
+                                    ? 'bg-purple-600/95'
+                                    : video.id.startsWith('mk-shorts-')
+                                      ? 'bg-rose-600/95'
+                                      : video.id.startsWith('mk-movie_trailers-')
+                                        ? 'bg-fuchsia-700/95'
+                                        : video.id.startsWith('mk-all_trailers-')
+                                          ? 'bg-blue-600/95'
+                                          : video.id.startsWith('mk-shayari-')
+                                            ? 'bg-amber-600/95'
+                                            : 'bg-emerald-700/85'
                                 }`}
                               >
-                                {video.id.startsWith('news-yt-')
-                                  ? `LIVE NEWS · ${video.channelName}`
-                                  : video.id.startsWith('cricket-yt-')
-                                    ? `${video.durationLabel === 'LIVE' ? 'LIVE CRICKET' : 'CRICKET'} · ${video.channelName}`
-                                    : video.id.startsWith('song-yt-')
-                                      ? `SONG · ${video.channelName}`
-                                      : video.id.startsWith('sec-shorts-')
-                                        ? `SHORT REEL · ${video.channelName}`
-                                        : video.id.startsWith('sec-movie_trailers-')
-                                          ? `MOVIE TRAILER · ${video.channelName}`
-                                          : video.id.startsWith('sec-all_trailers-')
-                                            ? `${video.durationLabel.toUpperCase()} · ${video.channelName}`
-                                            : video.id.startsWith('sec-shayari-')
-                                              ? `SHAYARI · ${video.channelName}`
-                                              : `${video.category} · ${video.durationLabel}${
-                                                  video.youtubeId ? ' · YouTube' : ''
-                                                }`}
+                                {video.id.startsWith('mk-song-')
+                                  ? `FREE MUSIC · ${video.channelName}`
+                                  : video.id.startsWith('mk-shorts-')
+                                    ? `FREE SHORT · ${video.channelName}`
+                                    : video.id.startsWith('mk-movie_trailers-')
+                                      ? `FREE CINEMA · ${video.channelName}`
+                                      : video.id.startsWith('mk-all_trailers-')
+                                        ? `NATURE & TECH · ${video.channelName}`
+                                        : video.id.startsWith('mk-shayari-')
+                                          ? `FREE SHAYARI · ${video.channelName}`
+                                          : `${video.category} · ${video.durationLabel} · No Watermark`}
                               </span>
 
                               <span className="font-mono-num text-[11px] font-bold text-rose-100 bg-black/55 backdrop-blur-sm px-2.5 py-1 rounded-lg">
-                                {video.id.startsWith('news-yt-') ||
-                                video.id.startsWith('song-yt-') ||
-                                video.id.startsWith('cricket-yt-') ||
-                                video.id.startsWith('sec-')
+                                {video.id.startsWith('mk-')
                                   ? video.publishedAt
                                   : `${formatCompactCount(video.views)} views`}
                               </span>
@@ -685,9 +797,8 @@ export function HomeFeed({
                               <button
                                 type="button"
                                 onClick={() => {
-                                  setStopMovieSignal((n) => n + 1);
                                   setTopPlayingId(null);
-                                  setSelectedLiveMatchVideo(null);
+                                  setSelectedHubVideo(null);
                                   setInlinePlayingId(video.id);
                                 }}
                                 aria-label={`Play ${video.title}`}

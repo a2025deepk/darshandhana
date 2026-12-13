@@ -20,7 +20,6 @@ import { formatTimecode, LOCAL_ADS } from '../data/initialData';
 import { useAutoLandscapePlayer } from '../hooks/useAutoLandscapePlayer';
 import { useAutoNetworkQuality } from '../hooks/useAutoNetworkQuality';
 import { LocalAd, VideoItem, VideoQuality } from '../types';
-import { YouTubePinchEmbed } from './YouTubePinchLayer';
 
 /** Exact YouTube-style 4-corner Fullscreen icon (enter / exit) */
 function FourCornerFullscreenIcon({ isFullscreen }: { isFullscreen: boolean }) {
@@ -101,6 +100,7 @@ export function VideoPlayerSurface({
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const videoElRef = useRef<HTMLVideoElement | null>(null);
+  const bgAudioRef = useRef<HTMLAudioElement | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const audioIntervalRef = useRef<number | null>(null);
   const adAudioCtxRef = useRef<AudioContext | null>(null);
@@ -117,8 +117,14 @@ export function VideoPlayerSurface({
   const isLongVideo = video.format === 'full';
   const adPlaying = activeMidRollAd !== null && adRemainingSec > 0;
   const externalVideoLink =
-    video.videoUrl && /^(https?:|blob:|data:video|\/uploads\/)/i.test(video.videoUrl.trim())
+    video.videoUrl &&
+    /^(https?:|blob:|data:video|\/uploads\/)/i.test(video.videoUrl.trim()) &&
+    !/(?:youtube\.com|youtu\.be)/i.test(video.videoUrl)
       ? video.videoUrl.trim()
+      : undefined;
+  const externalAudioLink =
+    video.audioUrl && /^(https?:|blob:|data:audio|\/uploads\/)/i.test(video.audioUrl.trim())
+      ? video.audioUrl.trim()
       : undefined;
 
   // Single-step Rotate + Pull-only 2-finger pinch zoom
@@ -141,7 +147,7 @@ export function VideoPlayerSurface({
   } = useAutoLandscapePlayer({
     enabled: isLongVideo && !compactControls,
     containerRef,
-    isYouTubeEmbed: Boolean(video.youtubeId),
+    isYouTubeEmbed: false,
   });
 
   const clearControlsHideTimer = useCallback(() => {
@@ -193,7 +199,6 @@ export function VideoPlayerSurface({
   const controlsVisible = !isPlaying || showToolsTray || playerControlsVisible;
 
   const handleVideoSurfaceClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (video.youtubeId) return;
     const target = e.target as HTMLElement | null;
     const clickedInteractive = Boolean(target?.closest('button, input'));
 
@@ -330,49 +335,111 @@ export function VideoPlayerSurface({
     return stopAdAudio;
   }, [adPlaying]);
 
-  // Real HTML5 video synchronization (strictly from external URL link — sound ON by default!)
+  // Real HTML5 video + optional royalty-free background music synchronization (Sound ON by default!)
   useEffect(() => {
     const el = videoElRef.current;
+    const bgAudio = bgAudioRef.current;
     if (!el || !externalVideoLink) return;
     let cleanupUnlock: (() => void) | null = null;
 
-    el.muted = effectiveMainMuted;
+    // If a dedicated royalty-free audio track is paired with a silent stock video, mute the video element & drive sound through bgAudio
+    el.muted = externalAudioLink ? true : effectiveMainMuted;
     el.volume = 1;
     el.playbackRate = playbackRate;
+
+    if (bgAudio && externalAudioLink) {
+      bgAudio.muted = effectiveMainMuted;
+      bgAudio.volume = 0.85;
+      bgAudio.playbackRate = playbackRate;
+    }
+
+    const attachAudioUnlock = () => {
+      const unlockAudio = () => {
+        if (videoElRef.current && !externalAudioLink) {
+          videoElRef.current.muted = false;
+          videoElRef.current.volume = 1;
+          videoElRef.current.play().catch(() => {});
+        }
+        if (bgAudioRef.current && externalAudioLink && !effectiveMainMuted) {
+          bgAudioRef.current.muted = false;
+          bgAudioRef.current.volume = 0.85;
+          bgAudioRef.current.play().catch(() => {});
+        }
+        window.removeEventListener('pointerdown', unlockAudio);
+        window.removeEventListener('touchstart', unlockAudio);
+        window.removeEventListener('click', unlockAudio);
+      };
+      window.addEventListener('pointerdown', unlockAudio, { once: true, passive: true });
+      window.addEventListener('touchstart', unlockAudio, { once: true, passive: true });
+      window.addEventListener('click', unlockAudio, { once: true, passive: true });
+      cleanupUnlock = () => {
+        window.removeEventListener('pointerdown', unlockAudio);
+        window.removeEventListener('touchstart', unlockAudio);
+        window.removeEventListener('click', unlockAudio);
+      };
+    };
+
     if (isPlaying) {
       el.play().catch(() => {
-        // Mobile browsers sometimes require a touch gesture before unmuted autoplay.
-        // Start playback without flipping user's unmuted preference, and unmute on first touch/click.
         if (!effectiveMainMuted) {
           el.muted = true;
           el.play().catch(() => {});
-          const unlockAudio = () => {
-            if (!videoElRef.current) return;
-            videoElRef.current.muted = false;
-            videoElRef.current.volume = 1;
-            videoElRef.current.play().catch(() => {});
-            window.removeEventListener('pointerdown', unlockAudio);
-            window.removeEventListener('touchstart', unlockAudio);
-            window.removeEventListener('click', unlockAudio);
-          };
-          window.addEventListener('pointerdown', unlockAudio, { once: true, passive: true });
-          window.addEventListener('touchstart', unlockAudio, { once: true, passive: true });
-          window.addEventListener('click', unlockAudio, { once: true, passive: true });
-          cleanupUnlock = () => {
-            window.removeEventListener('pointerdown', unlockAudio);
-            window.removeEventListener('touchstart', unlockAudio);
-            window.removeEventListener('click', unlockAudio);
-          };
+          attachAudioUnlock();
         }
       });
+      if (bgAudio && externalAudioLink && !effectiveMainMuted) {
+        bgAudio.play().catch(() => {
+          attachAudioUnlock();
+        });
+      }
     } else {
       el.pause();
+      if (bgAudio) bgAudio.pause();
     }
 
     return () => {
       cleanupUnlock?.();
+      if (bgAudio) bgAudio.pause();
     };
-  }, [isPlaying, effectiveMainMuted, playbackRate, externalVideoLink]);
+  }, [isPlaying, effectiveMainMuted, playbackRate, externalVideoLink, externalAudioLink]);
+
+  // Enable Auto Picture-in-Picture + MediaSession when user presses mobile Home/Menu button
+  useEffect(() => {
+    const el = videoElRef.current as (HTMLVideoElement & { autoPictureInPicture?: boolean }) | null;
+    if (el && externalVideoLink) {
+      try {
+        el.autoPictureInPicture = true;
+      } catch {
+        // Ignore on unsupported browsers
+      }
+    }
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: video.title,
+        artist: video.channelName || video.handle,
+        album: 'DarshanDhana',
+        artwork: video.thumbnail
+          ? [{ src: video.thumbnail, sizes: '480x360', type: 'image/jpeg' }]
+          : [],
+      });
+      (
+        navigator.mediaSession as MediaSession & {
+          setActionHandler: (action: string, handler: (() => void) | null) => void;
+        }
+      ).setActionHandler('enterpictureinpicture', () => {
+        if (
+          videoElRef.current &&
+          document.pictureInPictureEnabled &&
+          typeof videoElRef.current.requestPictureInPicture === 'function'
+        ) {
+          void videoElRef.current.requestPictureInPicture().catch(() => {});
+        }
+      });
+    } catch {
+      // Ignore if MediaSession action unsupported
+    }
+  }, [video.title, video.channelName, video.handle, video.thumbnail, externalVideoLink]);
 
   // Continuous playback clock for curated scenes
   useEffect(() => {
@@ -745,40 +812,19 @@ export function VideoPlayerSurface({
               : 'relative w-full h-full bg-black flex items-center justify-center overflow-hidden'
           }
         >
-        {/* 1) YouTube Link Video — Centered, Pull-only 2-Finger Zoom, Real Play/Pause & Rotate Button */}
-        {video.youtubeId ? (
-          <YouTubePinchEmbed
-            videoLink={`https://www.youtube.com/watch?v=${video.youtubeId}`}
-            youtubeId={video.youtubeId}
-            title={video.title}
-            autoplay={autoPlay}
-            muted={effectiveMainMuted}
-            isFullscreen={landscapeFullscreen && !iframeOwnsFullscreen}
-            onToggleRotate={isLongVideo && !compactControls ? handleFullscreen : undefined}
-            onClosePlayer={onClosePlayer}
-            onEnterFullscreen={
-              isLongVideo && !compactControls
-                ? () => {
-                    void enterLandscapeFullscreen();
-                  }
-                : undefined
-            }
-            onExitFullscreen={
-              isLongVideo && !compactControls
-                ? () => {
-                    void exitLandscapeFullscreen();
-                  }
-                : undefined
-            }
-            pinchZoom={pinchZoom}
-            pan={pan}
-            zoomToast={zoomToast}
-            onPinchZoomChange={setPinchZoom}
-            onPanChange={setPan}
-            onFlashZoomToast={flashZoomToast}
-          />
-        ) : externalVideoLink ? (
-          /* 2) Direct Link / Phone Uploaded HTML5 Video — Centered, Pull-only 2-Finger Zoom */
+        {/* 100% Watermark-Free Direct HTML5 Video + Synced Royalty-Free Audio (ZERO YouTube Watermark) */}
+        {externalVideoLink ? (
+          <>
+          {externalAudioLink && (
+            <audio
+              ref={bgAudioRef}
+              key={externalAudioLink}
+              src={externalAudioLink}
+              loop
+              preload="auto"
+              className="hidden"
+            />
+          )}
           <video
             ref={videoElRef}
             src={externalVideoLink}
@@ -820,6 +866,7 @@ export function VideoPlayerSurface({
             } object-center origin-center bg-black transition-transform duration-150 ${qualityFilterClass}`}
             style={mediaTransform ? { transform: mediaTransform } : undefined}
           />
+          </>
         ) : video.id.startsWith('upload-') ? (
           /* 2b) Uploaded video waiting for media / missing old file — NEVER swap with cartoon boy! */
           <div className="relative w-full h-full bg-black flex flex-col items-center justify-center p-6 text-center text-white space-y-2">

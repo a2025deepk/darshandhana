@@ -17,11 +17,14 @@ export interface SongItem {
   title: string;
   artist: string;
   thumbnail: string;
+  videoUrl?: string;
+  audioUrl?: string;
   publishedAt: string;
   timeAgo: string;
   durationLabel?: string;
   mood: SongMood;
   watchUrl: string;
+  license?: string;
 }
 
 export type LiveMatchFilter = 'all' | 'india' | 't20' | 'highlights';
@@ -48,12 +51,15 @@ export interface YouTubeSectionItem {
   channelName: string;
   thumbnail: string;
   posterUrl: string;
+  videoUrl?: string;
+  audioUrl?: string;
   publishedAt: string;
   timeAgo: string;
   durationLabel?: string;
   section: YouTubeSectionId;
   subTag: string;
   watchUrl: string;
+  license?: string;
 }
 
 export type NewsCategory =
@@ -184,6 +190,7 @@ export interface VideoItem {
   avatarBg: string;
   avatarInitials: string;
   videoUrl?: string;
+  audioUrl?: string;
   youtubeId?: string;
   publishedAt: string;
   sceneTone: 'sunset' | 'monsoon' | 'hearth' | 'river' | 'courtyard';

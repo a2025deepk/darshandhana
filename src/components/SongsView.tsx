@@ -2,6 +2,7 @@ import {
   Disc3,
   Heart,
   Music,
+  Pause,
   Play,
   RefreshCw,
   Search,
@@ -9,39 +10,42 @@ import {
   SkipBack,
   SkipForward,
   Sparkles,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { formatTimecode } from '../data/initialData';
 import { searchLiveSongs } from '../services/liveSongsApi';
 import { SongItem, SongMood } from '../types';
+import { hasCopyrightRisk } from '../utils/copyrightGuard';
 
 interface SongsViewProps {
   externalSearchQuery?: string;
   onToast: (msg: string) => void;
 }
 
-const SAVED_SONGS_STORAGE_KEY = 'darshandhana_saved_songs_v1';
-const SAFE_YOUTUBE_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+const SAVED_SONGS_STORAGE_KEY = 'darshandhana_saved_songs_v2';
 
 const SONG_MOODS: Array<{ id: SongMood; label: string }> = [
-  { id: 'trending', label: 'Trending Hits' },
-  { id: 'bollywood', label: 'Bollywood' },
-  { id: 'bhojpuri', label: 'Bhojpuri' },
-  { id: 'bhakti', label: 'Bhakti / Bhajan' },
-  { id: 'punjabi', label: 'Punjabi' },
-  { id: 'romantic', label: 'Romantic' },
-  { id: 'old', label: 'Old Classics' },
+  { id: 'trending', label: 'Trending Free' },
   { id: 'lofi', label: 'Lo-Fi / Chill' },
-  { id: 'party', label: 'Party / DJ' },
+  { id: 'bollywood', label: 'Indian Flute' },
+  { id: 'bhojpuri', label: 'Folk Acoustic' },
+  { id: 'bhakti', label: 'Peace / Bhakti' },
+  { id: 'romantic', label: 'Soft Piano' },
+  { id: 'punjabi', label: 'Workout Beats' },
+  { id: 'old', label: 'Classic Free' },
+  { id: 'party', label: 'Vlog Upbeat' },
 ];
 
 const QUICK_ARTIST_SEARCHES = [
-  'Arijit Singh',
-  'Pawan Singh',
-  'Hanuman Chalisa',
-  'Kishore Kumar',
-  'Shreya Ghoshal',
-  'Punjabi DJ',
+  'Bamboo Flute',
+  'Lo-Fi Beats',
+  'Acoustic Guitar',
+  'Meditation Flute',
+  'Nature Relax',
+  'Vlog Music',
 ];
 
 function readSavedSongs(): SongItem[] {
@@ -52,7 +56,10 @@ function readSavedSongs(): SongItem[] {
     if (!Array.isArray(parsed)) return [];
     return parsed.filter(
       (s): s is SongItem =>
-        Boolean(s) && typeof s.videoId === 'string' && SAFE_YOUTUBE_ID_RE.test(s.videoId)
+        Boolean(s) &&
+        typeof s.audioUrl === 'string' &&
+        /^https?:\/\//i.test(s.audioUrl) &&
+        !hasCopyrightRisk([s.title, s.artist])
     );
   } catch {
     return [];
@@ -82,8 +89,13 @@ export function SongsView({ externalSearchQuery = '', onToast }: SongsViewProps)
   const [loading, setLoading] = useState<boolean>(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [playingSong, setPlayingSong] = useState<SongItem | null>(null);
+  const [isAudioPlaying, setIsAudioPlaying] = useState<boolean>(false);
+  const [isAudioMuted, setIsAudioMuted] = useState<boolean>(false);
+  const [audioCurrentTime, setAudioCurrentTime] = useState<number>(0);
+  const [audioDuration, setAudioDuration] = useState<number>(0);
 
   const playerAnchorRef = useRef<HTMLDivElement | null>(null);
+  const audioElRef = useRef<HTMLAudioElement | null>(null);
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -148,12 +160,27 @@ export function SongsView({ externalSearchQuery = '', onToast }: SongsViewProps)
   );
 
   const handlePlaySong = useCallback((song: SongItem) => {
-    if (!SAFE_YOUTUBE_ID_RE.test(song.videoId)) return;
+    if (!song.audioUrl) return;
     setPlayingSong(song);
+    setAudioCurrentTime(0);
+    setAudioDuration(0);
+    setIsAudioPlaying(true);
     window.requestAnimationFrame(() => {
       playerAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
   }, []);
+
+  useEffect(() => {
+    const el = audioElRef.current;
+    if (!el || !playingSong?.audioUrl) return;
+    el.muted = isAudioMuted;
+    el.volume = 1;
+    if (isAudioPlaying) {
+      el.play().catch(() => {});
+    } else {
+      el.pause();
+    }
+  }, [playingSong?.audioUrl, isAudioPlaying, isAudioMuted]);
 
   const handleStepTrack = useCallback(
     (delta: 1 | -1) => {
@@ -233,13 +260,13 @@ export function SongsView({ externalSearchQuery = '', onToast }: SongsViewProps)
                 <h1 className="font-display text-lg sm:text-2xl font-black tracking-tight text-white">
                   DarshanDhana <span className="text-[#FB7185]">Songs</span>
                 </h1>
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-600/90 text-[10px] font-black uppercase tracking-wider text-white">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-600/90 text-[10px] font-black uppercase tracking-wider text-white">
                   <Music className="w-3 h-3" />
-                  <span>24×7 Music</span>
+                  <span>100% No Copyright</span>
                 </span>
               </div>
               <p className="text-[11px] sm:text-xs text-rose-100/80 mt-0.5 truncate">
-                Koi bhi Gaana search karein — Bollywood, Bhojpuri, Bhakti, Punjabi & Old Hits
+                Copyright-Free Creative Commons Music — Flute, Lo-Fi, Folk, Peace &amp; Vlog Beats
               </p>
             </div>
           </div>
@@ -280,7 +307,7 @@ export function SongsView({ externalSearchQuery = '', onToast }: SongsViewProps)
                 type="text"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
-                placeholder="Gaana, Singer ya Movie likhein (e.g. Arijit Singh, Kesariya, Bhojpuri)..."
+                placeholder="Copyright-Free music khojein (e.g. Flute, Sitar, Lo-Fi, Folk, Meditation, Vlog)..."
                 className="w-full h-9 pl-9 pr-8 rounded-xl bg-[#FFF5F7] text-xs sm:text-sm text-[#4C0519] placeholder:text-[#9F1239]/65 focus:outline-none focus:ring-2 focus:ring-[#E11D48]"
               />
               {(searchInput || activeQuery) && (
@@ -355,26 +382,108 @@ export function SongsView({ externalSearchQuery = '', onToast }: SongsViewProps)
         })}
       </div>
 
-      {/* ACTIVE SONG PLAYER STAGE */}
+      {/* ACTIVE WATERMARK-FREE ROYALTY-FREE MUSIC PLAYER STAGE */}
       <div ref={playerAnchorRef} className="scroll-mt-20">
-        {playingSong && SAFE_YOUTUBE_ID_RE.test(playingSong.videoId) && (
+        {playingSong && playingSong.audioUrl && (
           <div className="rounded-3xl overflow-hidden bg-[#0F0F0F] text-white border border-rose-400/35 shadow-2xl">
-            <div className="aspect-video w-full bg-black relative">
-              <iframe
-                key={playingSong.videoId}
-                src={`https://www.youtube.com/embed/${playingSong.videoId}?autoplay=1&rel=0&modestbranding=1&playsinline=1`}
-                title={playingSong.title}
-                className="w-full h-full border-0"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen; web-share"
-                allowFullScreen
-              />
+            <audio
+              ref={audioElRef}
+              key={playingSong.audioUrl}
+              src={playingSong.audioUrl}
+              autoPlay
+              onPlay={() => setIsAudioPlaying(true)}
+              onPause={() => setIsAudioPlaying(false)}
+              onLoadedMetadata={(e) => {
+                const dur = e.currentTarget.duration;
+                if (Number.isFinite(dur) && dur > 0) setAudioDuration(dur);
+              }}
+              onTimeUpdate={(e) => setAudioCurrentTime(e.currentTarget.currentTime)}
+              onEnded={() => handleStepTrack(1)}
+              className="hidden"
+            />
+            <div className="aspect-video w-full bg-black relative overflow-hidden">
+              {playingSong.videoUrl ? (
+                <video
+                  key={playingSong.videoUrl}
+                  src={playingSong.videoUrl}
+                  poster={playingSong.thumbnail}
+                  autoPlay
+                  muted
+                  loop
+                  playsInline
+                  className="w-full h-full object-cover opacity-80"
+                />
+              ) : (
+                <img
+                  src={playingSong.thumbnail}
+                  alt={playingSong.title}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover opacity-75"
+                />
+              )}
+              <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/35 to-black/35" />
+
+              <span className="absolute top-3 left-3 px-2.5 py-1 rounded-lg bg-emerald-600/90 text-[10px] font-black uppercase tracking-wider text-white shadow">
+                100% Watermark-Free · Royalty-Free MP3
+              </span>
+
+              {/* Center Play/Pause Disc Control */}
+              <div className="absolute inset-0 flex items-center justify-center">
+                <button
+                  type="button"
+                  onClick={() => setIsAudioPlaying((p) => !p)}
+                  aria-label={isAudioPlaying ? 'Pause music' : 'Play music'}
+                  className="w-16 h-16 rounded-full bg-[#E11D48]/95 hover:bg-[#BE123C] border-2 border-white text-white shadow-2xl flex items-center justify-center cursor-pointer transition-transform hover:scale-105"
+                >
+                  {isAudioPlaying ? (
+                    <Pause className="w-7 h-7 fill-white" />
+                  ) : (
+                    <Play className="w-7 h-7 fill-white ml-1" />
+                  )}
+                </button>
+              </div>
+
+              {/* Bottom Audio Seek Bar */}
+              <div className="absolute bottom-3 left-3 right-3 flex items-center gap-2.5 bg-black/65 backdrop-blur-md px-3 py-2 rounded-xl border border-white/15">
+                <span className="font-mono-num text-[11px] font-bold text-rose-100 shrink-0">
+                  {formatTimecode(audioCurrentTime)}
+                </span>
+                <input
+                  type="range"
+                  min={0}
+                  max={Math.max(1, Math.floor(audioDuration || 120))}
+                  value={Math.min(Math.floor(audioCurrentTime), Math.floor(audioDuration || 120))}
+                  onChange={(e) => {
+                    const sec = Number(e.target.value);
+                    setAudioCurrentTime(sec);
+                    if (audioElRef.current) audioElRef.current.currentTime = sec;
+                  }}
+                  aria-label="Seek track"
+                  className="flex-1 accent-[#E11D48] h-1.5 cursor-pointer"
+                />
+                <span className="font-mono-num text-[11px] font-bold text-rose-200 shrink-0">
+                  {formatTimecode(audioDuration || 0)}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setIsAudioMuted((m) => !m)}
+                  aria-label={isAudioMuted ? 'Unmute audio' : 'Mute audio'}
+                  className="w-7 h-7 rounded-lg bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer shrink-0"
+                >
+                  {isAudioMuted ? (
+                    <VolumeX className="w-3.5 h-3.5" />
+                  ) : (
+                    <Volume2 className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              </div>
             </div>
 
             <div className="p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#141414]">
               <div className="min-w-0 space-y-1">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="px-2 py-0.5 rounded-md bg-[#E11D48] text-[10px] font-black uppercase tracking-wider text-white">
-                    Now Playing
+                    {isAudioPlaying ? 'Now Playing' : 'Paused'}
                   </span>
                   <span className="text-xs font-bold text-rose-200 truncate">
                     {playingSong.artist}

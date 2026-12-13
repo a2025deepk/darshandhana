@@ -13,10 +13,11 @@ import {
   ShieldCheck,
   UserPlus,
 } from 'lucide-react';
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { formatCompactCount } from '../data/initialData';
 import { FreeSoundTrack } from '../services/royaltyFreeAudio';
 import { LocalAd, VideoItem } from '../types';
+import { hasCopyrightRisk, hasYouTubeWatermark } from '../utils/copyrightGuard';
 import { FreeSoundLibraryModal } from './FreeSoundLibraryModal';
 import { LocalAdBanner } from './LocalAdBanner';
 import { VideoPlayerSurface } from './VideoPlayerSurface';
@@ -41,7 +42,7 @@ interface ShortsFeedProps {
 }
 
 export function ShortsFeed({
-  shorts,
+  shorts: rawShorts,
   ads,
   city,
   uiVisible,
@@ -58,6 +59,17 @@ export function ShortsFeed({
   onAdAction,
   onCoinEarned,
 }: ShortsFeedProps) {
+  // Defensive Shorts scrub: block any YouTube-watermarked or copyrighted item before rendering
+  const shorts = useMemo(
+    () =>
+      rawShorts.filter(
+        (s) =>
+          !hasYouTubeWatermark(s) &&
+          !hasCopyrightRisk([s.title, s.channelName, s.caption, s.handle])
+      ),
+    [rawShorts]
+  );
+
   const [activeIndex, setActiveIndex] = useState(0);
   const [soundModalOpen, setSoundModalOpen] = useState(false);
   const cardRefs = useRef<Map<number, HTMLElement>>(new Map());
@@ -182,7 +194,7 @@ export function ShortsFeed({
             <div className="flex items-center gap-2 min-w-0">
               <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
               <span className="text-xs font-extrabold truncate">
-                Shorts · Swipe Up/Down · No Copyright
+                Shorts · No Watermark · No Copyright
               </span>
             </div>
             <button

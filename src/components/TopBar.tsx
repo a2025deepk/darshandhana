@@ -23,6 +23,7 @@ interface TopBarProps {
   onSignIn: () => void;
   onOpenProfile: () => void;
   onSearchChange: (q: string) => void;
+  onSearchSubmit?: (q: string) => void;
   onOpenWeather: () => void;
   onOpenShop: () => void;
   onOpenOwner: () => void;
@@ -43,6 +44,7 @@ export function TopBar({
   onSignIn,
   onOpenProfile,
   onSearchChange,
+  onSearchSubmit,
   onOpenWeather,
   onSecretOwnerTrigger,
   onGoHome,
@@ -112,34 +114,51 @@ export function TopBar({
           </button>
         ) : null}
 
-        {/* Search Input */}
-        <div
+        {/* Search Input Form (Live YouTube + App Search!) */}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const q = searchQuery.trim();
+            if (q) {
+              onSearchSubmit?.(q);
+            }
+          }}
           className={`${
-            mobileSearchOpen ? 'flex flex-1' : 'hidden md:flex flex-1 max-w-md'
-          } items-center relative`}
+            mobileSearchOpen ? 'flex flex-1 gap-1.5' : 'hidden md:flex flex-1 max-w-md gap-1.5'
+          } items-center`}
         >
-          <Search className="w-4 h-4 text-[#9F1239] absolute left-3.5 pointer-events-none" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="Search videos, channels, categories..."
-            className="w-full h-10 pl-10 pr-9 rounded-xl bg-white border border-[#FDA4AF] text-sm text-[#4C0519] placeholder:text-[#9F1239]/60 focus:outline-none focus:ring-2 focus:ring-[#E11D48]"
-          />
-          {(searchQuery || mobileSearchOpen) && (
-            <button
-              type="button"
-              onClick={() => {
-                onSearchChange('');
-                setMobileSearchOpen(false);
-              }}
-              aria-label="Clear search"
-              className="absolute right-1.5 w-8 h-8 flex items-center justify-center rounded-lg text-[#9F1239] hover:bg-[#FFE4E6] cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
-        </div>
+          <div className="relative flex-1 flex items-center">
+            <Search className="w-4 h-4 text-[#9F1239] absolute left-3 pointer-events-none" />
+            <input
+              type="search"
+              enterKeyHint="search"
+              autoFocus={mobileSearchOpen}
+              value={searchQuery}
+              onChange={(e) => onSearchChange(e.target.value)}
+              placeholder="Copyright-Free Video, Music, Shayari, Nature search karein..."
+              className="w-full h-10 pl-9 pr-8 rounded-xl bg-white border border-[#FDA4AF] text-sm text-[#4C0519] placeholder:text-[#9F1239]/60 focus:outline-none focus:ring-2 focus:ring-[#E11D48]"
+            />
+            {(searchQuery || mobileSearchOpen) && (
+              <button
+                type="button"
+                onClick={() => {
+                  onSearchChange('');
+                  setMobileSearchOpen(false);
+                }}
+                aria-label="Clear search"
+                className="absolute right-1.5 w-7 h-7 flex items-center justify-center rounded-lg text-[#9F1239] hover:bg-[#FFE4E6] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+          <button
+            type="submit"
+            className="h-10 px-3 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] text-white text-xs font-extrabold shrink-0 cursor-pointer shadow-sm"
+          >
+            Search
+          </button>
+        </form>
 
         {/* Right Controls: Search (mobile), Manual Weather, Google Login */}
         {!mobileSearchOpen && (
