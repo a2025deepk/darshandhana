@@ -503,6 +503,7 @@ export function MoviesSection({
           channelName={selectedMovie.studio}
           avatarBg="#E11D48"
           avatarInitials={studioInitials || 'MV'}
+          subscribers={Math.max(120000, Math.round(selectedMovie.initialLikes * 2.4))}
           views={selectedMovie.initialLikes * 12}
           likes={selectedMovie.initialLikes}
           publishedAt={selectedMovie.year}

@@ -55,6 +55,7 @@ interface VideoEngagementPanelProps {
   channelName: string;
   avatarBg: string;
   avatarInitials: string;
+  subscribers?: number;
   views: number;
   likes: number;
   publishedAt: string;
@@ -106,6 +107,7 @@ export function VideoEngagementPanel({
   channelName,
   avatarBg,
   avatarInitials,
+  subscribers = 0,
   views,
   likes,
   publishedAt,
@@ -166,6 +168,10 @@ export function VideoEngagementPanel({
   const resolvedCommenterEmail = (currentUserEmail || guestEmail).trim();
 
   const displayLikes = likes + (isLiked ? 1 : 0);
+  const displaySubscribers = Math.max(0, subscribers + (isSubscribed ? 1 : 0));
+  const subscriberCountLabel = `${formatCompactCount(displaySubscribers)} ${
+    displaySubscribers === 1 ? 'subscriber' : 'subscribers'
+  }`;
 
   const sortedComments = useMemo(() => {
     const list = [...comments];
@@ -363,123 +369,132 @@ export function VideoEngagementPanel({
           </div>
         </div>
 
-        {/* Channel + Subscribe/Bell + Like / Dislike / Share / Save Row */}
-        <div className="flex items-center justify-between gap-2 overflow-x-auto no-scrollbar pt-0.5">
-          {/* Left: Avatar + Subscribe OR Bell Dropdown */}
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => (onOpenChannel ? onOpenChannel() : setActiveSheet('description'))}
-              aria-label={`Open channel ${channelName}`}
-              className="w-9 h-9 rounded-full shrink-0 flex items-center justify-center font-display text-xs font-extrabold text-white ring-1 ring-white/20 cursor-pointer"
+        {/* Row 1: Channel Avatar + Name + Live Subscriber Count + Subscribe / Subscribed Button (Never Clips!) */}
+        <div className="flex items-center justify-between gap-2.5 pt-0.5">
+          <button
+            type="button"
+            onClick={() => (onOpenChannel ? onOpenChannel() : setActiveSheet('description'))}
+            aria-label={`Open channel ${channelName}`}
+            className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer group"
+          >
+            <span
+              className="w-9 h-9 rounded-full shrink-0 flex items-center justify-center font-display text-xs font-extrabold text-white ring-1 ring-white/20"
               style={{ backgroundColor: avatarBg }}
             >
               {avatarInitials}
-            </button>
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="text-sm font-extrabold text-white truncate leading-tight group-hover:underline">
+                {channelName}
+              </div>
+              <div className="font-mono-num text-[11px] font-semibold text-[#AAAAAA] truncate leading-tight mt-0.5">
+                {subscriberCountLabel}
+              </div>
+            </div>
+          </button>
 
+          <button
+            type="button"
+            onClick={handleSubscribeOrBellClick}
+            aria-label={isSubscribed ? 'Subscribed — Notification preferences' : 'Subscribe'}
+            className={`h-9 px-3.5 rounded-full text-xs font-extrabold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              isSubscribed
+                ? 'bg-[#272727] hover:bg-[#3A3A3A] text-white border border-white/15'
+                : 'bg-[#E11D48] hover:bg-[#BE123C] text-white shadow-sm'
+            }`}
+          >
+            {isSubscribed ? (
+              <>
+                <BellIcon className="w-4 h-4 shrink-0 text-[#FB7185]" />
+                <span>Subscribed</span>
+                <ChevronDown className="w-3.5 h-3.5 opacity-80 shrink-0" />
+              </>
+            ) : (
+              <>
+                <BellRing className="w-3.5 h-3.5 shrink-0" />
+                <span>Subscribe</span>
+              </>
+            )}
+          </button>
+        </div>
+
+        {/* Row 2: Like / Dislike / Share / In-App Save / Rotate / More */}
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+          <div className="flex items-center h-9 rounded-full bg-[#272727] overflow-hidden shrink-0">
             <button
               type="button"
-              onClick={handleSubscribeOrBellClick}
-              aria-label={isSubscribed ? 'Subscribed — Notification preferences' : 'Subscribe'}
-              className={`h-9 px-3.5 rounded-full text-xs font-extrabold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                isSubscribed
-                  ? 'bg-[#272727] hover:bg-[#3A3A3A] text-white border border-white/15'
-                  : 'bg-[#E11D48] hover:bg-[#BE123C] text-white shadow-sm'
+              onClick={handleLikeClick}
+              aria-label={isLiked ? 'Unlike video' : 'Like video'}
+              className={`h-full px-3 flex items-center gap-1.5 text-xs font-bold transition-colors cursor-pointer ${
+                isLiked ? 'text-white bg-white/15' : 'text-[#F1F1F1] hover:bg-white/10'
               }`}
             >
-              {isSubscribed ? (
-                <>
-                  <BellIcon className="w-4 h-4 shrink-0 text-[#FB7185]" />
-                  <span>Subscribed</span>
-                  <ChevronDown className="w-3.5 h-3.5 opacity-80 shrink-0" />
-                </>
-              ) : (
-                <>
-                  <BellRing className="w-3.5 h-3.5 shrink-0" />
-                  <span>Subscribe</span>
-                </>
-              )}
+              <ThumbsUp className={`w-4 h-4 ${isLiked ? 'fill-white text-white' : ''}`} />
+              <span className="font-mono-num">{formatCompactCount(displayLikes)}</span>
+            </button>
+            <span aria-hidden="true" className="w-px h-5 bg-white/15" />
+            <button
+              type="button"
+              onClick={handleDislikeClick}
+              aria-label={disliked ? 'Remove dislike' : 'Dislike video'}
+              className={`h-full px-2.5 flex items-center justify-center transition-colors cursor-pointer ${
+                disliked ? 'text-white bg-white/15' : 'text-[#F1F1F1] hover:bg-white/10'
+              }`}
+            >
+              <ThumbsDown className={`w-4 h-4 ${disliked ? 'fill-white text-white' : ''}`} />
             </button>
           </div>
 
-          {/* Right: Like, Dislike, Share, Rotate/Save, More */}
-          <div className="flex items-center gap-1.5 shrink-0">
-            <div className="flex items-center h-9 rounded-full bg-[#272727] overflow-hidden">
-              <button
-                type="button"
-                onClick={handleLikeClick}
-                aria-label={isLiked ? 'Unlike video' : 'Like video'}
-                className={`h-full px-3 flex items-center gap-1.5 text-xs font-bold transition-colors cursor-pointer ${
-                  isLiked ? 'text-white bg-white/15' : 'text-[#F1F1F1] hover:bg-white/10'
-                }`}
-              >
-                <ThumbsUp className={`w-4 h-4 ${isLiked ? 'fill-white text-white' : ''}`} />
-                <span className="font-mono-num">{formatCompactCount(displayLikes)}</span>
-              </button>
-              <span aria-hidden="true" className="w-px h-5 bg-white/15" />
-              <button
-                type="button"
-                onClick={handleDislikeClick}
-                aria-label={disliked ? 'Remove dislike' : 'Dislike video'}
-                className={`h-full px-2.5 flex items-center justify-center transition-colors cursor-pointer ${
-                  disliked ? 'text-white bg-white/15' : 'text-[#F1F1F1] hover:bg-white/10'
-                }`}
-              >
-                <ThumbsDown className={`w-4 h-4 ${disliked ? 'fill-white text-white' : ''}`} />
-              </button>
-            </div>
+          <button
+            type="button"
+            onClick={onShare}
+            aria-label="Share video"
+            className="h-9 px-3 rounded-full bg-[#272727] hover:bg-[#3A3A3A] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+          >
+            <Forward className="w-4 h-4 shrink-0" />
+            <span>Share</span>
+          </button>
 
+          {onToggleSave && (
             <button
               type="button"
-              onClick={onShare}
-              aria-label="Share video"
-              className="h-9 px-3 rounded-full bg-[#272727] hover:bg-[#3A3A3A] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+              onClick={onToggleSave}
+              aria-label={isSaved ? 'Remove from saved watchlist' : 'Save video in app'}
+              className={`h-9 px-3 rounded-full text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+                isSaved
+                  ? 'bg-white text-[#0F0F0F]'
+                  : 'bg-[#272727] hover:bg-[#3A3A3A] text-white'
+              }`}
             >
-              <Forward className="w-4 h-4" />
-              <span className="hidden sm:inline">Share</span>
+              <Bookmark className={`w-4 h-4 shrink-0 ${isSaved ? 'fill-[#0F0F0F]' : ''}`} />
+              <span>{isSaved ? 'Saved' : 'Save'}</span>
             </button>
+          )}
 
-            {onToggleSave && (
-              <button
-                type="button"
-                onClick={onToggleSave}
-                aria-label={isSaved ? 'Remove from saved watchlist' : 'Save video in app'}
-                className={`h-9 px-3 rounded-full text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
-                  isSaved
-                    ? 'bg-white text-[#0F0F0F]'
-                    : 'bg-[#272727] hover:bg-[#3A3A3A] text-white'
-                }`}
-              >
-                <Bookmark className={`w-4 h-4 shrink-0 ${isSaved ? 'fill-[#0F0F0F]' : ''}`} />
-                <span>{isSaved ? 'Saved' : 'Save'}</span>
-              </button>
-            )}
-
-            {showRotateButton && onRotate && (
-              <button
-                type="button"
-                onClick={onRotate}
-                aria-label="Rotate video"
-                className={`h-9 px-3 rounded-full text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors ${
-                  isLandscapeFullscreen
-                    ? 'bg-[#E11D48] text-white'
-                    : 'bg-[#272727] hover:bg-[#3A3A3A] text-white'
-                }`}
-              >
-                <RotateCw className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Rotate</span>
-              </button>
-            )}
-
+          {showRotateButton && onRotate && (
             <button
               type="button"
-              onClick={() => setActiveSheet('description')}
-              aria-label="More video details"
-              className="w-9 h-9 rounded-full bg-[#272727] hover:bg-[#3A3A3A] text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
+              onClick={onRotate}
+              aria-label="Rotate video"
+              className={`h-9 px-3 rounded-full text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+                isLandscapeFullscreen
+                  ? 'bg-[#E11D48] text-white'
+                  : 'bg-[#272727] hover:bg-[#3A3A3A] text-white'
+              }`}
             >
-              <MoreHorizontal className="w-4 h-4" />
+              <RotateCw className="w-3.5 h-3.5 shrink-0" />
+              <span>Rotate</span>
             </button>
-          </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setActiveSheet('description')}
+            aria-label="More video details"
+            className="w-9 h-9 rounded-full bg-[#272727] hover:bg-[#3A3A3A] text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
+          >
+            <MoreHorizontal className="w-4 h-4" />
+          </button>
         </div>
 
         {/* Comments Preview Box — Tap to Open Full Comments Sheet Right Below Video! */}
@@ -862,7 +877,9 @@ export function VideoEngagementPanel({
               </span>
               <div>
                 <div className="text-sm font-bold text-white">{channelName}</div>
-                <div className="text-[11px] text-[#AAAAAA]">{handle}</div>
+                <div className="text-[11px] text-[#AAAAAA]">
+                  {handle} · {subscriberCountLabel}
+                </div>
               </div>
             </button>
 

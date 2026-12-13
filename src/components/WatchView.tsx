@@ -128,6 +128,7 @@ export function WatchView({
             channelName={video.channelName}
             avatarBg={video.avatarBg}
             avatarInitials={video.avatarInitials}
+            subscribers={video.subscribers}
             views={video.views}
             likes={video.likes}
             publishedAt={video.publishedAt}

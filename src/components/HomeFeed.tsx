@@ -229,6 +229,7 @@ export function HomeFeed({
             channelName={activePinnedVideo.channelName}
             avatarBg={activePinnedVideo.avatarBg}
             avatarInitials={activePinnedVideo.avatarInitials}
+            subscribers={activePinnedVideo.subscribers}
             views={activePinnedVideo.views}
             likes={activePinnedVideo.likes}
             publishedAt={activePinnedVideo.publishedAt}
