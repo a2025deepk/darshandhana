@@ -338,7 +338,7 @@ export function NewsView({ city, onToast }: NewsViewProps) {
   const showArticlesSection = sectionMode === 'all' || sectionMode === 'articles';
 
   return (
-    <section className="w-full max-w-5xl mx-auto space-y-4 pb-8">
+    <section className="w-full max-w-5xl mx-auto space-y-4 pt-2 pb-8">
       {/* Broadcast TV News Channel Header */}
       <div className="rounded-3xl bg-gradient-to-br from-[#2B0410] via-[#4C0519] to-[#1A0208] text-white border border-rose-300/20 shadow-xl overflow-hidden">
         <div className="px-4 sm:px-6 pt-4 pb-3 flex flex-wrap items-center justify-between gap-3">
