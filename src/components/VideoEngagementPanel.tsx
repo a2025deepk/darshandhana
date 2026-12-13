@@ -25,6 +25,7 @@ export interface EngagementComment {
   id: string;
   author: string;
   handle: string;
+  email?: string;
   text: string;
   timeAgo: string;
   likes: number;
@@ -35,6 +36,7 @@ export type NotificationPref = 'all' | 'personalized' | 'none';
 interface ReplyItem {
   id: string;
   author: string;
+  email?: string;
   handle: string;
   text: string;
   timeAgo: string;
@@ -57,6 +59,8 @@ interface VideoEngagementPanelProps {
   isSubscribed: boolean;
   isSaved?: boolean;
   comments: EngagementComment[];
+  currentUserName?: string;
+  currentUserEmail?: string;
   uiVisible?: boolean;
   compactHeader?: boolean;
   showRotateButton?: boolean;
@@ -65,7 +69,7 @@ interface VideoEngagementPanelProps {
   onToggleSubscribe: () => void;
   onToggleSave?: () => void;
   onShare: () => void;
-  onAddComment: (text: string) => void;
+  onAddComment: (text: string, authorName?: string, authorEmail?: string) => void;
   onOpenChannel?: () => void;
   onRotate?: () => void;
   onClosePlayer?: () => void;
@@ -101,11 +105,12 @@ export function VideoEngagementPanel({
   caption,
   hashtags = [],
   category,
-  locationText,
   isLiked,
   isSubscribed,
   isSaved = false,
   comments,
+  currentUserName = '',
+  currentUserEmail = '',
   uiVisible = true,
   showRotateButton = false,
   isLandscapeFullscreen = false,
@@ -125,6 +130,22 @@ export function VideoEngagementPanel({
   >(null);
   const [commentSort, setCommentSort] = useState<'top' | 'newest'>('top');
   const [commentInput, setCommentInput] = useState('');
+  const [guestName, setGuestName] = useState<string>(() => {
+    try {
+      const saved = window.localStorage.getItem('darshandhana_commenter_profile_v1');
+      return saved ? (JSON.parse(saved).name as string) || '' : '';
+    } catch {
+      return '';
+    }
+  });
+  const [guestEmail, setGuestEmail] = useState<string>(() => {
+    try {
+      const saved = window.localStorage.getItem('darshandhana_commenter_profile_v1');
+      return saved ? (JSON.parse(saved).email as string) || '' : '';
+    } catch {
+      return '';
+    }
+  });
   const [commentInfoOpen, setCommentInfoOpen] = useState(false);
   const [likedCommentIds, setLikedCommentIds] = useState<Set<string>>(() => new Set());
   const [dislikedCommentIds, setDislikedCommentIds] = useState<Set<string>>(() => new Set());
@@ -134,6 +155,8 @@ export function VideoEngagementPanel({
   const [copiedCommentId, setCopiedCommentId] = useState<string | null>(null);
 
   const commentInputRef = useRef<HTMLInputElement | null>(null);
+  const resolvedCommenterName = (currentUserName || guestName).trim();
+  const resolvedCommenterEmail = (currentUserEmail || guestEmail).trim();
 
   const displayLikes = likes + (isLiked ? 1 : 0);
 
@@ -209,23 +232,44 @@ export function VideoEngagementPanel({
     });
   };
 
+  const persistGuestIdentity = (nameVal: string, emailVal: string) => {
+    try {
+      window.localStorage.setItem(
+        'darshandhana_commenter_profile_v1',
+        JSON.stringify({ name: nameVal.trim(), email: emailVal.trim() })
+      );
+    } catch {
+      // Ignore storage error
+    }
+  };
+
   const handleSubmitComment = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = commentInput.trim();
     if (!trimmed) return;
-    onAddComment(trimmed);
+    if (!currentUserEmail) {
+      persistGuestIdentity(guestName, guestEmail);
+    }
+    onAddComment(
+      trimmed,
+      resolvedCommenterName || undefined,
+      resolvedCommenterEmail || undefined
+    );
     setCommentInput('');
   };
 
-  const handleSubmitReply = (e: React.FormEvent, commentId: string, parentHandle: string) => {
+  const handleSubmitReply = (e: React.FormEvent, commentId: string, parentLabel: string) => {
     e.preventDefault();
     const trimmed = replyInput.trim();
     if (!trimmed) return;
+    const replyAuthor = resolvedCommenterName || 'You';
+    const replyEmail = resolvedCommenterEmail;
     const newReply: ReplyItem = {
       id: `rep-${Date.now()}`,
-      author: 'You',
-      handle: '@darshandhana_you',
-      text: trimmed.startsWith('@') ? trimmed : `${parentHandle} ${trimmed}`,
+      author: replyAuthor,
+      email: replyEmail || undefined,
+      handle: replyEmail || replyAuthor,
+      text: trimmed.startsWith('@') ? trimmed : `@${parentLabel.replace(/^@/, '')} ${trimmed}`,
       timeAgo: 'Just now',
     };
     setRepliesMap((prev) => ({
@@ -291,7 +335,6 @@ export function VideoEngagementPanel({
           </div>
 
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#AAAAAA]">
-            <span className="text-[#E5E5E5] font-semibold truncate max-w-[140px]">{handle}</span>
             <span className="font-mono-num">{formatCompactCount(displayLikes)} likes</span>
             <span className="font-mono-num">{formatCompactCount(views)} views</span>
             <span>{publishedAt}</span>
@@ -435,18 +478,26 @@ export function VideoEngagementPanel({
             <div className="flex items-center gap-2.5 min-w-0">
               <span
                 className="w-6 h-6 rounded-full shrink-0 flex items-center justify-center text-[11px] font-extrabold text-white"
-                style={{ backgroundColor: pickAvatarColor(previewComment.handle || previewComment.author) }}
+                style={{ backgroundColor: pickAvatarColor(previewComment.email || previewComment.handle || previewComment.author) }}
               >
                 {(previewComment.author || 'U').charAt(0).toUpperCase()}
               </span>
-              <p className="text-xs text-[#E5E5E5] line-clamp-2 leading-snug min-w-0">
-                {previewComment.text}
-              </p>
+              <div className="min-w-0 flex-1">
+                <div className="text-[11px] text-[#AAAAAA] truncate">
+                  <span className="text-white font-semibold">{previewComment.author}</span>
+                  {(previewComment.email || previewComment.handle) && (
+                    <span> · {previewComment.email || previewComment.handle}</span>
+                  )}
+                </div>
+                <p className="text-xs text-[#E5E5E5] line-clamp-1 leading-snug">
+                  {previewComment.text}
+                </p>
+              </div>
             </div>
           ) : (
             <div className="flex items-center gap-2.5">
               <span className="w-6 h-6 rounded-full shrink-0 bg-[#E11D48] flex items-center justify-center text-[11px] font-extrabold text-white">
-                D
+                {(resolvedCommenterName || 'D').charAt(0).toUpperCase()}
               </span>
               <span className="text-xs text-[#AAAAAA]">Add a comment...</span>
             </div>
@@ -547,13 +598,20 @@ export function VideoEngagementPanel({
                     </div>
 
                     <div className="min-w-0 flex-1 space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5 text-xs text-[#AAAAAA] min-w-0">
-                          <span className="truncate font-medium">
-                            {comment.handle || `@${comment.author.toLowerCase().replace(/\s+/g, '')}`}
-                          </span>
-                          <span aria-hidden="true">·</span>
-                          <span className="shrink-0">{comment.timeAgo}</span>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs">
+                            <span className="font-bold text-white truncate max-w-[160px]">
+                              {comment.author || 'User'}
+                            </span>
+                            {(comment.email || comment.handle) && (
+                              <span className="text-[11px] text-[#93C5FD] truncate max-w-[200px]">
+                                {comment.email || comment.handle}
+                              </span>
+                            )}
+                            <span aria-hidden="true" className="text-[#AAAAAA]">·</span>
+                            <span className="text-[11px] text-[#AAAAAA] shrink-0">{comment.timeAgo}</span>
+                          </div>
                         </div>
                         <button
                           type="button"
@@ -620,14 +678,14 @@ export function VideoEngagementPanel({
                       {/* Inline Reply Box */}
                       {isReplying && (
                         <form
-                          onSubmit={(e) => handleSubmitReply(e, comment.id, comment.handle)}
+                          onSubmit={(e) => handleSubmitReply(e, comment.id, comment.author || comment.handle)}
                           className="flex items-center gap-2 pt-2"
                         >
                           <input
                             type="text"
                             value={replyInput}
                             onChange={(e) => setReplyInput(e.target.value)}
-                            placeholder={`Reply to ${comment.handle}...`}
+                            placeholder={`Reply to ${comment.author || comment.handle}...`}
                             autoFocus
                             className="flex-1 h-9 px-3 rounded-full bg-[#222222] text-xs text-white placeholder:text-[#9CA3AF] focus:outline-none focus:ring-1 focus:ring-white/40"
                           />
@@ -647,11 +705,13 @@ export function VideoEngagementPanel({
                           {replies.map((rep) => (
                             <div key={rep.id} className="flex items-start gap-2">
                               <span className="w-6 h-6 rounded-full bg-[#E11D48] text-white text-[10px] font-extrabold flex items-center justify-center shrink-0">
-                                Y
+                                {(rep.author || 'Y').charAt(0).toUpperCase()}
                               </span>
                               <div className="min-w-0">
-                                <div className="text-[11px] text-[#AAAAAA]">
-                                  {rep.handle} · {rep.timeAgo}
+                                <div className="text-[11px] text-[#AAAAAA] flex flex-wrap items-center gap-x-1">
+                                  <span className="text-white font-semibold">{rep.author}</span>
+                                  {rep.email && <span className="text-[#93C5FD]">{rep.email}</span>}
+                                  <span>· {rep.timeAgo}</span>
                                 </div>
                                 <p className="text-xs text-white mt-0.5 break-words">{rep.text}</p>
                               </div>
@@ -666,41 +726,62 @@ export function VideoEngagementPanel({
             )}
           </div>
 
-          {/* Sticky Bottom Comment Input Bar */}
+          {/* Sticky Bottom Comment Input Bar (Name + Email ID attached cleanly to every comment!) */}
           <form
             onSubmit={handleSubmitComment}
-            className="px-3 py-2.5 border-t border-white/10 bg-[#0F0F0F] flex items-center gap-2"
+            className="px-3 py-2.5 border-t border-white/10 bg-[#0F0F0F] space-y-2"
           >
-            <input
-              ref={commentInputRef}
-              type="text"
-              value={commentInput}
-              onChange={(e) => setCommentInput(e.target.value)}
-              placeholder="Comment..."
-              className="flex-1 h-10 px-4 rounded-full bg-[#222222] text-sm text-white placeholder:text-[#9CA3AF] focus:outline-none focus:ring-1 focus:ring-white/40"
-            />
-            {commentInput.trim() ? (
-              <button
-                type="submit"
-                aria-label="Post comment"
-                className="w-10 h-10 rounded-full bg-[#E11D48] hover:bg-[#BE123C] text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
-              >
-                <SendHorizontal className="w-4 h-4" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  setCommentInput('Bahut badhiya video hai! ');
-                  commentInputRef.current?.focus();
-                }}
-                aria-label="Send quick thanks comment"
-                title="Quick Thanks"
-                className="w-10 h-10 rounded-full bg-[#222222] hover:bg-[#333333] text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
-              >
-                <HeartHandshake className="w-5 h-5" />
-              </button>
+            {!currentUserEmail && (
+              <div className="grid grid-cols-2 gap-1.5">
+                <input
+                  type="text"
+                  value={guestName}
+                  onChange={(e) => setGuestName(e.target.value)}
+                  placeholder="Your Name"
+                  className="h-8 px-3 rounded-full bg-[#1C1C1C] border border-white/10 text-xs text-white placeholder:text-[#9CA3AF] focus:outline-none focus:ring-1 focus:ring-white/30"
+                />
+                <input
+                  type="email"
+                  value={guestEmail}
+                  onChange={(e) => setGuestEmail(e.target.value)}
+                  placeholder="Email ID"
+                  className="h-8 px-3 rounded-full bg-[#1C1C1C] border border-white/10 text-xs text-white placeholder:text-[#9CA3AF] focus:outline-none focus:ring-1 focus:ring-white/30"
+                />
+              </div>
             )}
+
+            <div className="flex items-center gap-2">
+              <input
+                ref={commentInputRef}
+                type="text"
+                value={commentInput}
+                onChange={(e) => setCommentInput(e.target.value)}
+                placeholder="Comment..."
+                className="flex-1 h-10 px-4 rounded-full bg-[#222222] text-sm text-white placeholder:text-[#9CA3AF] focus:outline-none focus:ring-1 focus:ring-white/40"
+              />
+              {commentInput.trim() ? (
+                <button
+                  type="submit"
+                  aria-label="Post comment"
+                  className="w-10 h-10 rounded-full bg-[#E11D48] hover:bg-[#BE123C] text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                >
+                  <SendHorizontal className="w-4 h-4" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCommentInput('Bahut badhiya video hai! ');
+                    commentInputRef.current?.focus();
+                  }}
+                  aria-label="Send quick thanks comment"
+                  title="Quick Thanks"
+                  className="w-10 h-10 rounded-full bg-[#222222] hover:bg-[#333333] text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                >
+                  <HeartHandshake className="w-5 h-5" />
+                </button>
+              )}
+            </div>
           </form>
         </div>
       )}
@@ -785,10 +866,9 @@ export function VideoEngagementPanel({
             {/* Rounded Description Text Card */}
             <div className="rounded-2xl bg-[#191D2B] border border-white/10 p-4 space-y-2.5 text-sm text-[#F1F5F9] leading-relaxed">
               <p className="whitespace-pre-line">{caption || title}</p>
-              {(category || locationText) && (
+              {category && (
                 <div className="pt-2 border-t border-white/10 text-xs text-[#94A3B8] flex flex-wrap gap-2">
-                  {category && <span>Category: {category}</span>}
-                  {locationText && <span>· {locationText}</span>}
+                  <span>Category: {category}</span>
                 </div>
               )}
             </div>

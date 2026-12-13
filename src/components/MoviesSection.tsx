@@ -147,6 +147,8 @@ export const MOVIE_TRAILERS: MovieTrailerItem[] = [
 
 interface MoviesSectionProps {
   uiVisible: boolean;
+  currentUserName?: string;
+  currentUserEmail?: string;
   stopSignal?: number;
   onPlaybackStart?: () => void;
   onPinnedHeightChange?: (height: number) => void;
@@ -154,6 +156,8 @@ interface MoviesSectionProps {
 
 export function MoviesSection({
   uiVisible,
+  currentUserName,
+  currentUserEmail,
   stopSignal = 0,
   onPlaybackStart,
   onPinnedHeightChange,
@@ -286,15 +290,22 @@ export function MoviesSection({
     });
   };
 
-  const handleAddMovieComment = (trimmed: string) => {
+  const handleAddMovieComment = (
+    trimmed: string,
+    authorName?: string,
+    authorEmail?: string
+  ) => {
     if (!trimmed) return;
+    const finalName = authorName?.trim() || currentUserName || 'DarshanDhana User';
+    const finalEmail = authorEmail?.trim() || currentUserEmail || '';
     setMovieComments((prev) => ({
       ...prev,
       [selectedMovie.id]: [
         {
           id: `mc-${Date.now()}`,
-          author: 'You',
-          handle: '@darshandhana_you',
+          author: finalName,
+          email: finalEmail || undefined,
+          handle: finalEmail || `@${finalName.toLowerCase().replace(/[^a-z0-9]+/g, '')}`,
           text: trimmed,
           timeAgo: 'Just now',
           likes: 0,
@@ -519,6 +530,8 @@ export function MoviesSection({
           isLiked={isLiked}
           isSubscribed={isStudioSubscribed}
           comments={activeComments}
+          currentUserName={currentUserName}
+          currentUserEmail={currentUserEmail}
           uiVisible={uiVisible}
           showRotateButton
           isLandscapeFullscreen={isLandscapeFullscreen}

@@ -15,6 +15,16 @@ export type WeatherCondition =
   | 'Windy'
   | 'Clear Night';
 
+export interface WeatherForecastDay {
+  dayLabel: string;
+  maxC: number;
+  minC: number;
+  condition: WeatherCondition;
+  description: string;
+  rainChance: number;
+  iconUrl?: string;
+}
+
 export interface WeatherState {
   city: string;
   tempC: number;
@@ -22,12 +32,24 @@ export interface WeatherState {
   humidity: number;
   windKmh: number;
   updatedAt: string;
+  feelsLikeC?: number;
+  description?: string;
+  rainChance?: number;
+  uvIndex?: number;
+  isDaytime?: boolean;
+  iconUrl?: string;
+  lat?: number;
+  lng?: number;
+  isLive?: boolean;
+  lastFetchedMs?: number;
+  forecast?: WeatherForecastDay[];
 }
 
 export interface CommentItem {
   id: string;
   author: string;
   handle: string;
+  email?: string;
   text: string;
   timeAgo: string;
   likes: number;

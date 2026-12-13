@@ -14,12 +14,16 @@ import { VideoItem } from '../types';
 
 interface CommentsDrawerProps {
   video: VideoItem | null;
+  currentUserName?: string;
+  currentUserEmail?: string;
   onClose: () => void;
-  onAddComment: (videoId: string, text: string) => void;
+  onAddComment: (videoId: string, text: string, authorName?: string, authorEmail?: string) => void;
 }
 
 interface ReplyItem {
   id: string;
+  author: string;
+  email?: string;
   handle: string;
   text: string;
   timeAgo: string;
@@ -43,8 +47,30 @@ function pickAvatarColor(seed: string): string {
   return AVATAR_PALETTE[Math.abs(hash) % AVATAR_PALETTE.length];
 }
 
-export function CommentsDrawer({ video, onClose, onAddComment }: CommentsDrawerProps) {
+export function CommentsDrawer({
+  video,
+  currentUserName = '',
+  currentUserEmail = '',
+  onClose,
+  onAddComment,
+}: CommentsDrawerProps) {
   const [text, setText] = useState('');
+  const [guestName, setGuestName] = useState<string>(() => {
+    try {
+      const saved = window.localStorage.getItem('darshandhana_commenter_profile_v1');
+      return saved ? (JSON.parse(saved).name as string) || '' : '';
+    } catch {
+      return '';
+    }
+  });
+  const [guestEmail, setGuestEmail] = useState<string>(() => {
+    try {
+      const saved = window.localStorage.getItem('darshandhana_commenter_profile_v1');
+      return saved ? (JSON.parse(saved).email as string) || '' : '';
+    } catch {
+      return '';
+    }
+  });
   const [sortMode, setSortMode] = useState<'top' | 'newest'>('top');
   const [infoOpen, setInfoOpen] = useState(false);
   const [likedIds, setLikedIds] = useState<Set<string>>(() => new Set());
@@ -54,6 +80,9 @@ export function CommentsDrawer({ video, onClose, onAddComment }: CommentsDrawerP
   const [repliesMap, setRepliesMap] = useState<Record<string, ReplyItem[]>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+
+  const resolvedName = (currentUserName || guestName).trim();
+  const resolvedEmail = (currentUserEmail || guestEmail).trim();
 
   const sortedComments = useMemo(() => {
     if (!video) return [];
@@ -74,7 +103,17 @@ export function CommentsDrawer({ video, onClose, onAddComment }: CommentsDrawerP
     e.preventDefault();
     const trimmed = text.trim();
     if (!trimmed) return;
-    onAddComment(video.id, trimmed);
+    if (!currentUserEmail) {
+      try {
+        window.localStorage.setItem(
+          'darshandhana_commenter_profile_v1',
+          JSON.stringify({ name: guestName.trim(), email: guestEmail.trim() })
+        );
+      } catch {
+        // Ignore
+      }
+    }
+    onAddComment(video.id, trimmed, resolvedName || undefined, resolvedEmail || undefined);
     setText('');
   };
 
@@ -112,18 +151,21 @@ export function CommentsDrawer({ video, onClose, onAddComment }: CommentsDrawerP
     });
   };
 
-  const handleReplySubmit = (e: React.FormEvent, commentId: string, parentHandle: string) => {
+  const handleReplySubmit = (e: React.FormEvent, commentId: string, parentLabel: string) => {
     e.preventDefault();
     const trimmed = replyInput.trim();
     if (!trimmed) return;
+    const replyAuthor = resolvedName || 'You';
     setRepliesMap((prev) => ({
       ...prev,
       [commentId]: [
         ...(prev[commentId] ?? []),
         {
           id: `rep-${Date.now()}`,
-          handle: '@darshandhana_you',
-          text: trimmed.startsWith('@') ? trimmed : `${parentHandle} ${trimmed}`,
+          author: replyAuthor,
+          email: resolvedEmail || undefined,
+          handle: resolvedEmail || replyAuthor,
+          text: trimmed.startsWith('@') ? trimmed : `@${parentLabel.replace(/^@/, '')} ${trimmed}`,
           timeAgo: 'Just now',
         },
       ],
@@ -228,13 +270,18 @@ export function CommentsDrawer({ video, onClose, onAddComment }: CommentsDrawerP
                   </div>
 
                   <div className="min-w-0 flex-1 space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5 text-xs text-[#AAAAAA] min-w-0">
-                        <span className="truncate font-medium">
-                          {comment.handle || `@${comment.author.toLowerCase().replace(/\s+/g, '')}`}
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs min-w-0">
+                        <span className="font-bold text-white truncate max-w-[160px]">
+                          {comment.author || 'User'}
                         </span>
-                        <span aria-hidden="true">·</span>
-                        <span className="shrink-0">{comment.timeAgo}</span>
+                        {(comment.email || comment.handle) && (
+                          <span className="text-[11px] text-[#93C5FD] truncate max-w-[200px]">
+                            {comment.email || comment.handle}
+                          </span>
+                        )}
+                        <span aria-hidden="true" className="text-[#AAAAAA]">·</span>
+                        <span className="text-[11px] text-[#AAAAAA] shrink-0">{comment.timeAgo}</span>
                       </div>
                       <button
                         type="button"
@@ -300,14 +347,14 @@ export function CommentsDrawer({ video, onClose, onAddComment }: CommentsDrawerP
 
                     {isReplying && (
                       <form
-                        onSubmit={(e) => handleReplySubmit(e, comment.id, comment.handle)}
+                        onSubmit={(e) => handleReplySubmit(e, comment.id, comment.author || comment.handle)}
                         className="flex items-center gap-2 pt-2"
                       >
                         <input
                           type="text"
                           value={replyInput}
                           onChange={(e) => setReplyInput(e.target.value)}
-                          placeholder={`Reply to ${comment.handle}...`}
+                          placeholder={`Reply to ${comment.author || comment.handle}...`}
                           autoFocus
                           className="flex-1 h-9 px-3 rounded-full bg-[#222222] text-xs text-white placeholder:text-[#9CA3AF] focus:outline-none focus:ring-1 focus:ring-white/40"
                         />
@@ -325,11 +372,13 @@ export function CommentsDrawer({ video, onClose, onAddComment }: CommentsDrawerP
                         {replies.map((rep) => (
                           <div key={rep.id} className="flex items-start gap-2">
                             <span className="w-6 h-6 rounded-full bg-[#E11D48] text-white text-[10px] font-extrabold flex items-center justify-center shrink-0">
-                              Y
+                              {(rep.author || 'Y').charAt(0).toUpperCase()}
                             </span>
                             <div className="min-w-0">
-                              <div className="text-[11px] text-[#AAAAAA]">
-                                {rep.handle} · {rep.timeAgo}
+                              <div className="text-[11px] text-[#AAAAAA] flex flex-wrap items-center gap-x-1">
+                                <span className="text-white font-semibold">{rep.author}</span>
+                                {rep.email && <span className="text-[#93C5FD]">{rep.email}</span>}
+                                <span>· {rep.timeAgo}</span>
                               </div>
                               <p className="text-xs text-white mt-0.5 break-words">{rep.text}</p>
                             </div>
@@ -344,40 +393,61 @@ export function CommentsDrawer({ video, onClose, onAddComment }: CommentsDrawerP
           )}
         </div>
 
-        {/* Sticky Bottom Input */}
+        {/* Sticky Bottom Input with Name + Email ID */}
         <form
           onSubmit={handleSubmit}
-          className="px-3 py-2.5 bg-[#0F0F0F] border-t border-white/10 flex items-center gap-2"
+          className="px-3 py-2.5 bg-[#0F0F0F] border-t border-white/10 space-y-2"
         >
-          <input
-            ref={inputRef}
-            type="text"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder="Comment..."
-            className="flex-1 h-10 px-4 rounded-full bg-[#222222] text-sm text-white placeholder:text-[#9CA3AF] focus:outline-none focus:ring-1 focus:ring-white/40"
-          />
-          {text.trim() ? (
-            <button
-              type="submit"
-              aria-label="Send comment"
-              className="w-10 h-10 rounded-full bg-[#E11D48] hover:bg-[#BE123C] text-white flex items-center justify-center shrink-0 cursor-pointer"
-            >
-              <SendHorizontal className="w-4 h-4" />
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => {
-                setText('Bahut badhiya video hai! ');
-                inputRef.current?.focus();
-              }}
-              aria-label="Quick thanks"
-              className="w-10 h-10 rounded-full bg-[#222222] hover:bg-[#333333] text-white flex items-center justify-center shrink-0 cursor-pointer"
-            >
-              <HeartHandshake className="w-5 h-5" />
-            </button>
+          {!currentUserEmail && (
+            <div className="grid grid-cols-2 gap-1.5">
+              <input
+                type="text"
+                value={guestName}
+                onChange={(e) => setGuestName(e.target.value)}
+                placeholder="Your Name"
+                className="h-8 px-3 rounded-full bg-[#1C1C1C] border border-white/10 text-xs text-white placeholder:text-[#9CA3AF] focus:outline-none focus:ring-1 focus:ring-white/30"
+              />
+              <input
+                type="email"
+                value={guestEmail}
+                onChange={(e) => setGuestEmail(e.target.value)}
+                placeholder="Email ID"
+                className="h-8 px-3 rounded-full bg-[#1C1C1C] border border-white/10 text-xs text-white placeholder:text-[#9CA3AF] focus:outline-none focus:ring-1 focus:ring-white/30"
+              />
+            </div>
           )}
+
+          <div className="flex items-center gap-2">
+            <input
+              ref={inputRef}
+              type="text"
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              placeholder="Comment..."
+              className="flex-1 h-10 px-4 rounded-full bg-[#222222] text-sm text-white placeholder:text-[#9CA3AF] focus:outline-none focus:ring-1 focus:ring-white/40"
+            />
+            {text.trim() ? (
+              <button
+                type="submit"
+                aria-label="Send comment"
+                className="w-10 h-10 rounded-full bg-[#E11D48] hover:bg-[#BE123C] text-white flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                <SendHorizontal className="w-4 h-4" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setText('Bahut badhiya video hai! ');
+                  inputRef.current?.focus();
+                }}
+                aria-label="Quick thanks"
+                className="w-10 h-10 rounded-full bg-[#222222] hover:bg-[#333333] text-white flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                <HeartHandshake className="w-5 h-5" />
+              </button>
+            )}
+          </div>
         </form>
       </div>
     </div>

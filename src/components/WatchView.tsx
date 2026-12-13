@@ -15,13 +15,15 @@ interface WatchViewProps {
   isLiked: boolean;
   isSubscribed: boolean;
   isSaved: boolean;
+  currentUserName?: string;
+  currentUserEmail?: string;
   onBack: () => void;
   onSelectVideo: (video: VideoItem) => void;
   onOpenChannel: (handle: string) => void;
   onToggleLike: (videoId: string) => void;
   onToggleSubscribe: (handle: string) => void;
   onToggleSave: (videoId: string) => void;
-  onAddComment: (videoId: string, text: string) => void;
+  onAddComment: (videoId: string, text: string, authorName?: string, authorEmail?: string) => void;
   onShare: (video: VideoItem) => void;
   onAdAction: (ad: LocalAd) => void;
   onCoinEarned: (videoId: string, amount: number) => void;
@@ -36,6 +38,8 @@ export function WatchView({
   isLiked,
   isSubscribed,
   isSaved,
+  currentUserName,
+  currentUserEmail,
   onBack,
   onSelectVideo,
   onOpenChannel,
@@ -135,12 +139,16 @@ export function WatchView({
             isSubscribed={isSubscribed}
             isSaved={isSaved}
             comments={video.comments}
+            currentUserName={currentUserName}
+            currentUserEmail={currentUserEmail}
             uiVisible={uiVisible}
             onToggleLike={() => onToggleLike(video.id)}
             onToggleSubscribe={() => onToggleSubscribe(video.handle)}
             onToggleSave={() => onToggleSave(video.id)}
             onShare={() => onShare(video)}
-            onAddComment={(text) => onAddComment(video.id, text)}
+            onAddComment={(text, authorName, authorEmail) =>
+              onAddComment(video.id, text, authorName, authorEmail)
+            }
             onOpenChannel={() => onOpenChannel(video.handle)}
           />
           {/* Mobile & Tablet Up Next inside same column so sticky video NEVER scrolls away while browsing videos below! */}

@@ -1,7 +1,6 @@
 import {
   Flame,
   Heart,
-  Maximize,
   MessageCircle,
   Play,
   Share2,
@@ -32,12 +31,14 @@ interface HomeFeedProps {
   likedIds: Set<string>;
   subscribedHandles: Set<string>;
   savedIds: Set<string>;
+  currentUserName?: string;
+  currentUserEmail?: string;
   uiVisible: boolean;
   onWatchVideo: (video: VideoItem) => void;
   onToggleLike: (videoId: string) => void;
   onToggleSubscribe: (handle: string) => void;
   onToggleSave: (videoId: string) => void;
-  onAddComment: (videoId: string, text: string) => void;
+  onAddComment: (videoId: string, text: string, authorName?: string, authorEmail?: string) => void;
   onOpenComments: (video: VideoItem) => void;
   onShareVideo: (video: VideoItem) => void;
   onAdAction: (ad: LocalAd) => void;
@@ -59,6 +60,8 @@ export function HomeFeed({
   likedIds,
   subscribedHandles,
   savedIds,
+  currentUserName,
+  currentUserEmail,
   uiVisible,
   onWatchVideo,
   onToggleLike,
@@ -251,12 +254,16 @@ export function HomeFeed({
             isSubscribed={subscribedHandles.has(activePinnedVideo.handle)}
             isSaved={savedIds.has(activePinnedVideo.id)}
             comments={activePinnedVideo.comments}
+            currentUserName={currentUserName}
+            currentUserEmail={currentUserEmail}
             uiVisible={uiVisible}
             onToggleLike={() => onToggleLike(activePinnedVideo.id)}
             onToggleSubscribe={() => onToggleSubscribe(activePinnedVideo.handle)}
             onToggleSave={() => onToggleSave(activePinnedVideo.id)}
             onShare={() => onShareVideo(activePinnedVideo)}
-            onAddComment={(text) => onAddComment(activePinnedVideo.id, text)}
+            onAddComment={(text, authorName, authorEmail) =>
+              onAddComment(activePinnedVideo.id, text, authorName, authorEmail)
+            }
             onOpenChannel={() => onOpenChannel(activePinnedVideo.handle)}
             onClosePlayer={() => {
               setTopPlayingId(null);
@@ -430,6 +437,8 @@ export function HomeFeed({
       {/* MOVIES Section — 10 Embedded Official YouTube Trailers */}
       <MoviesSection
         uiVisible={uiVisible}
+        currentUserName={currentUserName}
+        currentUserEmail={currentUserEmail}
         stopSignal={stopMovieSignal}
         onPinnedHeightChange={handleMoviePinnedHeight}
         onPlaybackStart={() => {

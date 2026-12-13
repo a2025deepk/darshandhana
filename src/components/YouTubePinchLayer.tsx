@@ -1107,64 +1107,28 @@ export function YouTubePinchEmbed({
           </button>
         </div>
 
-        {/* Center 10s Backward (⏪) + Play / Pause + 10s Forward (⏩) Buttons */}
-        <div className="relative flex items-center justify-center gap-5 sm:gap-7">
+        {/* Center Play / Pause Button (clean center; -10s & +10s are cleanly in the bottom down-screen bar) */}
+        <div className="relative flex items-center justify-center">
           {!settingsOpen && (
-            <>
-              <button
-                type="button"
-                data-interactive="true"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleSeekBy(-10);
-                }}
-                aria-label="Back 10 seconds"
-                title="10 second peeche"
-                className={`w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-black/60 hover:bg-black/80 border border-white/20 text-white shadow-xl backdrop-blur-sm flex flex-col items-center justify-center gap-0.5 transition-transform active:scale-90 cursor-pointer ${
-                  controlsVisible ? 'pointer-events-auto' : 'pointer-events-none'
-                }`}
-              >
-                <Rewind className="w-4 h-4 sm:w-5 sm:h-5 fill-white" />
-                <span className="font-mono-num text-[10px] font-extrabold leading-none">-10s</span>
-              </button>
-
-              <button
-                type="button"
-                data-interactive="true"
-                onClick={handleTogglePlayPause}
-                aria-label={isPlaying ? 'Pause video' : 'Play video'}
-                className={`w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-black/65 hover:bg-[#E11D48] text-white shadow-2xl backdrop-blur-sm flex items-center justify-center transition-transform active:scale-95 cursor-pointer ${
-                  controlsVisible ? 'pointer-events-auto' : 'pointer-events-none'
-                }`}
-              >
-                {isPlaying ? (
-                  <Pause className="w-7 h-7 fill-white" />
-                ) : (
-                  <Play className="w-7 h-7 fill-white ml-1" />
-                )}
-              </button>
-
-              <button
-                type="button"
-                data-interactive="true"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleSeekBy(10);
-                }}
-                aria-label="Forward 10 seconds"
-                title="10 second aage"
-                className={`w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-black/60 hover:bg-black/80 border border-white/20 text-white shadow-xl backdrop-blur-sm flex flex-col items-center justify-center gap-0.5 transition-transform active:scale-90 cursor-pointer ${
-                  controlsVisible ? 'pointer-events-auto' : 'pointer-events-none'
-                }`}
-              >
-                <FastForward className="w-4 h-4 sm:w-5 sm:h-5 fill-white" />
-                <span className="font-mono-num text-[10px] font-extrabold leading-none">+10s</span>
-              </button>
-            </>
+            <button
+              type="button"
+              data-interactive="true"
+              onClick={handleTogglePlayPause}
+              aria-label={isPlaying ? 'Pause video' : 'Play video'}
+              className={`w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-black/65 hover:bg-[#E11D48] text-white shadow-2xl backdrop-blur-sm flex items-center justify-center transition-transform active:scale-95 cursor-pointer ${
+                controlsVisible ? 'pointer-events-auto' : 'pointer-events-none'
+              }`}
+            >
+              {isPlaying ? (
+                <Pause className="w-7 h-7 fill-white" />
+              ) : (
+                <Play className="w-7 h-7 fill-white ml-1" />
+              )}
+            </button>
           )}
         </div>
 
-        {/* Bottom YouTube-Style Control Bar: Red Seek Bar + Play/Pause + 10s Back/Fwd + Sound + Rotate/Fullscreen */}
+        {/* Bottom YouTube-Style Control Bar: Red Seek Bar + Play/Pause/Sound + Down-Screen ⏪ -10s / +10s ⏩ */}
         <div
           data-interactive="true"
           onClick={(e) => e.stopPropagation()}
@@ -1185,48 +1149,20 @@ export function YouTubePinchEmbed({
             />
           )}
 
-          {/* Leave room on the right in Portrait mode so orange Full Screen button never overlaps */}
-          <div className={`flex items-center justify-between gap-2 text-white ${!isFullscreen ? 'pr-[118px]' : ''}`}>
+          {/* Row 1: Play/Pause, Mute, Timecode & Fullscreen Rotate */}
+          <div className="flex items-center justify-between gap-2 text-white">
             <div className="flex items-center gap-1">
               <button
                 type="button"
                 onClick={handleTogglePlayPause}
                 aria-label={isPlaying ? 'Pause' : 'Play'}
-                className="w-8 h-8 rounded-lg hover:bg-white/15 flex items-center justify-center cursor-pointer"
+                className="w-7 h-7 rounded-lg hover:bg-white/15 flex items-center justify-center cursor-pointer"
               >
                 {isPlaying ? (
                   <Pause className="w-4 h-4 fill-white" />
                 ) : (
                   <Play className="w-4 h-4 fill-white ml-0.5" />
                 )}
-              </button>
-
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleSeekBy(-10);
-                }}
-                aria-label="Back 10 seconds"
-                title="10s Back"
-                className="px-1.5 h-7 rounded-lg bg-white/10 hover:bg-white/25 flex items-center gap-0.5 cursor-pointer"
-              >
-                <Rewind className="w-3.5 h-3.5 fill-white" />
-                <span className="font-mono-num text-[10px] font-bold">10</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleSeekBy(10);
-                }}
-                aria-label="Forward 10 seconds"
-                title="10s Forward"
-                className="px-1.5 h-7 rounded-lg bg-white/10 hover:bg-white/25 flex items-center gap-0.5 cursor-pointer"
-              >
-                <span className="font-mono-num text-[10px] font-bold">10</span>
-                <FastForward className="w-3.5 h-3.5 fill-white" />
               </button>
 
               <button
@@ -1239,13 +1175,12 @@ export function YouTubePinchEmbed({
               </button>
 
               {duration > 0 && (
-                <span className="font-mono-num text-[10px] sm:text-[11px] font-semibold text-white/95 ml-0.5 whitespace-nowrap">
+                <span className="font-mono-num text-[11px] font-semibold text-white/95 ml-0.5 whitespace-nowrap">
                   {formatSeconds(currentTime)} / {formatSeconds(duration)}
                 </span>
               )}
             </div>
 
-            {/* Bottom-Right Rotate + 4-Corner Exit Fullscreen Button (visible cleanly in Fullscreen) */}
             {onToggleRotate && isFullscreen && (
               <div className="flex items-center gap-1">
                 <button
@@ -1256,7 +1191,7 @@ export function YouTubePinchEmbed({
                   }}
                   aria-label="Rotate back to Portrait"
                   title="Rotate back to Portrait"
-                  className="px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-[#E11D48] text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors"
+                  className="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-[#E11D48] text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors"
                 >
                   <RotateCw className="w-3.5 h-3.5" />
                   <span>Rotate</span>
@@ -1269,12 +1204,45 @@ export function YouTubePinchEmbed({
                   }}
                   aria-label="Exit Full Screen"
                   title="Exit Full Screen"
-                  className="w-9 h-9 rounded-lg hover:bg-white/15 text-white flex items-center justify-center cursor-pointer transition-transform active:scale-95"
+                  className="w-8 h-8 rounded-lg hover:bg-white/15 text-white flex items-center justify-center cursor-pointer transition-transform active:scale-95"
                 >
                   <FourCornerIcon isFullscreen={true} />
                 </button>
               </div>
             )}
+          </div>
+
+          {/* Row 2 (Down Screen): Clear Back (-10s ⏪) & Forward (+10s ⏩) Pill Buttons */}
+          <div className={`mt-2 flex items-center gap-2 ${!isFullscreen ? 'pr-[118px]' : ''}`}>
+            <button
+              type="button"
+              data-interactive="true"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleSeekBy(-10);
+              }}
+              aria-label="Back 10 seconds"
+              title="10 second peeche"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/75 hover:bg-white/25 border border-white/25 text-white text-xs font-extrabold shadow-md backdrop-blur-sm active:scale-95 transition-transform cursor-pointer"
+            >
+              <Rewind className="w-3.5 h-3.5 fill-white" />
+              <span className="font-mono-num">-10s</span>
+            </button>
+
+            <button
+              type="button"
+              data-interactive="true"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleSeekBy(10);
+              }}
+              aria-label="Forward 10 seconds"
+              title="10 second aage"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/75 hover:bg-white/25 border border-white/25 text-white text-xs font-extrabold shadow-md backdrop-blur-sm active:scale-95 transition-transform cursor-pointer"
+            >
+              <span className="font-mono-num">+10s</span>
+              <FastForward className="w-3.5 h-3.5 fill-white" />
+            </button>
           </div>
         </div>
       </div>

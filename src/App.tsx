@@ -65,6 +65,10 @@ import {
   saveVideoPermanentlyToServer,
 } from './services/publishedApi';
 import {
+  fetchLiveWeatherByCity,
+  fetchLiveWeatherByCoords,
+} from './services/liveWeatherApi';
+import {
   AppSettings,
   ClaimedOffer,
   CommentItem,
@@ -239,6 +243,8 @@ export default function App() {
 
   // Modals / Drawers
   const [weatherModalOpen, setWeatherModalOpen] = useState(false);
+  const [isWeatherLoading, setIsWeatherLoading] = useState(false);
+  const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
   const [commentVideoId, setCommentVideoId] = useState<string | null>(null);
   const [shareVideo, setShareVideo] = useState<VideoItem | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -283,6 +289,67 @@ export default function App() {
     const t = window.setTimeout(() => setToastMessage(null), 2800);
     return () => window.clearTimeout(t);
   }, [toastMessage]);
+
+  // Listen for Google Maps Platform Demo Key quota exhaustion events
+  useEffect(() => {
+    const handleQuota = () => setGmpQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', handleQuota);
+    return () => window.removeEventListener('gmp-quota-exceeded', handleQuota);
+  }, []);
+
+  // Automatic Live Weather startup load + 10-minute background refresh
+  const weatherRef = useRef<WeatherState>(weather);
+  useEffect(() => {
+    weatherRef.current = weather;
+  }, [weather]);
+
+  useEffect(() => {
+    let active = true;
+
+    const refreshLiveWeather = async (allowManualOverride = false) => {
+      const current = weatherRef.current;
+      if (!allowManualOverride && current.updatedAt === 'Manual override') return;
+      if (document.visibilityState === 'hidden') return;
+
+      setIsWeatherLoading(true);
+      try {
+        const res =
+          typeof current.lat === 'number' && typeof current.lng === 'number'
+            ? await fetchLiveWeatherByCoords(current.lat, current.lng, {
+                cityHint: current.city,
+                includeForecast: false,
+              })
+            : await fetchLiveWeatherByCity(current.city || 'Kaua Kol', {
+                includeForecast: false,
+              });
+        if (!active || !res.weather) return;
+        setWeather((prev) => ({
+          ...res.weather!,
+          forecast: res.weather!.forecast ?? prev.forecast,
+        }));
+      } finally {
+        if (active) setIsWeatherLoading(false);
+      }
+    };
+
+    const initial = weatherRef.current;
+    const isStale =
+      !initial.isLive ||
+      !initial.lastFetchedMs ||
+      Date.now() - initial.lastFetchedMs > 10 * 60 * 1000;
+    if (isStale && initial.updatedAt !== 'Manual override') {
+      void refreshLiveWeather(true);
+    }
+
+    const intervalId = window.setInterval(() => {
+      void refreshLiveWeather(false);
+    }, 10 * 60 * 1000);
+
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+    };
+  }, []);
 
   const isFirebaseOwner = Boolean(
     authUser?.emailVerified &&
@@ -781,14 +848,25 @@ export default function App() {
   );
 
   const handleAddComment = useCallback(
-    (videoId: string, text: string) => {
+    (videoId: string, text: string, customName?: string, customEmail?: string) => {
       const activeUserChannel = userChannels.find((c) => c.id === activeChannelId);
-      const authorName = activeUserChannel?.name || 'DarshanDhana Viewer';
-      const authorHandle = activeUserChannel?.handle || '@darshandhana_viewer';
+      const authorName =
+        customName?.trim() ||
+        authUser?.displayName?.trim() ||
+        activeUserChannel?.name ||
+        'DarshanDhana User';
+      const authorEmail =
+        customEmail?.trim() ||
+        authUser?.email?.trim() ||
+        activeUserChannel?.email?.trim() ||
+        '';
+      const authorHandle =
+        authorEmail || activeUserChannel?.handle || '@darshandhana_user';
       const newComment: CommentItem = {
         id: `c-${Date.now()}`,
         author: authorName,
         handle: authorHandle,
+        email: authorEmail || undefined,
         text,
         timeAgo: 'Just now',
         likes: 1,
@@ -1584,11 +1662,30 @@ export default function App() {
     >
       {launchSplashOverlay}
 
-      {/* Top Bar: Back Button, DarshanDhana Brand, Search, Manual City Weather, Google Login */}
+      {/* Google Maps Platform Quota Notice (Demo Key Defense) */}
+      {gmpQuotaExceeded && (
+        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+          <span>
+            Google Maps Platform quota reached. If you are the app owner, visit{' '}
+            <a
+              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline font-semibold text-amber-950 hover:text-amber-800"
+            >
+              maps developer site
+            </a>{' '}
+            for instructions to update your account.
+          </span>
+        </div>
+      )}
+
+      {/* Top Bar: Back Button, DarshanDhana Brand, Search, Live Weather, Google Login */}
       <TopBar
         uiVisible={uiVisible}
         coins={coins}
         weather={weather}
+        isWeatherLoading={isWeatherLoading}
         searchQuery={searchQuery}
         canGoBack={canGoBack}
         isOwnerActive={activeTab === 'owner'}
@@ -1705,6 +1802,16 @@ export default function App() {
             isLiked={likedIds.has(watchingVideo.id)}
             isSubscribed={subscribedHandles.has(watchingVideo.handle)}
             isSaved={savedIds.has(watchingVideo.id)}
+            currentUserName={
+              authUser?.displayName ||
+              userChannels.find((c) => c.id === activeChannelId)?.name ||
+              ''
+            }
+            currentUserEmail={
+              authUser?.email ||
+              userChannels.find((c) => c.id === activeChannelId)?.email ||
+              ''
+            }
             onBack={() => handleGoBack(false)}
             onSelectVideo={handleWatchVideo}
             onOpenChannel={handleOpenChannel}
@@ -1734,6 +1841,16 @@ export default function App() {
             likedIds={likedIds}
             subscribedHandles={subscribedHandles}
             savedIds={savedIds}
+            currentUserName={
+              authUser?.displayName ||
+              userChannels.find((c) => c.id === activeChannelId)?.name ||
+              ''
+            }
+            currentUserEmail={
+              authUser?.email ||
+              userChannels.find((c) => c.id === activeChannelId)?.email ||
+              ''
+            }
             uiVisible={uiVisible}
             onWatchVideo={handleWatchVideo}
             onToggleLike={handleToggleLike}
@@ -1865,13 +1982,17 @@ export default function App() {
         </div>
       )}
 
-      {/* Manual City Weather Modal */}
+      {/* Live Weather Modal */}
       <WeatherModal
         isOpen={weatherModalOpen}
         weather={weather}
-        onSave={(next) => {
+        onSave={(next, silent) => {
           setWeather(next);
-          showToast(`Weather updated: ${next.city} (${next.tempC}°C ${next.condition})`);
+          if (!silent) {
+            showToast(
+              `Live Weather: ${next.city} (${next.tempC}°C ${next.description || next.condition})`
+            );
+          }
         }}
         onClose={() => setWeatherModalOpen(false)}
       />
@@ -1879,6 +2000,16 @@ export default function App() {
       {/* Comments Drawer */}
       <CommentsDrawer
         video={commentVideo}
+        currentUserName={
+          authUser?.displayName ||
+          userChannels.find((c) => c.id === activeChannelId)?.name ||
+          ''
+        }
+        currentUserEmail={
+          authUser?.email ||
+          userChannels.find((c) => c.id === activeChannelId)?.email ||
+          ''
+        }
         onClose={() => setCommentVideoId(null)}
         onAddComment={handleAddComment}
       />

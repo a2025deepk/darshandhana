@@ -1,4 +1,4 @@
-import { LogIn, Search, X } from 'lucide-react';
+import { LogIn, RefreshCw, Search, X } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { WeatherState } from '../types';
 import { WeatherIcon } from './WeatherIcon';
@@ -13,6 +13,7 @@ interface TopBarProps {
   uiVisible: boolean;
   coins: number;
   weather: WeatherState;
+  isWeatherLoading?: boolean;
   searchQuery: string;
   canGoBack: boolean;
   isOwnerActive: boolean;
@@ -32,6 +33,7 @@ interface TopBarProps {
 export function TopBar({
   uiVisible,
   weather,
+  isWeatherLoading = false,
   searchQuery,
   authUser,
   onSignIn,
@@ -144,17 +146,44 @@ export function TopBar({
               <Search className="w-4 h-4" />
             </button>
 
-            {/* Manual City Weather Widget */}
+            {/* Live City Weather Widget */}
             <button
               type="button"
               onClick={onOpenWeather}
-              title="Set your city & weather manually"
+              title={
+                weather.isLive
+                  ? `Live Weather (${weather.updatedAt}) — tap for GPS & forecast`
+                  : 'Live Weather — tap for GPS & forecast'
+              }
               className="flex items-center gap-1.5 min-h-[38px] px-2.5 py-1 rounded-xl bg-[#FFE4E8] hover:bg-[#FECDD3] border border-[#FDA4AF]/70 transition-colors text-left cursor-pointer"
             >
-              <WeatherIcon condition={weather.condition} className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
-              <div className="leading-tight max-w-[78px] sm:max-w-[120px]">
-                <div className="text-[10px] sm:text-xs font-bold text-[#4C0519] truncate">
-                  {weather.city}
+              <span className="relative shrink-0 flex items-center justify-center">
+                {isWeatherLoading ? (
+                  <RefreshCw className="w-4 h-4 sm:w-5 sm:h-5 text-[#BE123C] animate-spin" />
+                ) : weather.iconUrl ? (
+                  <img
+                    src={weather.iconUrl}
+                    alt={weather.condition}
+                    className="w-5 h-5 object-contain"
+                    onError={(e) => {
+                      e.currentTarget.style.display = 'none';
+                    }}
+                  />
+                ) : (
+                  <WeatherIcon condition={weather.condition} className="w-4 h-4 sm:w-5 sm:h-5" />
+                )}
+                {weather.isLive && !isWeatherLoading && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-500 ring-1 ring-white animate-pulse"
+                  />
+                )}
+              </span>
+              <div className="leading-tight max-w-[82px] sm:max-w-[126px]">
+                <div className="flex items-center gap-1">
+                  <span className="text-[10px] sm:text-xs font-bold text-[#4C0519] truncate">
+                    {weather.city}
+                  </span>
                 </div>
                 <div className="font-mono-num text-[10px] sm:text-[11px] font-semibold text-[#881337] whitespace-nowrap">
                   {weather.tempC}°C {weather.condition}
