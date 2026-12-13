@@ -84,10 +84,10 @@ const SUB_FILTERS: Record<YouTubeSectionId, Array<{ id: string; label: string }>
     { id: 'facts', label: 'Science Facts' },
   ],
   movie_trailers: [
-    { id: 'all', label: 'CC Short Films' },
-    { id: 'bollywood', label: 'India 4K Stock' },
-    { id: 'south', label: '3D Animation' },
-    { id: 'hollywood', label: 'Public Domain' },
+    { id: 'all', label: 'Pexels Cinema' },
+    { id: 'india_stock', label: 'Scenic 4K Stock' },
+    { id: 'south', label: '3D Visuals' },
+    { id: 'hollywood', label: 'Sunset & Coast' },
   ],
   all_trailers: [
     { id: 'all', label: 'All 4K Free' },
@@ -186,14 +186,14 @@ export function youtubeSectionItemToVideoItem(item: YouTubeSectionItem): VideoIt
           : '#D97706';
 
   return {
-    id: item.id || `mk-${item.section}-${item.videoId}`,
+    id: item.id || `px-${item.section}-${item.videoId}`,
     format: item.section === 'shorts' ? 'short' : 'full',
     title: item.title,
-    handle: `@${handleSlug || 'freestock'}`,
+    handle: `@${handleSlug || 'pexels_pixabay'}`,
     channelName: cleanChannel,
     subscribers: 0,
-    caption: `${item.title} — ${cleanChannel} (${item.subTag} · 100% No Watermark · Free)`,
-    hashtags: ['#NoWatermark', '#NoCopyright', '#DarshanDhana'],
+    caption: `${item.title} — ${cleanChannel} (${item.subTag} · 100% Pixabay / Pexels Free)`,
+    hashtags: ['#Pexels', '#Pixabay', '#NoCopyright'],
     category: categoryLabel,
     durationSec: item.section === 'shorts' ? 15 : 22,
     durationLabel: item.durationLabel || item.subTag,
@@ -205,7 +205,7 @@ export function youtubeSectionItemToVideoItem(item: YouTubeSectionItem): VideoIt
     audioUrl: item.audioUrl,
     avatarBg,
     avatarInitials: initials,
-    publishedAt: item.timeAgo || 'No Watermark · Free',
+    publishedAt: item.timeAgo || 'Pexels / Pixabay Free',
     sceneTone: 'sunset',
     coinReward: 0,
     moderationStatus: 'approved',

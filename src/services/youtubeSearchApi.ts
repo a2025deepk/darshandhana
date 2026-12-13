@@ -1,5 +1,5 @@
 import { VideoItem } from '../types';
-import { hasCopyrightRisk } from '../utils/copyrightGuard';
+import { hasCopyrightRisk, isAllowedStockOrUserVideo } from '../utils/copyrightGuard';
 
 interface RawStockSearchItem {
   id?: string;
@@ -14,7 +14,7 @@ interface RawStockSearchItem {
 }
 
 /**
- * Searches 100% Watermark-Free, Copyright-Free HD MP4 stock videos (ZERO YouTube watermarks).
+ * Searches 100% Pixabay & Pexels Watermark-Free HD MP4 stock videos (ZERO T-Series, Bollywood, or YouTube).
  */
 export async function searchLiveYouTubeVideos(query: string): Promise<VideoItem[]> {
   const cleaned = query.trim().slice(0, 80);
@@ -33,9 +33,9 @@ export async function searchLiveYouTubeVideos(query: string): Promise<VideoItem[
     for (const item of rawItems) {
       const videoUrl = String(item.videoUrl || '').trim();
       const title = String(item.title || '').trim();
-      const channelName = String(item.channelName || 'DarshanDhana Free Stock').trim();
-      if (!videoUrl || /(?:youtube\.com|youtu\.be)/i.test(videoUrl)) continue;
-      if (!title || hasCopyrightRisk([title, channelName])) continue;
+      const channelName = String(item.channelName || 'Pexels Free Video').trim();
+      if (!videoUrl || !isAllowedStockOrUserVideo({ id: item.id, videoUrl })) continue;
+      if (!title || hasCopyrightRisk([title, channelName, videoUrl])) continue;
 
       const handleSlug = channelName
         .toLowerCase()
@@ -47,17 +47,17 @@ export async function searchLiveYouTubeVideos(query: string): Promise<VideoItem[
           .filter(Boolean)
           .slice(0, 2)
           .map((w) => w[0]?.toUpperCase() || '')
-          .join('') || 'DD';
+          .join('') || 'PX';
 
       mapped.push({
-        id: item.id || `mk-search-${item.videoId || mapped.length}`,
+        id: item.id || `px-search-${item.videoId || mapped.length}`,
         format: 'full',
         title,
-        handle: `@${handleSlug || 'freestock'}`,
+        handle: `@${handleSlug || 'pexels_pixabay'}`,
         channelName,
         subscribers: 0,
-        caption: `${title} — 100% Watermark-Free & No Copyright`,
-        hashtags: ['#NoWatermark', '#NoCopyright', '#FreeStock'],
+        caption: `${title} — 100% Pixabay / Pexels Free Stock`,
+        hashtags: ['#Pexels', '#Pixabay', '#NoCopyright'],
         category: 'Free Stock',
         durationSec: 18,
         durationLabel: item.durationLabel || 'HD Free',
@@ -69,7 +69,7 @@ export async function searchLiveYouTubeVideos(query: string): Promise<VideoItem[
         audioUrl: item.audioUrl || undefined,
         avatarBg: '#10B981',
         avatarInitials: initials,
-        publishedAt: item.timeAgo || 'No Watermark · Free',
+        publishedAt: item.timeAgo || 'Pixabay / Pexels Free',
         sceneTone: 'sunset',
         coinReward: 0,
         moderationStatus: 'approved',

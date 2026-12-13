@@ -1,4 +1,4 @@
-import { searchWatermarkFreeVideos, StockSectionVideoItem } from '../_mixkit';
+import { searchWatermarkFreeVideos, StockSectionVideoItem } from '../_stockMedia';
 
 interface ServerlessReq {
   method?: string;
@@ -12,7 +12,11 @@ interface ServerlessRes {
 
 const searchCache = new Map<
   string,
-  { expiresAt: number; items: StockSectionVideoItem[]; provider: 'mixkit-free' | 'mixkit-curated' }
+  {
+    expiresAt: number;
+    items: StockSectionVideoItem[];
+    provider: 'pexels-pixabay-live' | 'pexels-pixabay-curated';
+  }
 >();
 const CACHE_TTL_MS = 5 * 60 * 1000;
 
@@ -36,10 +40,11 @@ export default async function handler(req: ServerlessReq, res: ServerlessRes) {
         provider: 'none',
         copyrightFreeOnly: true,
         watermarkFree: true,
+        sources: ['pexels', 'pixabay'],
       });
     }
 
-    const cacheKey = `mk:${q.toLowerCase()}`;
+    const cacheKey = `px:${q.toLowerCase()}`;
     const cached = searchCache.get(cacheKey);
     if (cached && cached.expiresAt > Date.now()) {
       res.setHeader('Cache-Control', 'no-store');
@@ -49,6 +54,7 @@ export default async function handler(req: ServerlessReq, res: ServerlessRes) {
         provider: cached.provider,
         copyrightFreeOnly: true,
         watermarkFree: true,
+        sources: ['pexels', 'pixabay'],
       });
     }
 
@@ -73,11 +79,12 @@ export default async function handler(req: ServerlessReq, res: ServerlessRes) {
       provider: result.provider,
       copyrightFreeOnly: true,
       watermarkFree: true,
+      sources: ['pexels', 'pixabay'],
     });
   } catch (err) {
-    console.error('Watermark-free video search failed:', err);
+    console.error('Pexels/Pixabay search proxy failed:', err);
     return res.status(500).json({
-      error: 'Unable to search watermark-free videos right now',
+      error: 'Unable to search Pixabay/Pexels videos right now',
       items: [],
     });
   }

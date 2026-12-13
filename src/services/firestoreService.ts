@@ -22,6 +22,12 @@ import {
 } from '../firebase';
 import { ASSET_IMAGES, extractYouTubeId } from '../data/initialData';
 import {
+  hasCopyrightRisk,
+  hasYouTubeWatermark,
+  isAllowedStockOrUserVideo,
+  isLegacyCopyrightedVideoId,
+} from '../utils/copyrightGuard';
+import {
   AppSettings,
   ClaimedOffer,
   CommentItem,
@@ -131,7 +137,26 @@ export function subscribePublicVideos(
           };
           return item;
         })
-        .filter((v) => isAdmin || v.moderationStatus !== 'rejected')
+        .filter((v) => {
+          if (!isAdmin && v.moderationStatus === 'rejected') return false;
+          if (isLegacyCopyrightedVideoId(v.id)) return false;
+          if (hasYouTubeWatermark(v)) return false;
+          if (!isAllowedStockOrUserVideo(v)) return false;
+          if (
+            hasCopyrightRisk([
+              v.title,
+              v.channelName,
+              v.handle,
+              v.caption,
+              v.category,
+              v.hashtags.join(' '),
+              v.videoUrl,
+            ])
+          ) {
+            return false;
+          }
+          return true;
+        })
         .sort((a, b) => b._createdMs - a._createdMs)
         .map(({ _createdMs: _unused, ...video }) => video);
       onData(items);

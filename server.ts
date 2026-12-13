@@ -5,12 +5,12 @@ import { fileURLToPath } from 'node:url';
 import {
   fetchWatermarkFreeSectionVideos,
   fetchWatermarkFreeSongs,
+  normalizeSongMood,
   searchWatermarkFreeVideos,
   StockSectionId,
   StockSectionVideoItem,
   StockSongItem,
-  StockSongMood,
-} from './api/_mixkit.ts';
+} from './api/_stockMedia.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1612,26 +1612,24 @@ async function startServer() {
     }
   }
 
-  const mixkitSongsCache = new Map<
+  const stockSongsCache = new Map<
     string,
-    { expiresAt: number; songs: StockSongItem[]; provider: 'mixkit-free' | 'mixkit-curated' }
+    { expiresAt: number; songs: StockSongItem[]; provider: 'pexels-pixabay-curated' }
   >();
 
   app.get('/api/songs/search', async (req: Request, res: Response) => {
     try {
       const rawMood =
         typeof req.query.mood === 'string' ? req.query.mood.trim().toLowerCase() : 'trending';
-      const mood: StockSongMood = ALLOWED_SONG_MOODS.has(rawMood as ServerSongMood)
-        ? (rawMood as StockSongMood)
-        : 'trending';
+      const mood = normalizeSongMood(rawMood);
       const userQuery =
         typeof req.query.q === 'string'
           ? req.query.q.replace(/[\x00-\x1F\x7F]/g, '').trim().slice(0, 80)
           : '';
       const forceRefresh = req.query.force === '1';
 
-      const cacheKey = `mk:${mood}:${userQuery.toLowerCase()}`;
-      const cached = mixkitSongsCache.get(cacheKey);
+      const cacheKey = `px:${mood}:${userQuery.toLowerCase()}`;
+      const cached = stockSongsCache.get(cacheKey);
 
       if (!forceRefresh && cached && cached.expiresAt > Date.now()) {
         res.setHeader('Cache-Control', 'no-store');
@@ -1642,6 +1640,7 @@ async function startServer() {
           query: userQuery,
           copyrightFreeOnly: true,
           watermarkFree: true,
+          sources: ['pexels', 'pixabay'],
         });
         return;
       }
@@ -1653,11 +1652,11 @@ async function startServer() {
       });
 
       if (result.songs.length > 0) {
-        if (mixkitSongsCache.size >= 50) {
-          const oldestKey = mixkitSongsCache.keys().next().value;
-          if (oldestKey) mixkitSongsCache.delete(oldestKey);
+        if (stockSongsCache.size >= 50) {
+          const oldestKey = stockSongsCache.keys().next().value;
+          if (oldestKey) stockSongsCache.delete(oldestKey);
         }
-        mixkitSongsCache.set(cacheKey, {
+        stockSongsCache.set(cacheKey, {
           expiresAt: Date.now() + NEWS_CACHE_TTL_MS,
           songs: result.songs,
           provider: result.provider,
@@ -1672,6 +1671,7 @@ async function startServer() {
         query: userQuery,
         copyrightFreeOnly: true,
         watermarkFree: true,
+        sources: ['pexels', 'pixabay'],
       });
     } catch (err) {
       console.error('Watermark-free songs proxy failed:', err);
@@ -1947,9 +1947,13 @@ async function startServer() {
     }
   }
 
-  const mixkitSectionCache = new Map<
+  const stockSectionCache = new Map<
     string,
-    { expiresAt: number; items: StockSectionVideoItem[]; provider: 'mixkit-free' | 'mixkit-curated' }
+    {
+      expiresAt: number;
+      items: StockSectionVideoItem[];
+      provider: 'pexels-pixabay-live' | 'pexels-pixabay-curated';
+    }
   >();
 
   app.get('/api/youtube/sections', async (req: Request, res: Response) => {
@@ -1975,8 +1979,8 @@ async function startServer() {
           : 1;
       const forceRefresh = req.query.force === '1';
 
-      const cacheKey = `mk:${section}:${sub}:p${page}:${userQuery.toLowerCase()}`;
-      const cached = mixkitSectionCache.get(cacheKey);
+      const cacheKey = `px:${section}:${sub}:p${page}:${userQuery.toLowerCase()}`;
+      const cached = stockSectionCache.get(cacheKey);
 
       if (!forceRefresh && cached && cached.expiresAt > Date.now()) {
         res.setHeader('Cache-Control', 'no-store');
@@ -1987,6 +1991,7 @@ async function startServer() {
           provider: cached.provider,
           copyrightFreeOnly: true,
           watermarkFree: true,
+          sources: ['pexels', 'pixabay'],
         });
         return;
       }
@@ -2000,11 +2005,11 @@ async function startServer() {
       });
 
       if (result.items.length > 0) {
-        if (mixkitSectionCache.size >= 80) {
-          const oldestKey = mixkitSectionCache.keys().next().value;
-          if (oldestKey) mixkitSectionCache.delete(oldestKey);
+        if (stockSectionCache.size >= 80) {
+          const oldestKey = stockSectionCache.keys().next().value;
+          if (oldestKey) stockSectionCache.delete(oldestKey);
         }
-        mixkitSectionCache.set(cacheKey, {
+        stockSectionCache.set(cacheKey, {
           expiresAt: Date.now() + NEWS_CACHE_TTL_MS,
           items: result.items,
           provider: result.provider,
@@ -2019,17 +2024,22 @@ async function startServer() {
         provider: result.provider,
         copyrightFreeOnly: true,
         watermarkFree: true,
+        sources: ['pexels', 'pixabay'],
       });
     } catch (err) {
-      console.error('Watermark-free section proxy failed:', err);
-      res.status(500).json({ error: 'Unable to load watermark-free videos right now', items: [] });
+      console.error('Pexels/Pixabay section proxy failed:', err);
+      res.status(500).json({ error: 'Unable to load Pixabay/Pexels videos right now', items: [] });
     }
   });
 
-  // UNIVERSAL 100% WATERMARK-FREE & COPYRIGHT-FREE VIDEO SEARCH (/api/youtube/search?q=...)
-  const mixkitSearchCache = new Map<
+  // UNIVERSAL 100% PIXABAY & PEXELS WATERMARK-FREE VIDEO SEARCH (/api/youtube/search?q=...)
+  const stockSearchCache = new Map<
     string,
-    { expiresAt: number; items: StockSectionVideoItem[]; provider: 'mixkit-free' | 'mixkit-curated' }
+    {
+      expiresAt: number;
+      items: StockSectionVideoItem[];
+      provider: 'pexels-pixabay-live' | 'pexels-pixabay-curated';
+    }
   >();
 
   app.get('/api/youtube/search', async (req: Request, res: Response) => {
@@ -2046,12 +2056,13 @@ async function startServer() {
           provider: 'none',
           copyrightFreeOnly: true,
           watermarkFree: true,
+          sources: ['pexels', 'pixabay'],
         });
         return;
       }
 
-      const cacheKey = `mk:${q.toLowerCase()}`;
-      const cached = mixkitSearchCache.get(cacheKey);
+      const cacheKey = `px:${q.toLowerCase()}`;
+      const cached = stockSearchCache.get(cacheKey);
 
       if (cached && cached.expiresAt > Date.now()) {
         res.setHeader('Cache-Control', 'no-store');
@@ -2061,6 +2072,7 @@ async function startServer() {
           provider: cached.provider,
           copyrightFreeOnly: true,
           watermarkFree: true,
+          sources: ['pexels', 'pixabay'],
         });
         return;
       }
@@ -2068,11 +2080,11 @@ async function startServer() {
       const result = await searchWatermarkFreeVideos(q, 16);
 
       if (result.items.length > 0) {
-        if (mixkitSearchCache.size >= 80) {
-          const oldest = mixkitSearchCache.keys().next().value;
-          if (oldest) mixkitSearchCache.delete(oldest);
+        if (stockSearchCache.size >= 80) {
+          const oldest = stockSearchCache.keys().next().value;
+          if (oldest) stockSearchCache.delete(oldest);
         }
-        mixkitSearchCache.set(cacheKey, {
+        stockSearchCache.set(cacheKey, {
           expiresAt: Date.now() + 5 * 60 * 1000,
           items: result.items,
           provider: result.provider,

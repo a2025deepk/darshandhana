@@ -17,7 +17,11 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { formatCompactCount } from '../data/initialData';
 import { FreeSoundTrack } from '../services/royaltyFreeAudio';
 import { LocalAd, VideoItem } from '../types';
-import { hasCopyrightRisk, hasYouTubeWatermark } from '../utils/copyrightGuard';
+import {
+  hasCopyrightRisk,
+  hasYouTubeWatermark,
+  isAllowedStockOrUserVideo,
+} from '../utils/copyrightGuard';
 import { FreeSoundLibraryModal } from './FreeSoundLibraryModal';
 import { LocalAdBanner } from './LocalAdBanner';
 import { VideoPlayerSurface } from './VideoPlayerSurface';
@@ -59,13 +63,22 @@ export function ShortsFeed({
   onAdAction,
   onCoinEarned,
 }: ShortsFeedProps) {
-  // Defensive Shorts scrub: block any YouTube-watermarked or copyrighted item before rendering
+  // Defensive Shorts scrub: allow ONLY Pixabay, Pexels, or user uploads — zero T-Series / Bollywood / YouTube
   const shorts = useMemo(
     () =>
       rawShorts.filter(
         (s) =>
           !hasYouTubeWatermark(s) &&
-          !hasCopyrightRisk([s.title, s.channelName, s.caption, s.handle])
+          isAllowedStockOrUserVideo(s) &&
+          !hasCopyrightRisk([
+            s.title,
+            s.channelName,
+            s.caption,
+            s.handle,
+            s.category,
+            s.hashtags.join(' '),
+            s.videoUrl,
+          ])
       ),
     [rawShorts]
   );
@@ -194,7 +207,7 @@ export function ShortsFeed({
             <div className="flex items-center gap-2 min-w-0">
               <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
               <span className="text-xs font-extrabold truncate">
-                Shorts · No Watermark · No Copyright
+                Shorts · Pixabay &amp; Pexels · No Copyright
               </span>
             </div>
             <button

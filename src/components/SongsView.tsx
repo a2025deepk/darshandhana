@@ -25,13 +25,13 @@ interface SongsViewProps {
   onToast: (msg: string) => void;
 }
 
-const SAVED_SONGS_STORAGE_KEY = 'darshandhana_saved_songs_v2';
+const SAVED_SONGS_STORAGE_KEY = 'darshandhana_saved_songs_v3';
 
 const SONG_MOODS: Array<{ id: SongMood; label: string }> = [
   { id: 'trending', label: 'Trending Free' },
   { id: 'lofi', label: 'Lo-Fi / Chill' },
-  { id: 'bollywood', label: 'Indian Flute' },
-  { id: 'bhojpuri', label: 'Folk Acoustic' },
+  { id: 'flute', label: 'Indian Flute' },
+  { id: 'folk', label: 'Folk Acoustic' },
   { id: 'bhakti', label: 'Peace / Bhakti' },
   { id: 'romantic', label: 'Soft Piano' },
   { id: 'punjabi', label: 'Workout Beats' },

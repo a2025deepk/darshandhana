@@ -1,9 +1,9 @@
-export type TabId = 'home' | 'shorts' | 'songs' | 'news' | 'create' | 'shop' | 'profile' | 'owner';
+export type TabId = 'home' | 'shorts' | 'songs' | 'create' | 'shop' | 'profile' | 'owner';
 
 export type SongMood =
   | 'trending'
-  | 'bollywood'
-  | 'bhojpuri'
+  | 'flute'
+  | 'folk'
   | 'bhakti'
   | 'punjabi'
   | 'romantic'

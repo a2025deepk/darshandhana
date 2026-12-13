@@ -1,4 +1,4 @@
-import { Bot, Clapperboard, Home, Music, Newspaper, Plus, ShoppingBag, User } from 'lucide-react';
+import { Bot, Clapperboard, Home, Music, Plus, ShoppingBag, User } from 'lucide-react';
 import { TabId } from '../types';
 
 interface NavigationChromeProps {
@@ -18,7 +18,6 @@ const MOBILE_NAV_ITEMS: Array<{
   { id: 'home', label: 'Home', icon: Home },
   { id: 'shorts', label: 'Shorts', icon: Clapperboard },
   { id: 'songs', label: 'Songs', icon: Music },
-  { id: 'news', label: 'News', icon: Newspaper },
   { id: 'create', label: 'Create', icon: Plus },
   { id: 'shop', label: 'Shop', icon: ShoppingBag },
   { id: 'profile', label: 'Channel', icon: User },
@@ -109,7 +108,7 @@ export function NavigationChrome({
               : 'w-auto ml-auto rounded-full'
           }`}
         >
-          {/* Horizontally Scrollable Bottom Navigation Buttons: Home, Shorts, Songs, News, Create... */}
+          {/* Horizontally Scrollable Bottom Navigation Buttons: Home, Shorts, Songs, Create, Shop, Channel */}
           {showButtons && (
             <div className="flex-1 min-w-0 flex items-center gap-1 overflow-x-auto no-scrollbar scroll-smooth touch-pan-x snap-x px-1">
               {MOBILE_NAV_ITEMS.map((item) => {

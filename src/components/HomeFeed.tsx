@@ -365,7 +365,7 @@ export function HomeFeed({
                 Free Search: &ldquo;{searchQuery.trim()}&rdquo;
               </h2>
               <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-400/40 text-[10px] font-extrabold text-emerald-300 shrink-0">
-                100% No Watermark · Free
+                100% Pixabay / Pexels · Free
               </span>
               {isSearchingLive && (
                 <Loader2 className="w-4 h-4 animate-spin text-[#FB7185] shrink-0" />
@@ -754,34 +754,34 @@ export function HomeFeed({
                             >
                               <span
                                 className={`font-mono-num text-[11px] font-bold text-white backdrop-blur-sm px-2.5 py-1 rounded-lg ${
-                                  video.id.startsWith('mk-song-')
+                                  video.id.startsWith('px-song-')
                                     ? 'bg-purple-600/95'
-                                    : video.id.startsWith('mk-shorts-')
+                                    : video.id.startsWith('px-shorts-')
                                       ? 'bg-rose-600/95'
-                                      : video.id.startsWith('mk-movie_trailers-')
+                                      : video.id.startsWith('px-movie_trailers-')
                                         ? 'bg-fuchsia-700/95'
-                                        : video.id.startsWith('mk-all_trailers-')
+                                        : video.id.startsWith('px-all_trailers-')
                                           ? 'bg-blue-600/95'
-                                          : video.id.startsWith('mk-shayari-')
+                                          : video.id.startsWith('px-shayari-')
                                             ? 'bg-amber-600/95'
                                             : 'bg-emerald-700/85'
                                 }`}
                               >
-                                {video.id.startsWith('mk-song-')
+                                {video.id.startsWith('px-song-')
                                   ? `FREE MUSIC · ${video.channelName}`
-                                  : video.id.startsWith('mk-shorts-')
-                                    ? `FREE SHORT · ${video.channelName}`
-                                    : video.id.startsWith('mk-movie_trailers-')
+                                  : video.id.startsWith('px-shorts-')
+                                    ? `PIXABAY / PEXELS · ${video.channelName}`
+                                    : video.id.startsWith('px-movie_trailers-')
                                       ? `FREE CINEMA · ${video.channelName}`
-                                      : video.id.startsWith('mk-all_trailers-')
+                                      : video.id.startsWith('px-all_trailers-')
                                         ? `NATURE & TECH · ${video.channelName}`
-                                        : video.id.startsWith('mk-shayari-')
+                                        : video.id.startsWith('px-shayari-')
                                           ? `FREE SHAYARI · ${video.channelName}`
-                                          : `${video.category} · ${video.durationLabel} · No Watermark`}
+                                          : `${video.category} · ${video.durationLabel} · Free Stock`}
                               </span>
 
                               <span className="font-mono-num text-[11px] font-bold text-rose-100 bg-black/55 backdrop-blur-sm px-2.5 py-1 rounded-lg">
-                                {video.id.startsWith('mk-')
+                                {video.id.startsWith('px-')
                                   ? video.publishedAt
                                   : `${formatCompactCount(video.views)} views`}
                               </span>
@@ -889,10 +889,7 @@ export function HomeFeed({
                                       ·
                                     </span>
                                     <span className="font-mono-num text-[11px] font-medium text-rose-100/95 whitespace-nowrap">
-                                      {video.id.startsWith('news-yt-') ||
-                                      video.id.startsWith('song-yt-') ||
-                                      video.id.startsWith('cricket-yt-') ||
-                                      video.id.startsWith('sec-')
+                                      {video.id.startsWith('px-')
                                         ? `${video.channelName} · ${video.publishedAt}`
                                         : `${formatCompactCount(video.views)} views · ${formatCompactCount(displayLikes)} likes · ${formatCompactCount(video.subscribers)} subs`}
                                     </span>

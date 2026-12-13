@@ -7,7 +7,6 @@ import { FloatingMiniPlayer } from './components/FloatingMiniPlayer';
 import { HomeFeed } from './components/HomeFeed';
 import { youtubeSectionItemToVideoItem } from './components/HomeYouTubeHub';
 import { NavigationChrome } from './components/NavigationChrome';
-import { NewsView } from './components/NewsView';
 import { OwnerPanel } from './components/OwnerPanel';
 import { ProfileView } from './components/ProfileView';
 import { ShareModal } from './components/ShareModal';
@@ -80,6 +79,7 @@ import { fetchYouTubeSection } from './services/youtubeSectionsApi';
 import {
   hasCopyrightRisk,
   hasYouTubeWatermark,
+  isAllowedStockOrUserVideo,
   isLegacyCopyrightedVideoId,
 } from './utils/copyrightGuard';
 import {
@@ -171,26 +171,28 @@ export default function App() {
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [firestoreOnline, setFirestoreOnline] = useState(false);
 
-  // Phone-Uploaded Videos ONLY (all code-generated, YouTube-watermarked & copyrighted videos permanently removed)
+  // Phone-Uploaded Videos ONLY (all T-Series, Bollywood, YouTube, and non-Pixabay/Pexels videos purged)
   const [localVideos, setLocalVideos] = useState<VideoItem[]>(() => {
-    const savedUploads = readJson<VideoItem[]>(STORAGE_KEYS.uploadedVideos, []).filter(
-      (v) =>
-        !isCodeGeneratedVideoId(v.id) &&
-        !isLegacyCopyrightedVideoId(v.id) &&
-        !hasYouTubeWatermark(v) &&
-        !hasCopyrightRisk([v.title, v.channelName, v.caption])
-    );
+    const isSafe = (v: VideoItem) =>
+      !isCodeGeneratedVideoId(v.id) &&
+      !isLegacyCopyrightedVideoId(v.id) &&
+      !hasYouTubeWatermark(v) &&
+      isAllowedStockOrUserVideo(v) &&
+      !hasCopyrightRisk([
+        v.title,
+        v.channelName,
+        v.handle,
+        v.caption,
+        v.category,
+        (v.hashtags ?? []).join(' '),
+        v.videoUrl,
+      ]);
+
+    const savedUploads = readJson<VideoItem[]>(STORAGE_KEYS.uploadedVideos, []).filter(isSafe);
     const seen = new Set(savedUploads.map((v) => v.id));
     return [
       ...savedUploads,
-      ...INITIAL_VIDEOS.filter(
-        (v) =>
-          !seen.has(v.id) &&
-          !isCodeGeneratedVideoId(v.id) &&
-          !isLegacyCopyrightedVideoId(v.id) &&
-          !hasYouTubeWatermark(v) &&
-          !hasCopyrightRisk([v.title, v.channelName, v.caption])
-      ),
+      ...INITIAL_VIDEOS.filter((v) => !seen.has(v.id) && isSafe(v)),
     ];
   });
   const [serverVideos, setServerVideos] = useState<VideoItem[]>([]);
@@ -396,14 +398,14 @@ export default function App() {
               .join('') || 'FM';
 
             return {
-              id: `mk-song-${song.videoId}`,
+              id: `px-song-${song.videoId}`,
               format: 'full',
               title: song.title,
               handle: `@${handleSlug || 'freemusic'}`,
               channelName: cleanArtist,
               subscribers: 0,
-              caption: `${song.title} — ${cleanArtist} (100% No Watermark · No Copyright)`,
-              hashtags: ['#NoWatermark', '#NoCopyright', '#FreeMusic'],
+              caption: `${song.title} — ${cleanArtist} (100% Pixabay / Pexels · Free Audio)`,
+              hashtags: ['#Pexels', '#Pixabay', '#FreeMusic'],
               category: 'Free Songs',
               durationSec: 210,
               durationLabel: song.durationLabel || 'Free Audio',
@@ -415,7 +417,7 @@ export default function App() {
               audioUrl: song.audioUrl,
               avatarBg: '#9333EA',
               avatarInitials: initials,
-              publishedAt: song.timeAgo || 'No Watermark · Free',
+              publishedAt: song.timeAgo || 'Pixabay / Pexels · Free',
               sceneTone: 'sunset',
               coinReward: 0,
               moderationStatus: 'approved',
@@ -1058,12 +1060,21 @@ export default function App() {
       }
     }
 
-    // Final safety sweep: strip any YouTube-watermarked, legacy copyrighted, or risky videos across ALL sources
+    // Final safety sweep: allow ONLY Pixabay, Pexels, or original user uploads — ZERO T-Series, Bollywood, or YouTube
     return Array.from(mergedMap.values()).filter(
       (v) =>
         !isLegacyCopyrightedVideoId(v.id) &&
         !hasYouTubeWatermark(v) &&
-        !hasCopyrightRisk([v.title, v.channelName, v.caption])
+        isAllowedStockOrUserVideo(v) &&
+        !hasCopyrightRisk([
+          v.title,
+          v.channelName,
+          v.handle,
+          v.caption,
+          v.category,
+          (v.hashtags ?? []).join(' '),
+          v.videoUrl,
+        ])
     );
   }, [
     serverVideos,
@@ -1117,7 +1128,7 @@ export default function App() {
   const fullVideos = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return approvedVideos.filter((v) => {
-      if (v.format !== 'full' && !v.id.startsWith('mk-shorts-')) return false;
+      if (v.format !== 'full' && !v.id.startsWith('px-shorts-')) return false;
       if (
         selectedCategory === 'My Uploads' &&
         !v.id.startsWith('upload-') &&
@@ -1145,18 +1156,25 @@ export default function App() {
 
   const shortVideos = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
+    const isSafeShort = (v: VideoItem) =>
+      !hasYouTubeWatermark(v) &&
+      isAllowedStockOrUserVideo(v) &&
+      !hasCopyrightRisk([
+        v.title,
+        v.channelName,
+        v.handle,
+        v.caption,
+        v.category,
+        (v.hashtags ?? []).join(' '),
+        v.videoUrl,
+      ]);
+
     const liveAndUserShorts = approvedVideos.filter(
-      (v) =>
-        v.format === 'short' &&
-        !hasYouTubeWatermark(v) &&
-        !hasCopyrightRisk([v.title, v.channelName, v.caption])
+      (v) => v.format === 'short' && isSafeShort(v)
     );
     const seen = new Set(liveAndUserShorts.map((v) => v.id));
     const stockExtras = FREE_STOCK_DEMO_SHORTS.filter(
-      (s) =>
-        !seen.has(s.id) &&
-        !hasYouTubeWatermark(s) &&
-        !hasCopyrightRisk([s.title, s.channelName, s.caption])
+      (s) => !seen.has(s.id) && isSafeShort(s)
     );
     const combined =
       liveAndUserShorts.length > 0
@@ -1327,12 +1345,7 @@ export default function App() {
         void addCommentToCloud(authUser.uid, videoId, newComment)
           .then(() => showToast('Comment saved to Firebase'))
           .catch(() => showToast('Comment posted locally'));
-      } else if (
-        videoId.startsWith('news-yt-') ||
-        videoId.startsWith('song-yt-') ||
-        videoId.startsWith('cricket-yt-') ||
-        videoId.startsWith('sec-')
-      ) {
+      } else if (videoId.startsWith('px-')) {
         setLiveNewsCommentsMap((prev) => ({
           ...prev,
           [videoId]: [newComment, ...(prev[videoId] ?? [])],
@@ -2393,8 +2406,6 @@ export default function App() {
           />
         ) : activeTab === 'songs' ? (
           <SongsView externalSearchQuery={searchQuery} onToast={showToast} />
-        ) : activeTab === 'news' ? (
-          <NewsView city={weather.city} onToast={showToast} />
         ) : activeTab === 'create' ? (
           <CreateView
             userChannels={userChannels}

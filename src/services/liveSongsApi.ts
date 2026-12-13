@@ -1,9 +1,9 @@
 import { SongItem, SongMood } from '../types';
-import { hasCopyrightRisk } from '../utils/copyrightGuard';
+import { hasCopyrightRisk, isAllowedStockOrUserVideo } from '../utils/copyrightGuard';
 
 export interface LiveSongsResponse {
   songs: SongItem[];
-  provider: 'mixkit-free' | 'mixkit-curated';
+  provider: 'pexels-pixabay-curated';
   mood: SongMood;
   query: string;
   copyrightFreeOnly?: boolean;
@@ -11,8 +11,8 @@ export interface LiveSongsResponse {
 }
 
 /**
- * Fetches 100% Watermark-Free, Royalty-Free MP3 music tracks via /api/songs/search.
- * Zero YouTube embeds, zero Bollywood/commercial copyright risk!
+ * Fetches 100% Royalty-Free MP3 music tracks paired with Pixabay & Pexels visuals.
+ * Zero T-Series, zero Bollywood, zero YouTube!
  */
 export async function searchLiveSongs(params: {
   mood?: SongMood;
@@ -36,7 +36,8 @@ export async function searchLiveSongs(params: {
         const clean = data.songs.filter(
           (song) =>
             Boolean(song.audioUrl) &&
-            !hasCopyrightRisk([song.title, song.artist])
+            (!song.videoUrl || isAllowedStockOrUserVideo({ videoUrl: song.videoUrl })) &&
+            !hasCopyrightRisk([song.title, song.artist, song.videoUrl])
         );
         return {
           ...data,
@@ -52,7 +53,7 @@ export async function searchLiveSongs(params: {
 
   return {
     songs: [],
-    provider: 'mixkit-curated',
+    provider: 'pexels-pixabay-curated',
     mood,
     query: q,
     copyrightFreeOnly: true,

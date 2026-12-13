@@ -1,4 +1,8 @@
-import { fetchWatermarkFreeSongs, StockSongItem, StockSongMood } from '../_mixkit';
+import {
+  fetchWatermarkFreeSongs,
+  normalizeSongMood,
+  StockSongItem,
+} from '../_stockMedia';
 
 interface ServerlessReq {
   method?: string;
@@ -10,21 +14,9 @@ interface ServerlessRes {
   status(code: number): { json(body: unknown): unknown };
 }
 
-const ALLOWED_MOODS = new Set<StockSongMood>([
-  'trending',
-  'bollywood',
-  'bhojpuri',
-  'bhakti',
-  'punjabi',
-  'romantic',
-  'old',
-  'lofi',
-  'party',
-]);
-
 const songsCache = new Map<
   string,
-  { expiresAt: number; songs: StockSongItem[]; provider: 'mixkit-free' | 'mixkit-curated' }
+  { expiresAt: number; songs: StockSongItem[]; provider: 'pexels-pixabay-curated' }
 >();
 const CACHE_TTL_MS = 10 * 60 * 1000;
 
@@ -37,16 +29,14 @@ export default async function handler(req: ServerlessReq, res: ServerlessRes) {
   try {
     const rawMood =
       typeof req.query.mood === 'string' ? req.query.mood.trim().toLowerCase() : 'trending';
-    const mood: StockSongMood = ALLOWED_MOODS.has(rawMood as StockSongMood)
-      ? (rawMood as StockSongMood)
-      : 'trending';
+    const mood = normalizeSongMood(rawMood);
     const userQuery =
       typeof req.query.q === 'string'
         ? req.query.q.replace(/[\x00-\x1F\x7F]/g, '').trim().slice(0, 80)
         : '';
     const forceRefresh = req.query.force === '1';
 
-    const cacheKey = `mk:${mood}:${userQuery.toLowerCase()}`;
+    const cacheKey = `px:${mood}:${userQuery.toLowerCase()}`;
     const cached = songsCache.get(cacheKey);
     if (!forceRefresh && cached && cached.expiresAt > Date.now()) {
       res.setHeader('Cache-Control', 'no-store');
@@ -57,6 +47,7 @@ export default async function handler(req: ServerlessReq, res: ServerlessRes) {
         query: userQuery,
         copyrightFreeOnly: true,
         watermarkFree: true,
+        sources: ['pexels', 'pixabay'],
       });
     }
 
@@ -86,9 +77,10 @@ export default async function handler(req: ServerlessReq, res: ServerlessRes) {
       query: userQuery,
       copyrightFreeOnly: true,
       watermarkFree: true,
+      sources: ['pexels', 'pixabay'],
     });
   } catch (err) {
-    console.error('Watermark-free songs proxy failed:', err);
+    console.error('Free songs proxy failed:', err);
     return res.status(500).json({
       error: 'Unable to load royalty-free songs right now',
       songs: [],

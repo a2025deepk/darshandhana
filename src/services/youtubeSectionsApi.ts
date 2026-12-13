@@ -1,18 +1,18 @@
 import { YouTubeSectionId, YouTubeSectionItem } from '../types';
-import { hasCopyrightRisk } from '../utils/copyrightGuard';
+import { hasCopyrightRisk, isAllowedStockOrUserVideo } from '../utils/copyrightGuard';
 
 export interface YouTubeSectionResponse {
   items: YouTubeSectionItem[];
   section: YouTubeSectionId;
   sub: string;
-  provider: 'mixkit-free' | 'mixkit-curated';
+  provider: 'pexels-pixabay-live' | 'pexels-pixabay-curated';
   copyrightFreeOnly?: boolean;
   watermarkFree?: boolean;
 }
 
 /**
- * Fetches 100% Watermark-Free, Copyright-Free HD MP4 stock videos + royalty-free MP3 audio
- * from our backend proxy (/api/youtube/sections). Zero YouTube embeds or YouTube watermarks!
+ * Fetches 100% Pixabay & Pexels Watermark-Free HD MP4 stock videos + royalty-free MP3 audio
+ * from our backend proxy (/api/youtube/sections). Zero T-Series, zero Bollywood, zero YouTube!
  */
 export async function fetchYouTubeSection(params: {
   section: YouTubeSectionId;
@@ -41,8 +41,8 @@ export async function fetchYouTubeSection(params: {
         const clean = data.items.filter(
           (item) =>
             Boolean(item.videoUrl) &&
-            !/(?:youtube\.com|youtu\.be)/i.test(item.videoUrl || '') &&
-            !hasCopyrightRisk([item.title, item.channelName])
+            isAllowedStockOrUserVideo({ id: item.id, videoUrl: item.videoUrl }) &&
+            !hasCopyrightRisk([item.title, item.channelName, item.subTag, item.videoUrl])
         );
         return {
           ...data,
@@ -53,14 +53,14 @@ export async function fetchYouTubeSection(params: {
       }
     }
   } catch {
-    // Return empty cleanly if offline; built-in verified stock shorts still render
+    // Return empty cleanly if offline; built-in verified Pexels/Pixabay shorts still render
   }
 
   return {
     items: [],
     section,
     sub,
-    provider: 'mixkit-curated',
+    provider: 'pexels-pixabay-curated',
     copyrightFreeOnly: true,
     watermarkFree: true,
   };
