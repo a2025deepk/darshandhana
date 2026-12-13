@@ -299,6 +299,9 @@ export function HomeFeed({
                       muted
                       playsInline
                       preload="auto"
+                      controlsList="nodownload"
+                      disablePictureInPicture
+                      onContextMenu={(e) => e.preventDefault()}
                       onLoadedMetadata={(e) => {
                         const v = e.currentTarget;
                         if (v.duration && Number.isFinite(v.duration) && v.duration > 0.25 && v.currentTime < 0.1) {

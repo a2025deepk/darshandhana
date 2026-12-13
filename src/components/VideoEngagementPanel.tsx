@@ -20,6 +20,13 @@ import {
 } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { formatCompactCount } from '../data/initialData';
+import {
+  getSystemNotificationPermission,
+  requestSystemNotificationPermission,
+  sendSystemNotification,
+  setSystemNotificationPrefEnabled,
+  SystemNotifPermission,
+} from '../services/pushNotifications';
 
 export interface EngagementComment {
   id: string;
@@ -189,11 +196,25 @@ export function VideoEngagementPanel({
     }
   };
 
+  const [sysNotifPermission, setSysNotifPermission] = useState<SystemNotifPermission>(() =>
+    getSystemNotificationPermission()
+  );
+
+  const ensurePhoneAlertsAllowed = () => {
+    void requestSystemNotificationPermission().then(({ permission }) => {
+      setSysNotifPermission(permission);
+    });
+  };
+
   const handleSubscribeOrBellClick = () => {
     if (!isSubscribed) {
-      setNotifPref('personalized');
+      setNotifPref('all');
       onToggleSubscribe();
+      if (getSystemNotificationPermission() === 'default') {
+        ensurePhoneAlertsAllowed();
+      }
     } else {
+      setSysNotifPermission(getSystemNotificationPermission());
       setActiveSheet('notifications');
     }
   };
@@ -359,20 +380,24 @@ export function VideoEngagementPanel({
             <button
               type="button"
               onClick={handleSubscribeOrBellClick}
-              aria-label={isSubscribed ? 'Notification preferences' : 'Subscribe'}
-              className={`h-9 px-3.5 rounded-full text-xs font-extrabold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+              aria-label={isSubscribed ? 'Subscribed — Notification preferences' : 'Subscribe'}
+              className={`h-9 px-3.5 rounded-full text-xs font-extrabold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 isSubscribed
-                  ? 'bg-[#272727] hover:bg-[#3A3A3A] text-white'
-                  : 'bg-white hover:bg-neutral-200 text-[#0F0F0F]'
+                  ? 'bg-[#272727] hover:bg-[#3A3A3A] text-white border border-white/15'
+                  : 'bg-[#E11D48] hover:bg-[#BE123C] text-white shadow-sm'
               }`}
             >
               {isSubscribed ? (
                 <>
-                  <BellIcon className="w-4 h-4" />
-                  <ChevronDown className="w-3.5 h-3.5 opacity-80" />
+                  <BellIcon className="w-4 h-4 shrink-0 text-[#FB7185]" />
+                  <span>Subscribed</span>
+                  <ChevronDown className="w-3.5 h-3.5 opacity-80 shrink-0" />
                 </>
               ) : (
-                <span>Subscribe</span>
+                <>
+                  <BellRing className="w-3.5 h-3.5 shrink-0" />
+                  <span>Subscribe</span>
+                </>
               )}
             </button>
           </div>
@@ -418,15 +443,15 @@ export function VideoEngagementPanel({
               <button
                 type="button"
                 onClick={onToggleSave}
-                aria-label={isSaved ? 'Remove from saved' : 'Save video'}
-                className={`h-9 px-3 rounded-full text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                aria-label={isSaved ? 'Remove from saved watchlist' : 'Save video in app'}
+                className={`h-9 px-3 rounded-full text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
                   isSaved
                     ? 'bg-white text-[#0F0F0F]'
                     : 'bg-[#272727] hover:bg-[#3A3A3A] text-white'
                 }`}
               >
-                <Bookmark className={`w-4 h-4 ${isSaved ? 'fill-[#0F0F0F]' : ''}`} />
-                <span className="hidden sm:inline">{isSaved ? 'Saved' : 'Save'}</span>
+                <Bookmark className={`w-4 h-4 shrink-0 ${isSaved ? 'fill-[#0F0F0F]' : ''}`} />
+                <span>{isSaved ? 'Saved' : 'Save'}</span>
               </button>
             )}
 
@@ -903,13 +928,25 @@ export function VideoEngagementPanel({
                 type="button"
                 onClick={() => {
                   setNotifPref('all');
+                  setSystemNotificationPrefEnabled(true);
+                  void requestSystemNotificationPermission().then(({ permission }) => {
+                    setSysNotifPermission(permission);
+                    if (permission === 'granted') {
+                      void sendSystemNotification({
+                        title: `🔔 ${channelName}`,
+                        body: `All notifications ON — naye videos aur comments ke message phone screen par aayenge.`,
+                        tag: `pref-all-${handle}`,
+                        force: true,
+                      });
+                    }
+                  });
                   setActiveSheet(null);
                 }}
                 className="w-full py-3 px-2 rounded-xl hover:bg-white/10 flex items-center justify-between text-sm font-semibold cursor-pointer"
               >
                 <span className="flex items-center gap-3.5">
-                  <BellRing className="w-5 h-5" />
-                  <span>All</span>
+                  <BellRing className="w-5 h-5 text-[#FB7185]" />
+                  <span>All (Phone Screen Alerts)</span>
                 </span>
                 {notifPref === 'all' && <Check className="w-5 h-5 text-white" />}
               </button>
@@ -918,6 +955,10 @@ export function VideoEngagementPanel({
                 type="button"
                 onClick={() => {
                   setNotifPref('personalized');
+                  setSystemNotificationPrefEnabled(true);
+                  if (getSystemNotificationPermission() === 'default') {
+                    ensurePhoneAlertsAllowed();
+                  }
                   setActiveSheet(null);
                 }}
                 className="w-full py-3 px-2 rounded-xl hover:bg-white/10 flex items-center justify-between text-sm font-semibold cursor-pointer"
@@ -955,6 +996,41 @@ export function VideoEngagementPanel({
                 <UserX className="w-5 h-5" />
                 <span>Unsubscribe</span>
               </button>
+            </div>
+
+            {/* Phone Notification Bar Permission Status */}
+            <div className="pt-2 border-t border-white/10">
+              {sysNotifPermission === 'granted' ? (
+                <div className="flex items-center gap-2 text-xs text-emerald-300 font-semibold">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
+                  <span>Phone screen alerts ON — app ke bahar bhi notification dikhega</span>
+                </div>
+              ) : sysNotifPermission === 'default' ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void requestSystemNotificationPermission().then(({ permission }) => {
+                      setSysNotifPermission(permission);
+                      if (permission === 'granted') {
+                        void sendSystemNotification({
+                          title: '🔔 DarshanDhana Alerts ON',
+                          body: 'Ab naye videos, comments aur subscribe ke message phone screen par dikhenge!',
+                          tag: 'dd-welcome-alert',
+                          force: true,
+                        });
+                      }
+                    });
+                  }}
+                  className="w-full py-2.5 px-3.5 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] text-white text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <BellRing className="w-4 h-4" />
+                  <span>Allow Phone Screen Notifications</span>
+                </button>
+              ) : sysNotifPermission === 'denied' ? (
+                <p className="text-[11px] text-amber-300 leading-snug">
+                  Phone notification blocked hai — Chrome/Browser Site Settings me Notifications ko Allow karein.
+                </p>
+              ) : null}
             </div>
           </div>
         </div>

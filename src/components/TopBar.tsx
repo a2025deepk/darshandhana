@@ -1,5 +1,6 @@
-import { LogIn, RefreshCw, Search, X } from 'lucide-react';
+import { Bell, BellOff, BellRing, LogIn, RefreshCw, Search, X } from 'lucide-react';
 import { useRef, useState } from 'react';
+import { SystemNotifPermission } from '../services/pushNotifications';
 import { WeatherState } from '../types';
 import { WeatherIcon } from './WeatherIcon';
 
@@ -28,6 +29,9 @@ interface TopBarProps {
   onSecretOwnerTrigger?: () => void;
   onGoBack: () => void;
   onGoHome: () => void;
+  notifPermission?: SystemNotifPermission;
+  notifEnabled?: boolean;
+  onToggleNotifications?: () => void;
 }
 
 export function TopBar({
@@ -42,6 +46,9 @@ export function TopBar({
   onOpenWeather,
   onSecretOwnerTrigger,
   onGoHome,
+  notifPermission = 'default',
+  notifEnabled = false,
+  onToggleNotifications,
 }: TopBarProps) {
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const logoTapRef = useRef<{ count: number; lastTap: number }>({ count: 0, lastTap: 0 });
@@ -190,6 +197,51 @@ export function TopBar({
                 </div>
               </div>
             </button>
+
+            {/* Outside-the-App Phone Notification Bell */}
+            {onToggleNotifications && notifPermission !== 'unsupported' && (
+              <button
+                type="button"
+                onClick={onToggleNotifications}
+                aria-label={
+                  notifPermission === 'granted' && notifEnabled
+                    ? 'Phone notifications ON'
+                    : 'Enable phone notifications'
+                }
+                title={
+                  notifPermission === 'granted' && notifEnabled
+                    ? 'Phone Notifications ON (tap to mute)'
+                    : notifPermission === 'denied'
+                      ? 'Notifications blocked in browser settings'
+                      : 'Tap to enable outside-the-app phone notifications'
+                }
+                className={`relative w-9 h-9 flex items-center justify-center rounded-xl border transition-colors shrink-0 cursor-pointer ${
+                  notifPermission === 'granted' && notifEnabled
+                    ? 'bg-[#FFE4E8] border-[#FB7185] text-[#BE123C]'
+                    : 'bg-white/80 hover:bg-[#FFE4E8] border-[#FDA4AF]/70 text-[#881337]'
+                }`}
+              >
+                {notifPermission === 'granted' && notifEnabled ? (
+                  <>
+                    <BellRing className="w-4 h-4" />
+                    <span
+                      aria-hidden="true"
+                      className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-emerald-500 ring-1 ring-white"
+                    />
+                  </>
+                ) : notifPermission === 'denied' || (notifPermission === 'granted' && !notifEnabled) ? (
+                  <BellOff className="w-4 h-4 opacity-75" />
+                ) : (
+                  <>
+                    <Bell className="w-4 h-4" />
+                    <span
+                      aria-hidden="true"
+                      className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#E11D48] ring-1 ring-white animate-pulse"
+                    />
+                  </>
+                )}
+              </button>
+            )}
 
             {/* Google Account / Sign In */}
             {authUser ? (

@@ -588,6 +588,7 @@ export function VideoPlayerSurface({
             disablePictureInPicture
             disableRemotePlayback
             controlsList="nodownload noplaybackrate"
+            onContextMenu={(e) => e.preventDefault()}
             onWaiting={() => {
               reportBuffering();
             }}

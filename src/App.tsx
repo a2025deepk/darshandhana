@@ -69,6 +69,15 @@ import {
   fetchLiveWeatherByCoords,
 } from './services/liveWeatherApi';
 import {
+  getSystemNotificationPermission,
+  isSystemNotificationPrefEnabled,
+  registerNotificationServiceWorker,
+  requestSystemNotificationPermission,
+  sendSystemNotification,
+  setSystemNotificationPrefEnabled,
+  SystemNotifPermission,
+} from './services/pushNotifications';
+import {
   AppSettings,
   ClaimedOffer,
   CommentItem,
@@ -245,6 +254,16 @@ export default function App() {
   const [weatherModalOpen, setWeatherModalOpen] = useState(false);
   const [isWeatherLoading, setIsWeatherLoading] = useState(false);
   const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
+  const [notifPermission, setNotifPermission] = useState<SystemNotifPermission>(() =>
+    getSystemNotificationPermission()
+  );
+  const [notifEnabled, setNotifEnabled] = useState<boolean>(() =>
+    isSystemNotificationPrefEnabled()
+  );
+  const knownCloudVideoIdsRef = useRef<Set<string>>(new Set());
+  const cloudVideosHydratedRef = useRef<boolean>(false);
+  const knownCommentIdsRef = useRef<Set<string>>(new Set());
+  const hydratedCommentVideosRef = useRef<Set<string>>(new Set());
   const [commentVideoId, setCommentVideoId] = useState<string | null>(null);
   const [shareVideo, setShareVideo] = useState<VideoItem | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -296,6 +315,66 @@ export default function App() {
     window.addEventListener('gmp-quota-exceeded', handleQuota);
     return () => window.removeEventListener('gmp-quota-exceeded', handleQuota);
   }, []);
+
+  // Register Service Worker for real outside-the-app phone bar notifications
+  useEffect(() => {
+    void registerNotificationServiceWorker();
+    const syncPerm = () => {
+      setNotifPermission(getSystemNotificationPermission());
+      setNotifEnabled(isSystemNotificationPrefEnabled());
+    };
+    window.addEventListener('focus', syncPerm);
+    document.addEventListener('visibilitychange', syncPerm);
+    return () => {
+      window.removeEventListener('focus', syncPerm);
+      document.removeEventListener('visibilitychange', syncPerm);
+    };
+  }, []);
+
+  const handleToggleNotifications = useCallback(async () => {
+    const current = getSystemNotificationPermission();
+    if (current === 'unsupported') {
+      showToast('Is browser me phone notifications supported nahi hain.');
+      return;
+    }
+    if (current === 'denied') {
+      setNotifPermission('denied');
+      showToast('Notifications blocked hain — Chrome Site Settings me Allow karein.');
+      return;
+    }
+    if (current === 'default') {
+      const { permission } = await requestSystemNotificationPermission();
+      setNotifPermission(permission);
+      if (permission === 'granted') {
+        setNotifEnabled(true);
+        showToast('Phone Screen Notifications ON ho gaye!');
+        void sendSystemNotification({
+          title: '🔔 DarshanDhana Notifications ON',
+          body: 'Ab koi bhi naya video, comment ya subscribe aane par phone ke bahar message dikhega!',
+          tag: 'dd-notif-enabled',
+          force: true,
+        });
+      } else {
+        showToast('Notification permission allow nahi hua.');
+      }
+      return;
+    }
+    // Already granted -> toggle ON/OFF
+    const next = !notifEnabled;
+    setSystemNotificationPrefEnabled(next);
+    setNotifEnabled(next);
+    if (next) {
+      showToast('Phone Screen Notifications ON');
+      void sendSystemNotification({
+        title: '🔔 DarshanDhana Alerts ON',
+        body: 'Naye videos, comments aur subscribe ke message ab phone screen par milenge.',
+        tag: 'dd-notif-resumed',
+        force: true,
+      });
+    } else {
+      showToast('Phone Screen Notifications Muted');
+    }
+  }, [notifEnabled, showToast]);
 
   // Automatic Live Weather startup load + 10-minute background refresh
   const weatherRef = useRef<WeatherState>(weather);
@@ -389,7 +468,27 @@ export default function App() {
   useEffect(() => {
     const unsubVideos = subscribePublicVideos(
       isFirebaseOwner,
-      (items) => setCloudVideos(items),
+      (items) => {
+        // Alert outside the app when a brand-new video is uploaded by anyone
+        if (!cloudVideosHydratedRef.current) {
+          items.forEach((v) => knownCloudVideoIdsRef.current.add(v.id));
+          cloudVideosHydratedRef.current = true;
+        } else {
+          for (const v of items) {
+            if (!knownCloudVideoIdsRef.current.has(v.id)) {
+              knownCloudVideoIdsRef.current.add(v.id);
+              void sendSystemNotification({
+                title: `🎬 ${v.channelName} uploaded a video`,
+                body: v.title,
+                tag: `video-${v.id}`,
+                image: v.thumbnail,
+                url: '/',
+              });
+            }
+          }
+        }
+        setCloudVideos(items);
+      },
       () => {
         // Firestore Rules in Firebase Console must allow read on /videos
       }
@@ -530,6 +629,22 @@ export default function App() {
     const unsub = subscribeVideoComments(
       activeCommentVideoId,
       (comments) => {
+        if (!hydratedCommentVideosRef.current.has(activeCommentVideoId)) {
+          comments.forEach((c) => knownCommentIdsRef.current.add(c.id));
+          hydratedCommentVideosRef.current.add(activeCommentVideoId);
+        } else {
+          for (const c of comments) {
+            if (!knownCommentIdsRef.current.has(c.id)) {
+              knownCommentIdsRef.current.add(c.id);
+              void sendSystemNotification({
+                title: `💬 New comment from ${c.author}`,
+                body: c.text,
+                tag: `comment-${c.id}`,
+                url: '/',
+              });
+            }
+          }
+        }
         setCloudCommentsMap((prev) => ({ ...prev, [activeCommentVideoId]: comments }));
       },
       () => {}
@@ -815,6 +930,7 @@ export default function App() {
 
   const handleToggleSubscribe = useCallback(
     (handle: string) => {
+      const willSubscribe = !subscribedHandles.has(handle);
       setSubscribedHandles((prev) => {
         const next = new Set(prev);
         if (next.has(handle)) {
@@ -826,8 +942,30 @@ export default function App() {
         }
         return next;
       });
+
+      if (willSubscribe) {
+        const sendSubAlert = () =>
+          void sendSystemNotification({
+            title: `🔔 Subscribed · ${handle}`,
+            body: `Ab ${handle} ke naye videos aur comments ke message phone screen par dikhenge!`,
+            tag: `sub-${handle}`,
+            url: '/',
+          });
+
+        if (getSystemNotificationPermission() === 'default') {
+          void requestSystemNotificationPermission().then(({ permission }) => {
+            setNotifPermission(permission);
+            if (permission === 'granted') {
+              setNotifEnabled(true);
+              sendSubAlert();
+            }
+          });
+        } else if (getSystemNotificationPermission() === 'granted') {
+          sendSubAlert();
+        }
+      }
     },
-    [showToast]
+    [subscribedHandles, showToast]
   );
 
   const handleToggleSave = useCallback(
@@ -872,6 +1010,15 @@ export default function App() {
         likes: 1,
       };
 
+      knownCommentIdsRef.current.add(newComment.id);
+      const targetVideo = videos.find((v) => v.id === videoId);
+      void sendSystemNotification({
+        title: `💬 ${authorName} commented`,
+        body: targetVideo ? `"${text}" · ${targetVideo.title}` : text,
+        tag: `comment-${newComment.id}`,
+        url: '/',
+      });
+
       if (authUser && cloudVideoIdSet.has(videoId)) {
         void addCommentToCloud(authUser.uid, videoId, newComment)
           .then(() => showToast('Comment saved to Firebase'))
@@ -885,7 +1032,7 @@ export default function App() {
         showToast('Comment posted');
       }
     },
-    [authUser, userChannels, activeChannelId, cloudVideoIdSet, showToast]
+    [authUser, userChannels, activeChannelId, cloudVideoIdSet, videos, showToast]
   );
 
   const handleCoinEarned = useCallback(
@@ -943,6 +1090,15 @@ export default function App() {
       window.scrollTo(0, 0);
       window.requestAnimationFrame(() => window.scrollTo(0, 0));
       window.setTimeout(() => window.scrollTo(0, 0), 80);
+
+      knownCloudVideoIdsRef.current.add(enriched.id);
+      void sendSystemNotification({
+        title: `🎬 New Video · ${enriched.channelName}`,
+        body: enriched.title,
+        tag: `video-${enriched.id}`,
+        image: enriched.thumbnail,
+        url: '/',
+      });
 
       showToast('Phone Gallery se Video upload ho raha hai... Home par live dikh gaya!');
 
@@ -1711,6 +1867,9 @@ export default function App() {
         onSecretOwnerTrigger={handleOpenSecretOwnerAccess}
         onGoBack={() => handleGoBack(false)}
         onGoHome={() => handleSelectTab('home')}
+        notifPermission={notifPermission}
+        notifEnabled={notifEnabled}
+        onToggleNotifications={handleToggleNotifications}
       />
 
       {/* Responsive Robot-Docked Bottom Tab Bar (mobile/tablet) + Left Rail (desktop) */}
