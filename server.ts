@@ -1601,6 +1601,437 @@ async function startServer() {
     }
   });
 
+  // ============================================================================
+  // LIVE SONG SEARCH PROXY (/api/songs/search) — Reuses process.env.YOUTUBE_API_KEY
+  // with Public YouTube Music Search & Official Label Feeds Fallback + 10-Min Cache
+  // ============================================================================
+  type ServerSongMood =
+    | 'trending'
+    | 'bollywood'
+    | 'bhojpuri'
+    | 'bhakti'
+    | 'punjabi'
+    | 'romantic'
+    | 'old'
+    | 'lofi'
+    | 'party';
+
+  interface ServerSongItem {
+    id: string;
+    videoId: string;
+    title: string;
+    artist: string;
+    thumbnail: string;
+    publishedAt: string;
+    timeAgo: string;
+    durationLabel?: string;
+    mood: ServerSongMood;
+    watchUrl: string;
+  }
+
+  interface CachedSongsEntry {
+    expiresAt: number;
+    songs: ServerSongItem[];
+    provider: 'youtube-api' | 'youtube-search' | 'youtube-feed';
+  }
+
+  const SONG_MOOD_QUERY_MAP: Record<ServerSongMood, string> = {
+    trending: 'latest trending hindi songs 2025 official video',
+    bollywood: 'latest bollywood hit songs official video',
+    bhojpuri: 'latest bhojpuri hit songs official video',
+    bhakti: 'hindi bhakti bhajan devotional songs',
+    punjabi: 'latest punjabi hit songs official video',
+    romantic: 'best romantic hindi songs arijit singh',
+    old: 'evergreen old hindi songs kishore kumar lata mangeshkar',
+    lofi: 'hindi lofi chill slow reverb songs',
+    party: 'bollywood party dj dance hit songs',
+  };
+
+  const ALLOWED_SONG_MOODS = new Set<ServerSongMood>(
+    Object.keys(SONG_MOOD_QUERY_MAP) as ServerSongMood[]
+  );
+
+  const MUSIC_CHANNEL_FEEDS: Array<{
+    channelId: string;
+    name: string;
+    moods: ServerSongMood[];
+  }> = [
+    {
+      channelId: 'UCq-Fj5jknLsUf-MWSy4_brA',
+      name: 'T-Series',
+      moods: ['trending', 'bollywood', 'romantic', 'party', 'punjabi'],
+    },
+    {
+      channelId: 'UCFFbwnve3yF62-tVXkTyHqg',
+      name: 'Zee Music Company',
+      moods: ['trending', 'bollywood', 'romantic', 'lofi'],
+    },
+    {
+      channelId: 'UC56gTxNs4f9xZ7Pa2i5xNzg',
+      name: 'Sony Music India',
+      moods: ['trending', 'bollywood', 'romantic', 'party'],
+    },
+    {
+      channelId: 'UC_A7K2dXFsTMAciGmnNxy-Q',
+      name: 'Saregama Music',
+      moods: ['old', 'bollywood', 'romantic'],
+    },
+    {
+      channelId: 'UCJrDMFOdv1I2k8n9oK_V21w',
+      name: 'Tips Official',
+      moods: ['old', 'bollywood', 'party'],
+    },
+    {
+      channelId: 'UC22nIfOTM7KLIQuFGMKzQbg',
+      name: 'Wave Music',
+      moods: ['bhojpuri', 'party'],
+    },
+    {
+      channelId: 'UCaayLD9i5x4MmIoVZxXSv_g',
+      name: 'T-Series Bhakti Sagar',
+      moods: ['bhakti'],
+    },
+  ];
+
+  const songsCache = new Map<string, CachedSongsEntry>();
+
+  function collectYtVideoRenderers(
+    node: unknown,
+    out: Array<Record<string, unknown>>,
+    limit = 22
+  ): void {
+    if (!node || out.length >= limit) return;
+    if (Array.isArray(node)) {
+      for (const item of node) {
+        if (out.length >= limit) break;
+        collectYtVideoRenderers(item, out, limit);
+      }
+      return;
+    }
+    if (typeof node === 'object') {
+      const rec = node as Record<string, unknown>;
+      if (rec.videoRenderer && typeof rec.videoRenderer === 'object') {
+        out.push(rec.videoRenderer as Record<string, unknown>);
+        if (out.length >= limit) return;
+      }
+      for (const key of Object.keys(rec)) {
+        if (out.length >= limit) break;
+        if (key === 'videoRenderer') continue;
+        collectYtVideoRenderers(rec[key], out, limit);
+      }
+    }
+  }
+
+  function extractYtRendererText(field: unknown): string {
+    if (!field || typeof field !== 'object') return '';
+    const rec = field as { simpleText?: string; runs?: Array<{ text?: string }> };
+    if (typeof rec.simpleText === 'string') return rec.simpleText;
+    if (Array.isArray(rec.runs)) {
+      return rec.runs.map((r) => (typeof r?.text === 'string' ? r.text : '')).join('');
+    }
+    return '';
+  }
+
+  async function fetchSongsViaYoutubeApiServer(
+    searchQuery: string,
+    mood: ServerSongMood,
+    apiKey: string
+  ): Promise<ServerSongItem[]> {
+    const url = new URL('https://www.googleapis.com/youtube/v3/search');
+    url.searchParams.set('part', 'snippet');
+    url.searchParams.set('type', 'video');
+    url.searchParams.set('videoCategoryId', '10');
+    url.searchParams.set('videoEmbeddable', 'true');
+    url.searchParams.set('regionCode', 'IN');
+    url.searchParams.set('maxResults', '18');
+    url.searchParams.set('q', searchQuery);
+    url.searchParams.set('key', apiKey);
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 7000);
+    try {
+      const resp = await fetch(url.toString(), {
+        headers: { Accept: 'application/json' },
+        signal: controller.signal,
+      });
+      if (!resp.ok) return [];
+      const data = await resp.json();
+      if (!Array.isArray(data?.items)) return [];
+
+      const items: ServerSongItem[] = [];
+      for (const raw of data.items) {
+        const videoId = String(raw?.id?.videoId || '').trim();
+        if (!YOUTUBE_VIDEO_ID_RE.test(videoId)) continue;
+        const title = stripHtmlToPlainText(raw?.snippet?.title || '', 160);
+        if (!title) continue;
+        const artist =
+          stripHtmlToPlainText(raw?.snippet?.channelTitle || 'Music Channel', 70) ||
+          'Music Channel';
+        const publishedAt =
+          typeof raw?.snippet?.publishedAt === 'string'
+            ? raw.snippet.publishedAt
+            : new Date().toISOString();
+        const thumbRaw =
+          raw?.snippet?.thumbnails?.high?.url ||
+          raw?.snippet?.thumbnails?.medium?.url ||
+          `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+
+        items.push({
+          id: `song-${videoId}`,
+          videoId,
+          title,
+          artist,
+          thumbnail:
+            sanitizeHttpUrl(thumbRaw) || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+          publishedAt,
+          timeAgo: formatRelativeNewsTime(publishedAt),
+          mood,
+          watchUrl: `https://www.youtube.com/watch?v=${videoId}`,
+        });
+      }
+      return items;
+    } catch {
+      return [];
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  async function fetchSongsViaPublicYoutubeSearchServer(
+    searchQuery: string,
+    mood: ServerSongMood
+  ): Promise<ServerSongItem[]> {
+    const url = new URL('https://www.youtube.com/results');
+    url.searchParams.set('search_query', searchQuery);
+    url.searchParams.set('hl', 'en');
+    url.searchParams.set('gl', 'IN');
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 6500);
+    try {
+      const resp = await fetch(url.toString(), {
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+          'Accept-Language': 'en-IN,en;q=0.9,hi;q=0.8',
+        },
+        signal: controller.signal,
+      });
+      if (!resp.ok) return [];
+      const html = await resp.text();
+      const marker = 'var ytInitialData = ';
+      const startIdx = html.indexOf(marker);
+      if (startIdx < 0) return [];
+      const jsonStart = startIdx + marker.length;
+      const endIdx = html.indexOf(';</script>', jsonStart);
+      if (endIdx < 0) return [];
+
+      const parsed = JSON.parse(html.slice(jsonStart, endIdx));
+      const renderers: Array<Record<string, unknown>> = [];
+      collectYtVideoRenderers(parsed, renderers, 22);
+
+      const items: ServerSongItem[] = [];
+      const seen = new Set<string>();
+      for (const vr of renderers) {
+        const videoId = String(vr.videoId || '').trim();
+        if (!YOUTUBE_VIDEO_ID_RE.test(videoId) || seen.has(videoId)) continue;
+        seen.add(videoId);
+        const title = stripHtmlToPlainText(extractYtRendererText(vr.title), 160);
+        if (!title) continue;
+        const artist =
+          stripHtmlToPlainText(
+            extractYtRendererText(vr.ownerText) ||
+              extractYtRendererText(vr.longBylineText) ||
+              'YouTube Music',
+            70
+          ) || 'YouTube Music';
+        const durationLabel =
+          stripHtmlToPlainText(extractYtRendererText(vr.lengthText), 16) || undefined;
+        const timeAgo =
+          stripHtmlToPlainText(extractYtRendererText(vr.publishedTimeText), 32) || 'Popular';
+
+        items.push({
+          id: `song-${videoId}`,
+          videoId,
+          title,
+          artist,
+          thumbnail: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+          publishedAt: new Date().toISOString(),
+          timeAgo,
+          durationLabel,
+          mood,
+          watchUrl: `https://www.youtube.com/watch?v=${videoId}`,
+        });
+      }
+      return items.slice(0, 18);
+    } catch {
+      return [];
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  async function fetchSongsViaMusicAtomFeedsServer(
+    mood: ServerSongMood,
+    userQuery: string
+  ): Promise<ServerSongItem[]> {
+    const matched = MUSIC_CHANNEL_FEEDS.filter((ch) => ch.moods.includes(mood));
+    const selected = (matched.length > 0 ? matched : MUSIC_CHANNEL_FEEDS).slice(0, 3);
+
+    const batches = await Promise.all(
+      selected.map(async (ch) => {
+        const feedUrl = `https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(
+          ch.channelId
+        )}`;
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 6000);
+        try {
+          const resp = await fetch(feedUrl, {
+            headers: {
+              Accept: 'application/atom+xml, application/xml, text/xml',
+              'User-Agent': 'DarshanDhanaSongs/1.0',
+            },
+            signal: controller.signal,
+          });
+          if (!resp.ok) return [] as ServerSongItem[];
+          const xml = await resp.text();
+          const entryRegex = /<entry>([\s\S]*?)<\/entry>/gi;
+          const out: ServerSongItem[] = [];
+          let match: RegExpExecArray | null = null;
+          while ((match = entryRegex.exec(xml)) !== null && out.length < 8) {
+            const block = match[1];
+            const videoId = ((block.match(/<yt:videoId>([^<]+)<\/yt:videoId>/i) || [])[1] || '').trim();
+            if (!YOUTUBE_VIDEO_ID_RE.test(videoId)) continue;
+            const title = stripHtmlToPlainText(
+              (block.match(/<title>([\s\S]*?)<\/title>/i) || [])[1] || '',
+              160
+            );
+            if (!title) continue;
+            const publishedAt =
+              stripHtmlToPlainText(
+                (block.match(/<published>([^<]+)<\/published>/i) || [])[1] || '',
+                60
+              ) || new Date().toISOString();
+
+            out.push({
+              id: `song-${videoId}`,
+              videoId,
+              title,
+              artist: ch.name,
+              thumbnail: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+              publishedAt,
+              timeAgo: formatRelativeNewsTime(publishedAt),
+              mood,
+              watchUrl: `https://www.youtube.com/watch?v=${videoId}`,
+            });
+          }
+          return out;
+        } catch {
+          return [] as ServerSongItem[];
+        } finally {
+          clearTimeout(timeout);
+        }
+      })
+    );
+
+    let combined = batches.flat();
+    if (userQuery) {
+      const qLower = userQuery.toLowerCase();
+      const filtered = combined.filter(
+        (s) => s.title.toLowerCase().includes(qLower) || s.artist.toLowerCase().includes(qLower)
+      );
+      if (filtered.length > 0) combined = filtered;
+    }
+
+    const seen = new Set<string>();
+    return combined
+      .filter((s) => {
+        if (seen.has(s.videoId)) return false;
+        seen.add(s.videoId);
+        return true;
+      })
+      .slice(0, 18);
+  }
+
+  app.get('/api/songs/search', async (req: Request, res: Response) => {
+    try {
+      const rawMood =
+        typeof req.query.mood === 'string' ? req.query.mood.trim().toLowerCase() : 'trending';
+      const mood: ServerSongMood = ALLOWED_SONG_MOODS.has(rawMood as ServerSongMood)
+        ? (rawMood as ServerSongMood)
+        : 'trending';
+      const userQuery =
+        typeof req.query.q === 'string'
+          ? req.query.q.replace(/[\x00-\x1F\x7F]/g, '').trim().slice(0, 80)
+          : '';
+      const forceRefresh = req.query.force === '1';
+
+      const cacheKey = `${mood}:${userQuery.toLowerCase()}`;
+      const cached = songsCache.get(cacheKey);
+      const ytApiKey = getYoutubeApiKey();
+
+      if (!forceRefresh && cached && cached.expiresAt > Date.now()) {
+        res.setHeader('Cache-Control', 'no-store');
+        res.json({
+          songs: cached.songs,
+          provider: cached.provider,
+          mood,
+          query: userQuery,
+          keyConfigured: Boolean(ytApiKey),
+        });
+        return;
+      }
+
+      const effectiveQuery = userQuery
+        ? /song|gaana|gana|music|bhajan|audio|dj|lofi|remix|status|video/i.test(userQuery)
+          ? userQuery
+          : `${userQuery} song`
+        : SONG_MOOD_QUERY_MAP[mood];
+
+      let songs: ServerSongItem[] = [];
+      let provider: 'youtube-api' | 'youtube-search' | 'youtube-feed' = 'youtube-feed';
+
+      if (ytApiKey) {
+        songs = await fetchSongsViaYoutubeApiServer(effectiveQuery, mood, ytApiKey);
+        if (songs.length > 0) provider = 'youtube-api';
+      }
+
+      if (songs.length === 0) {
+        songs = await fetchSongsViaPublicYoutubeSearchServer(effectiveQuery, mood);
+        if (songs.length > 0) provider = 'youtube-search';
+      }
+
+      if (songs.length === 0) {
+        songs = await fetchSongsViaMusicAtomFeedsServer(mood, userQuery);
+        provider = 'youtube-feed';
+      }
+
+      if (songs.length > 0) {
+        if (songsCache.size >= 50) {
+          const oldestKey = songsCache.keys().next().value;
+          if (oldestKey) songsCache.delete(oldestKey);
+        }
+        songsCache.set(cacheKey, {
+          expiresAt: Date.now() + NEWS_CACHE_TTL_MS,
+          songs,
+          provider,
+        });
+      }
+
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        songs,
+        provider,
+        mood,
+        query: userQuery,
+        keyConfigured: Boolean(ytApiKey),
+      });
+    } catch (err) {
+      console.error('Live songs search proxy failed:', err);
+      res.status(500).json({ error: 'Unable to load songs right now' });
+    }
+  });
+
   const isProd = process.env.NODE_ENV === 'production';
   const distDir = path.resolve(__dirname, 'dist');
 

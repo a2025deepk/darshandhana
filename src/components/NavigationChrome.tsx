@@ -1,4 +1,4 @@
-import { Bot, Clapperboard, Home, Newspaper, Plus, ShoppingBag, User } from 'lucide-react';
+import { Bot, Clapperboard, Home, Music, Newspaper, Plus, ShoppingBag, User } from 'lucide-react';
 import { TabId } from '../types';
 
 interface NavigationChromeProps {
@@ -17,6 +17,7 @@ const MOBILE_NAV_ITEMS: Array<{
 }> = [
   { id: 'home', label: 'Home', icon: Home },
   { id: 'shorts', label: 'Shorts', icon: Clapperboard },
+  { id: 'songs', label: 'Songs', icon: Music },
   { id: 'news', label: 'News', icon: Newspaper },
   { id: 'create', label: 'Create', icon: Plus },
   { id: 'shop', label: 'Shop', icon: ShoppingBag },
@@ -104,9 +105,9 @@ export function NavigationChrome({
               : 'w-auto ml-auto rounded-full'
           }`}
         >
-          {/* All 6 Navigation Buttons — collapse completely into Robot button on 1st tap, expand back on 2nd tap */}
+          {/* All 7 Navigation Buttons — collapse completely into Robot button on 1st tap, expand back on 2nd tap */}
           {showButtons && (
-            <div className="flex-1 grid grid-cols-6 items-center">
+            <div className="flex-1 grid grid-cols-7 items-center">
               {MOBILE_NAV_ITEMS.map((item) => {
                 const Icon = item.icon;
                 const isActive = activeTab === item.id;
@@ -117,16 +118,16 @@ export function NavigationChrome({
                     key={item.id}
                     type="button"
                     onClick={() => onSelectTab(item.id)}
-                    className="flex flex-col items-center justify-center min-h-[48px] gap-0.5 cursor-pointer group"
+                    className="flex flex-col items-center justify-center min-h-[48px] gap-0.5 cursor-pointer group px-0.5"
                   >
                     {isCreate ? (
                       <span
                         style={{ backgroundColor: 'var(--dd-accent, #E11D48)' }}
-                        className={`w-8 h-8 rounded-full flex items-center justify-center transition-transform group-active:scale-95 text-white ${
+                        className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center transition-transform group-active:scale-95 text-white ${
                           isActive ? 'shadow-md ring-2 ring-black/20' : 'shadow-sm'
                         }`}
                       >
-                        <Icon className="w-4 h-4 stroke-[2.5]" />
+                        <Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.5]" />
                       </span>
                     ) : (
                       <Icon
@@ -140,7 +141,7 @@ export function NavigationChrome({
                     )}
                     <span
                       style={isActive ? { color: 'var(--dd-accent, #E11D48)' } : undefined}
-                      className={`text-[9px] sm:text-[10px] font-bold tracking-tight whitespace-nowrap ${
+                      className={`text-[8.5px] sm:text-[10px] font-bold tracking-tight whitespace-nowrap ${
                         isActive ? '' : 'text-[#6B122B]'
                       }`}
                     >

@@ -1,4 +1,28 @@
-export type TabId = 'home' | 'shorts' | 'news' | 'create' | 'shop' | 'profile' | 'owner';
+export type TabId = 'home' | 'shorts' | 'songs' | 'news' | 'create' | 'shop' | 'profile' | 'owner';
+
+export type SongMood =
+  | 'trending'
+  | 'bollywood'
+  | 'bhojpuri'
+  | 'bhakti'
+  | 'punjabi'
+  | 'romantic'
+  | 'old'
+  | 'lofi'
+  | 'party';
+
+export interface SongItem {
+  id: string;
+  videoId: string;
+  title: string;
+  artist: string;
+  thumbnail: string;
+  publishedAt: string;
+  timeAgo: string;
+  durationLabel?: string;
+  mood: SongMood;
+  watchUrl: string;
+}
 
 export type NewsCategory =
   | 'top'

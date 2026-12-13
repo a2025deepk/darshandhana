@@ -11,6 +11,7 @@ import { ProfileView } from './components/ProfileView';
 import { ShareModal } from './components/ShareModal';
 import { ShopView } from './components/ShopView';
 import { ShortsFeed } from './components/ShortsFeed';
+import { SongsView } from './components/SongsView';
 import { TopBar } from './components/TopBar';
 import { WatchView } from './components/WatchView';
 import { WeatherModal } from './components/WeatherModal';
@@ -1619,6 +1620,13 @@ export default function App() {
 
   const handleSelectCategory = useCallback(
     (cat: string) => {
+      if (cat === 'Songs') {
+        pushNavHistory();
+        setWatchingVideoId(null);
+        setActiveTab('songs');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
       if (cat !== selectedCategory) {
         pushNavHistory();
         setSelectedCategory(cat);
@@ -2130,6 +2138,8 @@ export default function App() {
             onAdAction={handleAdAction}
             onCoinEarned={handleCoinEarned}
           />
+        ) : activeTab === 'songs' ? (
+          <SongsView externalSearchQuery={searchQuery} onToast={showToast} />
         ) : activeTab === 'news' ? (
           <NewsView city={weather.city} onToast={showToast} />
         ) : activeTab === 'create' ? (
