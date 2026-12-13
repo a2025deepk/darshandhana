@@ -10,10 +10,11 @@ import {
   SlidersHorizontal,
   Volume2,
   VolumeX,
+  X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { formatTimecode, LOCAL_ADS } from '../data/initialData';
 import { useAutoLandscapePlayer } from '../hooks/useAutoLandscapePlayer';
 import { useAutoNetworkQuality } from '../hooks/useAutoNetworkQuality';
@@ -53,6 +54,7 @@ interface VideoPlayerSurfaceProps {
   midRollAdCity?: string;
   triggerAdNonce?: number;
   onCoinEarned?: (videoId: string, amount: number) => void;
+  onClosePlayer?: () => void;
 }
 
 const SPEEDS = [1, 1.25, 1.5, 2];
@@ -71,6 +73,7 @@ export function VideoPlayerSurface({
   midRollAdCity = 'Kaua Kol',
   triggerAdNonce = 0,
   onCoinEarned,
+  onClosePlayer,
 }: VideoPlayerSurfaceProps) {
   const [isPlaying, setIsPlaying] = useState(autoPlay);
   const [isMuted, setIsMuted] = useState(true);
@@ -85,7 +88,7 @@ export function VideoPlayerSurface({
   const [extraHeightPx, setExtraHeightPx] = useState(0);
   const [showToolsTray, setShowToolsTray] = useState(false);
   const [rewarded, setRewarded] = useState(false);
-  const [fsControlsVisible, setFsControlsVisible] = useState(false);
+  const [playerControlsVisible, setPlayerControlsVisible] = useState(!autoPlay);
   const [seekToast, setSeekToast] = useState<string | null>(null);
   const seekToastTimerRef = useRef<number | null>(null);
 
@@ -102,7 +105,11 @@ export function VideoPlayerSurface({
   const adAudioIntervalRef = useRef<number | null>(null);
   const dragStartYRef = useRef<number | null>(null);
   const dragStartHeightRef = useRef<number>(0);
-  const fsHideTimerRef = useRef<number | null>(null);
+  const controlsHideTimerRef = useRef<number | null>(null);
+  const isPlayingRef = useRef<boolean>(isPlaying);
+  const showToolsTrayRef = useRef<boolean>(showToolsTray);
+  isPlayingRef.current = isPlaying;
+  showToolsTrayRef.current = showToolsTray;
 
   const playbackRate = SPEEDS[speedIdx];
   const isLongVideo = video.format === 'full';
@@ -112,7 +119,7 @@ export function VideoPlayerSurface({
       ? video.videoUrl.trim()
       : undefined;
 
-  // Dedicated Rotate button + Pull-only 2-finger pinch zoom (works even when Phone Auto-Rotate is OFF!)
+  // Single-step Rotate + Pull-only 2-finger pinch zoom
   const {
     isLandscapeFullscreen: landscapeFullscreen,
     iframeOwnsFullscreen,
@@ -135,50 +142,79 @@ export function VideoPlayerSurface({
     isYouTubeEmbed: Boolean(video.youtubeId),
   });
 
-  // When Landscape / Rotated Fullscreen starts, briefly show controls (including Back, ⏪ 10s, 10s ⏩) then auto-hide while keeping Back button accessible!
+  const clearControlsHideTimer = useCallback(() => {
+    if (controlsHideTimerRef.current) {
+      window.clearTimeout(controlsHideTimerRef.current);
+      controlsHideTimerRef.current = null;
+    }
+  }, []);
+
+  const scheduleControlsAutoHide = useCallback(
+    (delayMs = 2600) => {
+      clearControlsHideTimer();
+      if (!isPlayingRef.current || showToolsTrayRef.current) return;
+      controlsHideTimerRef.current = window.setTimeout(() => {
+        if (isPlayingRef.current && !showToolsTrayRef.current) {
+          setPlayerControlsVisible(false);
+        }
+      }, delayMs);
+    },
+    [clearControlsHideTimer]
+  );
+
+  // Auto-hide controls cleanly whenever video is playing (both portrait & fullscreen);
+  // keep controls visible when paused or tools tray is open!
   useEffect(() => {
-    if (fsHideTimerRef.current) {
-      window.clearTimeout(fsHideTimerRef.current);
-      fsHideTimerRef.current = null;
+    if (!isPlaying || showToolsTray) {
+      clearControlsHideTimer();
+      setPlayerControlsVisible(true);
+      return;
     }
+    if (playerControlsVisible) {
+      scheduleControlsAutoHide(2500);
+    }
+    return clearControlsHideTimer;
+  }, [isPlaying, showToolsTray, playerControlsVisible, clearControlsHideTimer, scheduleControlsAutoHide]);
+
+  // Briefly reveal controls (including Back button) for 2.8s when entering rotated fullscreen, then auto-hide!
+  useEffect(() => {
+    setShowToolsTray(false);
     if (landscapeFullscreen) {
-      setShowToolsTray(false);
-      setFsControlsVisible(true);
-      fsHideTimerRef.current = window.setTimeout(() => {
-        setFsControlsVisible(false);
-      }, 3200);
-    } else {
-      setFsControlsVisible(false);
+      setPlayerControlsVisible(true);
+      scheduleControlsAutoHide(2800);
+    } else if (isPlayingRef.current) {
+      setPlayerControlsVisible(false);
     }
-  }, [landscapeFullscreen]);
+  }, [landscapeFullscreen, scheduleControlsAutoHide]);
 
-  const controlsVisible = landscapeFullscreen ? fsControlsVisible : uiVisible;
+  // Clean YouTube-style auto-hide: buttons ONLY appear when tapped or paused!
+  const controlsVisible = !isPlaying || showToolsTray || playerControlsVisible;
 
-  const handleFullscreenSurfaceClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!landscapeFullscreen || video.youtubeId) return;
+  const handleVideoSurfaceClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (video.youtubeId) return;
     const target = e.target as HTMLElement | null;
-    const clickedButton = Boolean(target?.closest('button, input'));
+    const clickedInteractive = Boolean(target?.closest('button, input'));
 
-    if (fsHideTimerRef.current) {
-      window.clearTimeout(fsHideTimerRef.current);
-      fsHideTimerRef.current = null;
-    }
-
-    if (clickedButton) {
-      fsHideTimerRef.current = window.setTimeout(() => {
-        setFsControlsVisible(false);
-      }, 2800);
+    if (clickedInteractive) {
+      if (isPlayingRef.current && !showToolsTrayRef.current) {
+        scheduleControlsAutoHide(2800);
+      }
       return;
     }
 
-    // Only toggle controls visibility (NEVER pauses video)
+    // Single tap on video toggles controls cleanly ON/OFF without pausing playback
     e.stopPropagation();
-    setFsControlsVisible((prev) => {
+    if (showToolsTray) {
+      setShowToolsTray(false);
+      scheduleControlsAutoHide(2400);
+      return;
+    }
+    setPlayerControlsVisible((prev) => {
       const next = !prev;
-      if (next) {
-        fsHideTimerRef.current = window.setTimeout(() => {
-          setFsControlsVisible(false);
-        }, 2800);
+      if (next && isPlayingRef.current) {
+        scheduleControlsAutoHide(2800);
+      } else if (!next) {
+        clearControlsHideTimer();
       }
       return next;
     });
@@ -191,6 +227,7 @@ export function VideoPlayerSurface({
     setCurrentTime(0);
     setMediaDuration(video.durationSec);
     setIsPlaying(autoPlay);
+    setPlayerControlsVisible(!autoPlay);
     setRewarded(false);
     setZoom(1);
     setWideStretch(1);
@@ -475,7 +512,7 @@ export function VideoPlayerSurface({
               : 'landscape'
             : undefined
         }
-        onClick={handleFullscreenSurfaceClick}
+        onClick={handleVideoSurfaceClick}
         style={
           landscapeFullscreen && !iframeOwnsFullscreen
             ? fullscreenStageStyle
@@ -511,6 +548,7 @@ export function VideoPlayerSurface({
             muted={effectiveMainMuted}
             isFullscreen={landscapeFullscreen && !iframeOwnsFullscreen}
             onToggleRotate={isLongVideo && !compactControls ? handleFullscreen : undefined}
+            onClosePlayer={onClosePlayer}
             onEnterFullscreen={
               isLongVideo && !compactControls
                 ? () => {
@@ -674,9 +712,14 @@ export function VideoPlayerSurface({
           </div>
         )}
 
-        {/* ALWAYS-ACCESSIBLE BACK BUTTON WHEN VIDEO IS ROTATED / IN LANDSCAPE FULLSCREEN */}
+        {/* BACK BUTTON IN ROTATED FULLSCREEN (auto-hides cleanly while watching; appears on tap!) */}
         {!video.youtubeId && landscapeFullscreen && (
-          <div className="absolute top-3 left-3 right-3 z-40 flex items-center justify-between gap-2 pointer-events-none">
+          <div
+            aria-hidden={!controlsVisible}
+            className={`absolute top-3 left-3 right-3 z-40 flex items-center justify-between gap-2 pointer-events-none transition-opacity duration-200 ${
+              controlsVisible ? 'opacity-100' : 'opacity-0'
+            }`}
+          >
             <button
               type="button"
               data-interactive="true"
@@ -685,10 +728,8 @@ export function VideoPlayerSurface({
                 void exitLandscapeFullscreen();
               }}
               aria-label="Back from rotated fullscreen"
-              className={`pointer-events-auto inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-white text-xs sm:text-sm font-extrabold border shadow-lg backdrop-blur-md cursor-pointer active:scale-95 transition-all ${
-                controlsVisible
-                  ? 'bg-black/80 hover:bg-[#E11D48] border-white/30 opacity-100'
-                  : 'bg-black/50 hover:bg-[#E11D48] border-white/20 opacity-85'
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-black/80 hover:bg-[#E11D48] text-white text-xs sm:text-sm font-extrabold border border-white/30 shadow-lg backdrop-blur-md cursor-pointer active:scale-95 transition-all ${
+                controlsVisible ? 'pointer-events-auto' : 'pointer-events-none'
               }`}
             >
               <ArrowLeft className="w-4 h-4 shrink-0" />
@@ -703,22 +744,7 @@ export function VideoPlayerSurface({
           </div>
         )}
 
-        {/* Floating Full Screen button ONLY when bottom controls are hidden in portrait */}
-        {isLongVideo && !compactControls && !landscapeFullscreen && !controlsVisible && (
-          <button
-            type="button"
-            data-interactive="true"
-            onClick={(e) => {
-              e.stopPropagation();
-              handleFullscreen();
-            }}
-            className="absolute bottom-3 right-3 bg-[#ff5722] hover:bg-[#e64a19] text-white border-0 px-4 py-2 rounded-full text-xs sm:text-sm font-bold shadow-lg z-20 cursor-pointer active:scale-95 transition-transform"
-          >
-            Full Screen
-          </button>
-        )}
-
-        {/* Measured Scrim (vanishes completely in Landscape Fullscreen so ONLY video is visible!) */}
+        {/* Measured Scrim (vanishes completely when controls are hidden so ONLY video is visible!) */}
         {!video.youtubeId && (
           <div
             aria-hidden="true"
@@ -728,41 +754,63 @@ export function VideoPlayerSurface({
           />
         )}
 
-        {/* Top-Right Quality + Zoom/Wide Controls (ONLY in normal portrait view, completely hidden in Landscape Fullscreen!) */}
+        {/* Top Bar: Close (optional) + Quality + Zoom/Wide Controls (auto-hides cleanly while playing!) */}
         {!video.youtubeId && !landscapeFullscreen && (
           <div
             aria-hidden={!controlsVisible}
-            className={`absolute top-2.5 right-2.5 z-20 flex items-center gap-1.5 transition-all duration-200 ${
+            className={`absolute top-2.5 left-2.5 right-2.5 z-20 flex items-center justify-between gap-1.5 transition-all duration-200 pointer-events-none ${
               controlsVisible
-                ? 'opacity-100 translate-y-0 pointer-events-auto'
-                : 'opacity-0 -translate-y-3 pointer-events-none'
+                ? 'opacity-100 translate-y-0'
+                : 'opacity-0 -translate-y-3'
             }`}
           >
-            <button
-              type="button"
-              onClick={() => {
-                const nextIdx = (QUALITIES.indexOf(quality) + 1) % QUALITIES.length;
-                setQuality(QUALITIES[nextIdx]);
-              }}
-              title="Auto Quality (Slow network: 480p, Fast network: 1080p Full HD)"
-              className="px-2.5 py-1.5 rounded-lg bg-black/60 hover:bg-[#E11D48] text-white font-mono-num text-[11px] font-bold backdrop-blur-sm transition-colors cursor-pointer whitespace-nowrap"
-            >
-              {quality === 'Auto' ? `Auto · ${effectiveQuality}` : quality}
-            </button>
+            <div>
+              {onClosePlayer && (
+                <button
+                  type="button"
+                  data-interactive="true"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onClosePlayer();
+                  }}
+                  aria-label="Close playing video"
+                  className={`px-2.5 py-1.5 rounded-xl bg-black/75 hover:bg-[#E11D48] text-white text-xs font-extrabold flex items-center gap-1 shadow-md cursor-pointer transition-colors ${
+                    controlsVisible ? 'pointer-events-auto' : 'pointer-events-none'
+                  }`}
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>Close</span>
+                </button>
+              )}
+            </div>
 
-            <button
-              type="button"
-              onClick={() => setShowToolsTray((s) => !s)}
-              aria-label="Video zoom, width slide & quality tools"
-              className={`px-2.5 py-1.5 rounded-lg text-white text-[11px] font-bold backdrop-blur-sm flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
-                showToolsTray || zoom > 1 || wideStretch > 1
-                  ? 'bg-[#E11D48]'
-                  : 'bg-black/60 hover:bg-black/80'
-              }`}
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Zoom / Wide</span>
-            </button>
+            <div className={`flex items-center gap-1.5 ${controlsVisible ? 'pointer-events-auto' : 'pointer-events-none'}`}>
+              <button
+                type="button"
+                onClick={() => {
+                  const nextIdx = (QUALITIES.indexOf(quality) + 1) % QUALITIES.length;
+                  setQuality(QUALITIES[nextIdx]);
+                }}
+                title="Auto Quality (Slow network: 480p, Fast network: 1080p Full HD)"
+                className="px-2.5 py-1.5 rounded-lg bg-black/60 hover:bg-[#E11D48] text-white font-mono-num text-[11px] font-bold backdrop-blur-sm transition-colors cursor-pointer whitespace-nowrap"
+              >
+                {quality === 'Auto' ? `Auto · ${effectiveQuality}` : quality}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowToolsTray((s) => !s)}
+                aria-label="Video zoom, width slide & quality tools"
+                className={`px-2.5 py-1.5 rounded-lg text-white text-[11px] font-bold backdrop-blur-sm flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
+                  showToolsTray || zoom > 1 || wideStretch > 1
+                    ? 'bg-[#E11D48]'
+                    : 'bg-black/60 hover:bg-black/80'
+                }`}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Zoom / Wide</span>
+              </button>
+            </div>
           </div>
         )}
 

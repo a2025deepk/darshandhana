@@ -124,20 +124,24 @@ async function exitImmersiveFullscreen() {
 }
 
 /**
- * Requests hardware Landscape lock via ScreenOrientation API even when Mobile Auto-Rotate is OFF!
+ * Strictly locks to ONE fixed direction ('landscape-primary') first so the video NEVER flips
+ * upside-down (sidha-ulta) between landscape-primary and landscape-secondary!
  */
-async function lockLandscapeOrientation(): Promise<boolean> {
+async function lockLandscapePrimaryOnce(): Promise<boolean> {
   try {
     const orientation = screen.orientation as ScreenOrientation & {
       lock?: (mode: string) => Promise<void>;
     };
     if (orientation?.lock) {
-      for (const mode of ['landscape', 'landscape-primary', 'landscape-secondary']) {
+      try {
+        await orientation.lock('landscape-primary');
+        return true;
+      } catch {
         try {
-          await orientation.lock(mode);
+          await orientation.lock('landscape');
           return true;
         } catch {
-          // Try next landscape mode
+          return false;
         }
       }
     }
@@ -148,17 +152,16 @@ async function lockLandscapeOrientation(): Promise<boolean> {
       legacy.mozLockOrientation ||
       legacy.msLockOrientation;
     if (legacyFn) {
-      return Boolean(legacyFn.call(legacy, 'landscape'));
+      return Boolean(legacyFn.call(legacy, 'landscape-primary'));
     }
   } catch {
-    // Orientation lock unsupported — CSS inner 90deg rotation handles it automatically!
+    return false;
   }
   return false;
 }
 
 /**
- * Returns cleanly to Portrait via ScreenOrientation API when exiting Full Screen,
- * then unlocks orientation so the phone never stays stuck sideways.
+ * Cleanly returns to Portrait once when exiting Full Screen, then unlocks orientation.
  */
 function returnToPortraitAndUnlock() {
   try {
@@ -183,25 +186,6 @@ function returnToPortraitAndUnlock() {
       return;
     }
     orientation?.unlock?.();
-    const legacy = screen as LegacyOrientationScreen;
-    (
-      legacy.lockOrientation ||
-      legacy.webkitLockOrientation ||
-      legacy.mozLockOrientation ||
-      legacy.msLockOrientation
-    )?.call(legacy, 'portrait');
-    window.setTimeout(() => {
-      try {
-        (
-          legacy.unlockOrientation ||
-          legacy.webkitUnlockOrientation ||
-          legacy.mozUnlockOrientation ||
-          legacy.msUnlockOrientation
-        )?.call(legacy);
-      } catch {
-        // Ignore
-      }
-    }, 260);
   } catch {
     // Ignore
   }
@@ -234,13 +218,12 @@ export function clampPanOffset(
 }
 
 /**
- * Dual-Engine Landscape Rotation (works 100% EVEN WHEN Mobile Auto-Rotate is OFF!):
- * 1. Hardware ScreenOrientation.lock('landscape') inside Fullscreen.
- * 2. Inner-stage CSS 90deg rotation (`rotatedInnerStyle`) inside an unrotated outer `:fullscreen` / `fixed inset-0`
- *    container — so Android Chrome / WebView Top-Layer NEVER overrides or clips the rotation!
- * 3. Gravity Tilt Sensor (`devicemotion`) — physically turning the phone sideways while a video is playing
- *    auto-rotates to Landscape even when Phone Auto-Rotate is OFF, and turning upright returns to Portrait!
- * 4. Pull-only 2-finger pinch zoom (>12px pull threshold; touching alone NEVER zooms or pauses!).
+ * Single-Rotation Landscape Fullscreen Hook:
+ * - Rotates ONCE cleanly to fixed 'landscape-primary' (never flips upside-down / sidha-ulta!).
+ * - NEVER applies CSS 90deg rotation on top of hardware rotation (zero double-rotation glitch!).
+ * - Falls back to CSS 90deg rotation ONLY when hardware orientation lock is unavailable/rejected
+ *   and viewport remains portrait.
+ * - Pull-only 2-finger pinch zoom (>12px pull threshold; simple touching NEVER zooms or pauses!).
  */
 export function useAutoLandscapePlayer({
   enabled,
@@ -253,21 +236,18 @@ export function useAutoLandscapePlayer({
   const [needsCssRotate90, setNeedsCssRotate90] = useState(false);
   const [viewport, setViewport] = useState<{ w: number; h: number }>(() => getViewportSize());
 
-  // Pull-only 2-finger pinch zoom state (default 1.0x centered; ZERO zoom on tap/touch!)
   const [pinchZoom, setPinchZoom] = useState(1);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [zoomToast, setZoomToast] = useState<string | null>(null);
 
   const manualLockedRef = useRef(false);
-  const tiltEnteredRef = useRef(false);
-  const sawPhysicalLandscapeRef = useRef(false);
-  const rotatedFallbackStageRef = useRef(false);
-  const exitingPortraitIframeRef = useRef(false);
+  const hardwareLockedRef = useRef(false);
+  const transitioningRef = useRef(false);
   const historyPushedRef = useRef(false);
   const prevEnabledRef = useRef(enabled);
   const isLandscapeFsRef = useRef(isLandscapeFullscreen);
   const wakeLockRef = useRef<WakeLockSentinelLike | null>(null);
-  const rotateCheckTimersRef = useRef<number[]>([]);
+  const settleTimerRef = useRef<number | null>(null);
 
   const pinchStartDistRef = useRef<number | null>(null);
   const pinchActiveDistRef = useRef<number | null>(null);
@@ -291,11 +271,11 @@ export function useAutoLandscapePlayer({
     }, 1200);
   }, []);
 
-  const clearRotateTimers = useCallback(() => {
-    for (const id of rotateCheckTimersRef.current) {
-      window.clearTimeout(id);
+  const clearSettleTimer = useCallback(() => {
+    if (settleTimerRef.current) {
+      window.clearTimeout(settleTimerRef.current);
+      settleTimerRef.current = null;
     }
-    rotateCheckTimersRef.current = [];
   }, []);
 
   const resetPinchZoom = useCallback(() => {
@@ -320,72 +300,15 @@ export function useAutoLandscapePlayer({
     [containerRef]
   );
 
-  /**
-   * Attempts hardware ScreenOrientation.lock('landscape') AND syncs CSS 90deg inner rotation fallback
-   * whenever viewport remains Portrait (e.g. Mobile Auto-Rotate OFF, WebView, iOS Safari, or iframe).
-   */
-  const enforceLandscapeNow = useCallback(
-    (targetFsElement?: Element | null) => {
-      clearRotateTimers();
-      void lockLandscapeOrientation();
-
-      const syncCssFallback = () => {
-        const vp = getViewportSize();
-        setViewport(vp);
-        const stillPortrait = vp.h > vp.w;
-        const fsEl = targetFsElement ?? getNativeFullscreenElement();
-
-        if (!stillPortrait) {
-          rotatedFallbackStageRef.current = false;
-          setNeedsCssRotate90(false);
-          return;
-        }
-
-        // If native iframe took Top-Layer fullscreen in Portrait without rotating, switch to our rotated inner stage
-        if (fsEl && fsEl.tagName === 'IFRAME') {
-          const htmlFs = fsEl as HTMLElement;
-          const hasLandscapeBox = htmlFs.offsetWidth > htmlFs.offsetHeight + 20;
-          if (!hasLandscapeBox) {
-            exitingPortraitIframeRef.current = true;
-            rotatedFallbackStageRef.current = true;
-            setIframeOwnsFullscreen(false);
-            setIsLandscapeFullscreen(true);
-            setNeedsCssRotate90(true);
-            void exitImmersiveFullscreen().finally(() => {
-              window.setTimeout(() => {
-                exitingPortraitIframeRef.current = false;
-              }, 150);
-            });
-            return;
-          }
-        }
-
-        // Viewport is still Portrait -> keep inner stage rotated 90deg to full-screen Landscape!
-        setNeedsCssRotate90(true);
-      };
-
-      const t1 = window.setTimeout(() => {
-        void lockLandscapeOrientation();
-        syncCssFallback();
-      }, 90);
-
-      const t2 = window.setTimeout(() => {
-        syncCssFallback();
-      }, 280);
-
-      const t3 = window.setTimeout(() => {
-        syncCssFallback();
-      }, 650);
-
-      rotateCheckTimersRef.current.push(t1, t2, t3);
-    },
-    [clearRotateTimers]
-  );
-
-  // Keep live viewport dimensions synced so rotated inner stage always matches exact visible screen size (0 clipping!)
+  // Keep live viewport dimensions synced
   useEffect(() => {
     const updateViewport = () => {
-      setViewport(getViewportSize());
+      const vp = getViewportSize();
+      setViewport(vp);
+      // If hardware finished rotating to landscape, immediately ensure CSS rotation stays OFF
+      if (vp.w > vp.h) {
+        setNeedsCssRotate90(false);
+      }
     };
     window.addEventListener('resize', updateViewport);
     window.addEventListener('orientationchange', updateViewport);
@@ -397,7 +320,7 @@ export function useAutoLandscapePlayer({
     };
   }, []);
 
-  // Manage global immersive chrome hiding, black status bar theme-color, Back gesture exit & Wake Lock
+  // Manage immersive chrome hiding, black status bar theme-color, Back gesture exit & Wake Lock
   useEffect(() => {
     const active = isLandscapeFullscreen || isNativeFullscreen;
     if (!active) {
@@ -440,11 +363,12 @@ export function useAutoLandscapePlayer({
 
     const handlePopState = () => {
       historyPushedRef.current = false;
-      rotatedFallbackStageRef.current = false;
       manualLockedRef.current = false;
-      tiltEnteredRef.current = false;
-      sawPhysicalLandscapeRef.current = false;
+      hardwareLockedRef.current = false;
+      transitioningRef.current = false;
+      isLandscapeFsRef.current = false;
       setIsLandscapeFullscreen(false);
+      setIsNativeFullscreen(false);
       setIframeOwnsFullscreen(false);
       setNeedsCssRotate90(false);
       setPinchZoom(1);
@@ -477,58 +401,71 @@ export function useAutoLandscapePlayer({
     };
   }, [isLandscapeFullscreen, isNativeFullscreen]);
 
-  const enterLandscapeFullscreen = useCallback(
-    async (viaTilt = false) => {
-      if (isLandscapeFsRef.current) return;
-      const vp = getViewportSize();
-      setViewport(vp);
-      const isPortraitNow = vp.h > vp.w;
+  /**
+   * Enter Landscape Fullscreen cleanly ONCE:
+   * 1. Enter native fullscreen on container.
+   * 2. Attempt hardware lock to 'landscape-primary' FIRST.
+   * 3. ONLY if hardware lock is NOT supported / failed AND screen is still Portrait,
+   *    apply CSS 90deg rotation once (so hardware + CSS NEVER overlap or double-rotate!).
+   */
+  const enterLandscapeFullscreen = useCallback(async () => {
+    if (isLandscapeFsRef.current || transitioningRef.current) return;
+    transitioningRef.current = true;
+    clearSettleTimer();
 
-      manualLockedRef.current = !viaTilt;
-      tiltEnteredRef.current = viaTilt;
-      rotatedFallbackStageRef.current = true;
-      sawPhysicalLandscapeRef.current = !isPortraitNow;
-      isLandscapeFsRef.current = true;
+    const initialVp = getViewportSize();
+    setViewport(initialVp);
 
-      setIframeOwnsFullscreen(false);
-      setIsLandscapeFullscreen(true);
-      // Immediately rotate inner stage 90deg on Portrait phones so rotation happens with 0ms delay!
-      setNeedsCssRotate90(isPortraitNow);
+    manualLockedRef.current = true;
+    isLandscapeFsRef.current = true;
+    setIframeOwnsFullscreen(false);
+    setIsLandscapeFullscreen(true);
+    // Start with CSS rotation OFF so hardware rotation never collides with CSS rotation!
+    setNeedsCssRotate90(false);
 
-      // Silently request DeviceMotion permission on iOS 13+ during user gesture if available
-      if (!viaTilt) {
-        try {
-          const dme = DeviceMotionEvent as unknown as {
-            requestPermission?: () => Promise<string>;
-          };
-          if (typeof dme?.requestPermission === 'function') {
-            void dme.requestPermission().catch(() => {});
-          }
-        } catch {
-          // Ignore
+    const enteredNative = await enterImmersiveFullscreen(containerRef.current);
+    setIsNativeFullscreen(enteredNative || Boolean(getNativeFullscreenElement()));
+
+    const alreadyLandscape = getViewportSize().w > getViewportSize().h;
+    if (alreadyLandscape) {
+      hardwareLockedRef.current = true;
+      setNeedsCssRotate90(false);
+      transitioningRef.current = false;
+      return;
+    }
+
+    const hwLocked = await lockLandscapePrimaryOnce();
+    hardwareLockedRef.current = hwLocked;
+
+    if (hwLocked) {
+      // Hardware rotated cleanly ONCE to landscape-primary — keep CSS rotation OFF!
+      settleTimerRef.current = window.setTimeout(() => {
+        const vpNow = getViewportSize();
+        setViewport(vpNow);
+        // Only if browser falsely resolved lock() without actually rotating after 350ms
+        if (isLandscapeFsRef.current && vpNow.h > vpNow.w) {
+          hardwareLockedRef.current = false;
+          setNeedsCssRotate90(true);
+        } else {
+          setNeedsCssRotate90(false);
         }
-      }
-
-      if (!viaTilt) {
-        const entered = await enterImmersiveFullscreen(containerRef.current);
-        setIsNativeFullscreen(entered || Boolean(getNativeFullscreenElement()));
-        enforceLandscapeNow(getNativeFullscreenElement() ?? containerRef.current);
-      } else {
-        // Tilt events don't carry a browser user-gesture token for requestFullscreen,
-        // so still attempt lockLandscapeOrientation + let our full-screen rotated stage take over instantly!
-        void lockLandscapeOrientation();
-        enforceLandscapeNow(containerRef.current);
-      }
-    },
-    [containerRef, enforceLandscapeNow]
-  );
+        transitioningRef.current = false;
+      }, 360);
+    } else {
+      // Hardware orientation lock unsupported (e.g. iOS / Auto-Rotate OFF WebView):
+      // Apply single clean CSS 90deg rotation once!
+      const vpNow = getViewportSize();
+      setViewport(vpNow);
+      setNeedsCssRotate90(vpNow.h > vpNow.w);
+      transitioningRef.current = false;
+    }
+  }, [containerRef, clearSettleTimer]);
 
   const exitLandscapeFullscreen = useCallback(async () => {
-    clearRotateTimers();
-    rotatedFallbackStageRef.current = false;
+    clearSettleTimer();
+    transitioningRef.current = true;
     manualLockedRef.current = false;
-    tiltEnteredRef.current = false;
-    sawPhysicalLandscapeRef.current = false;
+    hardwareLockedRef.current = false;
     isLandscapeFsRef.current = false;
     setIsLandscapeFullscreen(false);
     setIsNativeFullscreen(false);
@@ -538,85 +475,24 @@ export function useAutoLandscapePlayer({
     setPan({ x: 0, y: 0 });
     returnToPortraitAndUnlock();
     await exitImmersiveFullscreen();
-  }, [clearRotateTimers]);
+    window.setTimeout(() => {
+      transitioningRef.current = false;
+    }, 220);
+  }, [clearSettleTimer]);
 
   const enterLandscapeFullscreenRef = useRef(enterLandscapeFullscreen);
   const exitLandscapeFullscreenRef = useRef(exitLandscapeFullscreen);
   enterLandscapeFullscreenRef.current = enterLandscapeFullscreen;
   exitLandscapeFullscreenRef.current = exitLandscapeFullscreen;
 
-  /**
-   * Dedicated Rotate / Full Screen Button handler:
-   * Rotates video into Landscape Full Screen EVEN WHEN Mobile Auto-Rotate is OFF!
-   * Tapping again rotates cleanly back to Portrait.
-   */
   const toggleLandscapeFullscreen = useCallback(async () => {
+    if (transitioningRef.current) return;
     if (!isLandscapeFsRef.current) {
-      await enterLandscapeFullscreen(false);
+      await enterLandscapeFullscreen();
     } else {
       await exitLandscapeFullscreen();
     }
   }, [enterLandscapeFullscreen, exitLandscapeFullscreen]);
-
-  // Gravity Tilt Sensor: physically turning the phone sideways while video is playing
-  // auto-rotates video into Landscape Full Screen EVEN WHEN Mobile Auto-Rotate is OFF!
-  useEffect(() => {
-    if (!enabled || typeof window === 'undefined') return;
-
-    let landscapeHoldStart: number | null = null;
-    let portraitHoldStart: number | null = null;
-
-    const handleDeviceMotion = (e: DeviceMotionEvent) => {
-      const acc = e.accelerationIncludingGravity;
-      if (!acc || acc.x == null || acc.y == null) return;
-
-      const absX = Math.abs(acc.x);
-      const absY = Math.abs(acc.y);
-      const absZ = Math.abs(acc.z ?? 0);
-
-      // Ignore when phone is lying flat on a table/bed (z dominates gravity)
-      if (absZ > 8.2) {
-        landscapeHoldStart = null;
-        portraitHoldStart = null;
-        return;
-      }
-
-      const now = Date.now();
-      const tiltedLandscape = absX >= 6.8 && absY <= 3.8;
-      const tiltedPortrait = absY >= 6.8 && absX <= 3.8;
-
-      if (tiltedLandscape) {
-        portraitHoldStart = null;
-        if (!isLandscapeFsRef.current) {
-          if (landscapeHoldStart === null) {
-            landscapeHoldStart = now;
-          } else if (now - landscapeHoldStart >= 450) {
-            landscapeHoldStart = null;
-            void enterLandscapeFullscreenRef.current(true);
-          }
-        }
-      } else if (tiltedPortrait) {
-        landscapeHoldStart = null;
-        // Only auto-exit back to portrait if entered via tilt (never fight an explicit Rotate button tap!)
-        if (isLandscapeFsRef.current && tiltEnteredRef.current && !manualLockedRef.current) {
-          if (portraitHoldStart === null) {
-            portraitHoldStart = now;
-          } else if (now - portraitHoldStart >= 500) {
-            portraitHoldStart = null;
-            void exitLandscapeFullscreenRef.current();
-          }
-        }
-      } else {
-        landscapeHoldStart = null;
-        portraitHoldStart = null;
-      }
-    };
-
-    window.addEventListener('devicemotion', handleDeviceMotion);
-    return () => {
-      window.removeEventListener('devicemotion', handleDeviceMotion);
-    };
-  }, [enabled]);
 
   // PULL-ONLY 2-Finger Pinch for non-YouTube players
   useEffect(() => {
@@ -675,7 +551,7 @@ export function useAutoLandscapePlayer({
 
         if (!isLandscapeFsRef.current && delta > 24 && !triggeredFullscreenOnPull) {
           triggeredFullscreenOnPull = true;
-          void enterLandscapeFullscreenRef.current(false);
+          void enterLandscapeFullscreenRef.current();
           flashZoomToast('Full Screen');
           return;
         }
@@ -764,19 +640,17 @@ export function useAutoLandscapePlayer({
     };
   }, [containerRef, enabled, isYouTubeEmbed, flashZoomToast, updateZoomAndClampPan]);
 
-  // Listen to native fullscreen changes & OS screen orientation changes
+  // Listen to native fullscreen changes & OS screen orientation changes (never double-rotates!)
   useEffect(() => {
     const wasEnabled = prevEnabledRef.current;
     prevEnabledRef.current = enabled;
 
-    // Only reset fullscreen if playback was explicitly stopped (true -> false), NOT on initial mount or manual Rotate click!
     if (!enabled) {
       if (wasEnabled) {
-        clearRotateTimers();
-        rotatedFallbackStageRef.current = false;
+        clearSettleTimer();
         manualLockedRef.current = false;
-        tiltEnteredRef.current = false;
-        sawPhysicalLandscapeRef.current = false;
+        hardwareLockedRef.current = false;
+        transitioningRef.current = false;
         isLandscapeFsRef.current = false;
         setIsLandscapeFullscreen(false);
         setIsNativeFullscreen(false);
@@ -789,6 +663,7 @@ export function useAutoLandscapePlayer({
     }
 
     const syncOrientation = () => {
+      if (transitioningRef.current) return;
       const vp = getViewportSize();
       setViewport(vp);
       const physicallyLandscape = vp.w > vp.h;
@@ -801,136 +676,85 @@ export function useAutoLandscapePlayer({
 
       if (isIframeFs) {
         setIsLandscapeFullscreen(true);
-        if (physicallyLandscape) {
-          setNeedsCssRotate90(false);
-        } else {
-          enforceLandscapeNow(fsEl);
-        }
+        setNeedsCssRotate90(false);
         return;
       }
 
-      if (isMobileLandscapeViewport()) {
-        sawPhysicalLandscapeRef.current = true;
-        manualLockedRef.current = false;
-        tiltEnteredRef.current = false;
-        rotatedFallbackStageRef.current = false;
-        setIsLandscapeFullscreen(true);
+      if (physicallyLandscape) {
+        // Screen is physically landscape -> NEVER apply CSS 90deg rotation on top!
         setNeedsCssRotate90(false);
-        if (!inNative && !isYouTubeEmbed) {
-          void enterImmersiveFullscreen(containerRef.current).then((ok) => {
-            if (ok) {
-              setIsNativeFullscreen(true);
-              void lockLandscapeOrientation();
-            }
-          });
+        if (isMobileLandscapeViewport() && !isLandscapeFsRef.current) {
+          isLandscapeFsRef.current = true;
+          setIsLandscapeFullscreen(true);
         }
-      } else if (!physicallyLandscape) {
-        if (
-          rotatedFallbackStageRef.current ||
-          (manualLockedRef.current && !sawPhysicalLandscapeRef.current) ||
-          tiltEnteredRef.current ||
-          inNative
-        ) {
-          // Stay rotated 90deg in Landscape even though phone OS viewport is still Portrait!
-          setNeedsCssRotate90(true);
-        } else {
-          manualLockedRef.current = false;
-          tiltEnteredRef.current = false;
-          sawPhysicalLandscapeRef.current = false;
+      } else {
+        // Screen is physically portrait
+        if (isLandscapeFsRef.current && manualLockedRef.current) {
+          // If hardware lock wasn't used, keep single CSS 90deg rotation steady
+          if (!hardwareLockedRef.current) {
+            setNeedsCssRotate90(true);
+          }
+        } else if (!manualLockedRef.current && isLandscapeFsRef.current) {
+          // User physically turned phone back to portrait after OS auto-rotate entered fullscreen
+          isLandscapeFsRef.current = false;
           setIsLandscapeFullscreen(false);
           setNeedsCssRotate90(false);
           setPinchZoom(1);
           setPan({ x: 0, y: 0 });
           if (inNative) {
-            returnToPortraitAndUnlock();
             void exitImmersiveFullscreen();
           }
         }
-      } else {
-        setNeedsCssRotate90(false);
       }
     };
 
     const handleFullscreenChange = () => {
+      if (transitioningRef.current) return;
       const fsEl = getNativeFullscreenElement();
       const inNative = Boolean(fsEl);
       const isIframeFs = Boolean(fsEl && fsEl.tagName === 'IFRAME');
 
-      if (!inNative && exitingPortraitIframeRef.current) {
-        setIsNativeFullscreen(false);
-        setIframeOwnsFullscreen(false);
-        return;
-      }
-
-      if (inNative && isIframeFs && rotatedFallbackStageRef.current) {
-        rotatedFallbackStageRef.current = false;
-        setIsLandscapeFullscreen(false);
-        setIframeOwnsFullscreen(false);
-        setNeedsCssRotate90(false);
-        setPinchZoom(1);
-        setPan({ x: 0, y: 0 });
-        returnToPortraitAndUnlock();
-        void exitImmersiveFullscreen();
-        return;
-      }
-
       setIsNativeFullscreen(inNative);
       setIframeOwnsFullscreen(isIframeFs);
 
-      if (inNative) {
-        setIsLandscapeFullscreen(true);
-        enforceLandscapeNow(fsEl);
-      } else {
-        clearRotateTimers();
-        returnToPortraitAndUnlock();
-        if (!isMobileLandscapeViewport() && !rotatedFallbackStageRef.current) {
+      if (!inNative) {
+        // User pressed ESC / system Back to exit native fullscreen
+        if (hardwareLockedRef.current || !manualLockedRef.current) {
+          clearSettleTimer();
           manualLockedRef.current = false;
-          tiltEnteredRef.current = false;
-          sawPhysicalLandscapeRef.current = false;
+          hardwareLockedRef.current = false;
+          isLandscapeFsRef.current = false;
           setIsLandscapeFullscreen(false);
           setNeedsCssRotate90(false);
           setPinchZoom(1);
           setPan({ x: 0, y: 0 });
-        } else if (!rotatedFallbackStageRef.current) {
-          const vp = getViewportSize();
-          setViewport(vp);
-          setNeedsCssRotate90(vp.h > vp.w);
+          returnToPortraitAndUnlock();
         }
       }
     };
 
-    const mql =
-      typeof window.matchMedia === 'function'
-        ? window.matchMedia('(orientation: landscape)')
-        : null;
-
     window.addEventListener('resize', syncOrientation);
     window.addEventListener('orientationchange', syncOrientation);
     screen.orientation?.addEventListener?.('change', syncOrientation);
-    mql?.addEventListener?.('change', syncOrientation);
     document.addEventListener('fullscreenchange', handleFullscreenChange);
     document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
     document.addEventListener('mozfullscreenchange', handleFullscreenChange);
     document.addEventListener('MSFullscreenChange', handleFullscreenChange);
 
-    syncOrientation();
-
     return () => {
-      clearRotateTimers();
+      clearSettleTimer();
       window.removeEventListener('resize', syncOrientation);
       window.removeEventListener('orientationchange', syncOrientation);
       screen.orientation?.removeEventListener?.('change', syncOrientation);
-      mql?.removeEventListener?.('change', syncOrientation);
       document.removeEventListener('fullscreenchange', handleFullscreenChange);
       document.removeEventListener('webkitfullscreenchange', handleFullscreenChange);
       document.removeEventListener('mozfullscreenchange', handleFullscreenChange);
       document.removeEventListener('MSFullscreenChange', handleFullscreenChange);
     };
-  }, [enabled, containerRef, isYouTubeEmbed, clearRotateTimers, enforceLandscapeNow]);
+  }, [enabled, clearSettleTimer]);
 
   const isCssRotated90 = isLandscapeFullscreen && !iframeOwnsFullscreen && needsCssRotate90;
 
-  // Outer fullscreen container stays clean & unrotated (NEVER fights browser :fullscreen Top-Layer!)
   const fullscreenStageStyle: React.CSSProperties | undefined =
     isLandscapeFullscreen && !iframeOwnsFullscreen
       ? {
@@ -947,7 +771,6 @@ export function useAutoLandscapePlayer({
         }
       : undefined;
 
-  // Inner stage handles exact-viewport 90deg Landscape rotation whenever OS Auto-Rotate is OFF!
   const rotatedInnerStyle: React.CSSProperties | undefined = isCssRotated90
     ? {
         width: `${viewport.h}px`,

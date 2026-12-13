@@ -214,23 +214,11 @@ export function HomeFeed({
                 enableMidRollAd={!activePinnedIsPublished}
                 midRollAdCity={city}
                 onCoinEarned={onCoinEarned}
+                onClosePlayer={() => {
+                  setTopPlayingId(null);
+                  setInlinePlayingId(null);
+                }}
               />
-              {uiVisible && (
-                <button
-                  type="button"
-                  data-interactive="true"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setTopPlayingId(null);
-                    setInlinePlayingId(null);
-                  }}
-                  aria-label="Close playing video"
-                  className="absolute top-2.5 left-2.5 z-20 px-2.5 py-1.5 rounded-xl bg-black/75 hover:bg-[#E11D48] text-white text-xs font-extrabold flex items-center gap-1 shadow-md cursor-pointer transition-colors"
-                >
-                  <X className="w-3.5 h-3.5" />
-                  <span>Close</span>
-                </button>
-              )}
             </div>
           </div>
 

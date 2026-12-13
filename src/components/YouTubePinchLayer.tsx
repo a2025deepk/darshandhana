@@ -192,6 +192,7 @@ interface YouTubePinchEmbedProps {
   onToggleRotate?: () => void;
   onEnterFullscreen?: () => void;
   onExitFullscreen?: () => void;
+  onClosePlayer?: () => void;
   pinchZoom: number;
   pan: { x: number; y: number };
   zoomToast: string | null;
@@ -249,6 +250,7 @@ export function YouTubePinchEmbed({
   onToggleRotate,
   onEnterFullscreen,
   onExitFullscreen,
+  onClosePlayer,
   pinchZoom,
   pan,
   zoomToast,
@@ -324,6 +326,16 @@ export function YouTubePinchEmbed({
       }
     }, ms);
   }, []);
+
+  // Briefly reveal Back + controls for 2.8s right after entering fullscreen, then auto-hide cleanly
+  useEffect(() => {
+    if (isFullscreen) {
+      setControlsVisible(true);
+      scheduleAutoHide(2800);
+    } else if (isPlayingRef.current) {
+      setControlsVisible(false);
+    }
+  }, [isFullscreen, scheduleAutoHide]);
 
   const sendPostMessageCommand = useCallback((func: string, args: unknown[] = []) => {
     try {
@@ -1033,7 +1045,7 @@ export function YouTubePinchEmbed({
         } ${isFullscreen ? 'touch-none' : 'touch-pan-y'}`}
       />
 
-      {/* ALWAYS-ACCESSIBLE BACK BUTTON WHEN ROTATED / FULLSCREEN */}
+      {/* BACK BUTTON WHEN ROTATED / FULLSCREEN — Auto-hides cleanly while watching; appears instantly on tap! */}
       {isFullscreen && (onExitFullscreen || onToggleRotate) && (
         <button
           type="button"
@@ -1047,10 +1059,10 @@ export function YouTubePinchEmbed({
             }
           }}
           aria-label="Back from rotated fullscreen"
-          className={`absolute top-3 left-3 z-30 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-white text-xs sm:text-sm font-extrabold border shadow-lg backdrop-blur-md cursor-pointer active:scale-95 transition-all ${
+          className={`absolute top-3 left-3 z-30 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-black/80 hover:bg-[#E11D48] text-white text-xs sm:text-sm font-extrabold border border-white/30 shadow-lg backdrop-blur-md cursor-pointer active:scale-95 transition-all ${
             controlsVisible || settingsOpen
-              ? 'bg-black/80 hover:bg-[#E11D48] border-white/30 opacity-100'
-              : 'bg-black/50 hover:bg-[#E11D48] border-white/20 opacity-85'
+              ? 'opacity-100 pointer-events-auto'
+              : 'opacity-0 pointer-events-none'
           }`}
         >
           <ArrowLeft className="w-4 h-4 shrink-0" />
@@ -1058,7 +1070,7 @@ export function YouTubePinchEmbed({
         </button>
       )}
 
-      {/* YouTube-style Controls Overlay */}
+      {/* YouTube-style Controls Overlay (100% hidden while playing until user taps!) */}
       <div
         aria-hidden={!controlsVisible && !settingsOpen}
         className={`pointer-events-none absolute inset-0 z-20 flex flex-col justify-between transition-opacity duration-200 ${
@@ -1068,8 +1080,28 @@ export function YouTubePinchEmbed({
         {/* Subtle scrim */}
         <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-black/30 pointer-events-none" />
 
-        {/* Top Bar: Settings Gear Button (Zooming Ratio + Speed + Quality) at Top-Right */}
-        <div className="relative flex items-center justify-end px-2.5 pt-2.5">
+        {/* Top Bar: Close (optional, portrait) on left + Settings Gear Button on right */}
+        <div className="relative flex items-center justify-between px-2.5 pt-2.5">
+          <div>
+            {!isFullscreen && onClosePlayer && (
+              <button
+                type="button"
+                data-interactive="true"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onClosePlayer();
+                }}
+                aria-label="Close playing video"
+                className={`px-2.5 py-1.5 rounded-xl bg-black/75 hover:bg-[#E11D48] text-white text-xs font-extrabold flex items-center gap-1 shadow-md cursor-pointer transition-colors ${
+                  controlsVisible || settingsOpen ? 'pointer-events-auto' : 'pointer-events-none'
+                }`}
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>Close</span>
+              </button>
+            )}
+          </div>
+
           <button
             type="button"
             data-interactive="true"
@@ -1212,37 +1244,53 @@ export function YouTubePinchEmbed({
             )}
           </div>
 
-          {/* Row 2 (Down Screen): Clear Back (-10s ⏪) & Forward (+10s ⏩) Pill Buttons */}
-          <div className={`mt-2 flex items-center gap-2 ${!isFullscreen ? 'pr-[118px]' : ''}`}>
-            <button
-              type="button"
-              data-interactive="true"
-              onClick={(e) => {
-                e.stopPropagation();
-                handleSeekBy(-10);
-              }}
-              aria-label="Back 10 seconds"
-              title="10 second peeche"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/75 hover:bg-white/25 border border-white/25 text-white text-xs font-extrabold shadow-md backdrop-blur-sm active:scale-95 transition-transform cursor-pointer"
-            >
-              <Rewind className="w-3.5 h-3.5 fill-white" />
-              <span className="font-mono-num">-10s</span>
-            </button>
+          {/* Row 2 (Down Screen): Clear Back (-10s ⏪) & Forward (+10s ⏩) Pill Buttons + Auto-Hiding Full Screen */}
+          <div className="mt-2 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                data-interactive="true"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleSeekBy(-10);
+                }}
+                aria-label="Back 10 seconds"
+                title="10 second peeche"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/75 hover:bg-white/25 border border-white/25 text-white text-xs font-extrabold shadow-md backdrop-blur-sm active:scale-95 transition-transform cursor-pointer"
+              >
+                <Rewind className="w-3.5 h-3.5 fill-white" />
+                <span className="font-mono-num">-10s</span>
+              </button>
 
-            <button
-              type="button"
-              data-interactive="true"
-              onClick={(e) => {
-                e.stopPropagation();
-                handleSeekBy(10);
-              }}
-              aria-label="Forward 10 seconds"
-              title="10 second aage"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/75 hover:bg-white/25 border border-white/25 text-white text-xs font-extrabold shadow-md backdrop-blur-sm active:scale-95 transition-transform cursor-pointer"
-            >
-              <span className="font-mono-num">+10s</span>
-              <FastForward className="w-3.5 h-3.5 fill-white" />
-            </button>
+              <button
+                type="button"
+                data-interactive="true"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleSeekBy(10);
+                }}
+                aria-label="Forward 10 seconds"
+                title="10 second aage"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/75 hover:bg-white/25 border border-white/25 text-white text-xs font-extrabold shadow-md backdrop-blur-sm active:scale-95 transition-transform cursor-pointer"
+              >
+                <span className="font-mono-num">+10s</span>
+                <FastForward className="w-3.5 h-3.5 fill-white" />
+              </button>
+            </div>
+
+            {onToggleRotate && !isFullscreen && (
+              <button
+                type="button"
+                data-interactive="true"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleRotate();
+                }}
+                className="bg-[#ff5722] hover:bg-[#e64a19] text-white border-0 px-3.5 py-1.5 rounded-full text-xs font-extrabold shadow-lg cursor-pointer active:scale-95 transition-transform"
+              >
+                Full Screen
+              </button>
+            )}
           </div>
         </div>
       </div>

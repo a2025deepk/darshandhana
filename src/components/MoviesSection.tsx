@@ -444,6 +444,7 @@ export function MoviesSection({
                     onExitFullscreen={() => {
                       void exitLandscapeFullscreen();
                     }}
+                    onClosePlayer={() => setIsPlaying(false)}
                     pinchZoom={pinchZoom}
                     pan={pan}
                     zoomToast={zoomToast}
@@ -477,8 +478,8 @@ export function MoviesSection({
                   </button>
                 )}
 
-                {/* Video ke upar Full Screen Button (#ff5722) */}
-                {!isLandscapeFullscreen && (
+                {/* Full Screen Button ONLY on thumbnail preview before playback starts; during playback it auto-hides inside controls! */}
+                {!isPlaying && !isLandscapeFullscreen && (
                   <button
                     type="button"
                     data-interactive="true"
@@ -489,23 +490,6 @@ export function MoviesSection({
                     className="absolute bottom-[15px] right-[15px] bg-[#ff5722] hover:bg-[#e64a19] text-white border-0 px-[18px] py-[10px] rounded-[20px] text-xs sm:text-sm font-bold shadow-lg z-20 cursor-pointer active:scale-95 transition-transform"
                   >
                     Full Screen
-                  </button>
-                )}
-
-                {/* Compact Close/Unpin Button while playing pinned at top */}
-                {isPlaying && !isLandscapeFullscreen && uiVisible && (
-                  <button
-                    type="button"
-                    data-interactive="true"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setIsPlaying(false);
-                    }}
-                    aria-label="Stop and unpin playing movie"
-                    className="absolute top-2.5 right-2.5 z-20 px-2.5 py-1.5 rounded-xl bg-black/75 hover:bg-[#E11D48] text-white text-xs font-extrabold flex items-center gap-1 shadow-md cursor-pointer transition-colors"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                    <span>Close</span>
                   </button>
                 )}
               </div>
