@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CommentsDrawer } from './components/CommentsDrawer';
 import { CreateView } from './components/CreateView';
 import { HomeFeed } from './components/HomeFeed';
+import { cricketMatchToVideoItem } from './components/LiveMatchesSection';
 import { NavigationChrome } from './components/NavigationChrome';
 import { NewsView } from './components/NewsView';
 import { OwnerPanel } from './components/OwnerPanel';
@@ -70,6 +71,7 @@ import {
   fetchLiveWeatherByCity,
   fetchLiveWeatherByCoords,
 } from './services/liveWeatherApi';
+import { fetchLiveCricketMatches } from './services/liveCricketApi';
 import { fetchLiveNewsVideos } from './services/liveNewsApi';
 import { searchLiveSongs } from './services/liveSongsApi';
 import {
@@ -87,6 +89,7 @@ import {
   CommentItem,
   CreatorChannel,
   GiveawayRecord,
+  LiveCricketMatch,
   LocalAd,
   ModerationStatus,
   TabId,
@@ -174,6 +177,7 @@ export default function App() {
   const [cloudVideos, setCloudVideos] = useState<VideoItem[]>([]);
   const [liveNewsVideos, setLiveNewsVideos] = useState<VideoItem[]>([]);
   const [liveSongVideos, setLiveSongVideos] = useState<VideoItem[]>([]);
+  const [liveCricketMatches, setLiveCricketMatches] = useState<LiveCricketMatch[]>([]);
   const [liveNewsCommentsMap, setLiveNewsCommentsMap] = useState<Record<string, CommentItem[]>>({});
   const [publishedMediaUrls, setPublishedMediaUrls] = useState<Record<string, string>>({});
   const [latestPublishedId, setLatestPublishedId] = useState<string | null>(null);
@@ -460,6 +464,33 @@ export default function App() {
         void loadHomeSongs();
       }
     }, 10 * 60 * 1000);
+
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  // Load live YouTube Cricket Matches so they show in Home Live Matches section AND Home -> All
+  useEffect(() => {
+    let active = true;
+
+    const loadHomeCricket = async () => {
+      try {
+        const res = await fetchLiveCricketMatches({ filter: 'all' });
+        if (!active || res.matches.length === 0) return;
+        setLiveCricketMatches(res.matches);
+      } catch {
+        // Silently skip if offline; Live Matches section has manual Refresh
+      }
+    };
+
+    void loadHomeCricket();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void loadHomeCricket();
+      }
+    }, 5 * 60 * 1000);
 
     return () => {
       active = false;
@@ -922,9 +953,21 @@ export default function App() {
         });
       }
     }
-    // 4. Interleave Live Songs & Live Video News (Aaj Tak, ABP News, NDTV) inside Home -> All
-    const maxLen = Math.max(liveSongVideos.length, liveNewsVideos.length);
+    // 4. Interleave Live Cricket Matches, Live Songs & Live Video News inside Home -> All
+    const liveCricketVideos = liveCricketMatches.map(cricketMatchToVideoItem);
+    const maxLen = Math.max(
+      liveCricketVideos.length,
+      liveSongVideos.length,
+      liveNewsVideos.length
+    );
     for (let i = 0; i < maxLen; i += 1) {
+      const cv = liveCricketVideos[i];
+      if (cv && !mergedMap.has(cv.id)) {
+        mergedMap.set(cv.id, {
+          ...cv,
+          comments: liveNewsCommentsMap[cv.id] ?? cv.comments,
+        });
+      }
       const sv = liveSongVideos[i];
       if (sv && !mergedMap.has(sv.id)) {
         mergedMap.set(sv.id, {
@@ -946,6 +989,7 @@ export default function App() {
     serverVideos,
     cloudVideos,
     localVideos,
+    liveCricketMatches,
     liveSongVideos,
     liveNewsVideos,
     liveNewsCommentsMap,
@@ -1187,7 +1231,11 @@ export default function App() {
         void addCommentToCloud(authUser.uid, videoId, newComment)
           .then(() => showToast('Comment saved to Firebase'))
           .catch(() => showToast('Comment posted locally'));
-      } else if (videoId.startsWith('news-yt-') || videoId.startsWith('song-yt-')) {
+      } else if (
+        videoId.startsWith('news-yt-') ||
+        videoId.startsWith('song-yt-') ||
+        videoId.startsWith('cricket-yt-')
+      ) {
         setLiveNewsCommentsMap((prev) => ({
           ...prev,
           [videoId]: [newComment, ...(prev[videoId] ?? [])],
@@ -2170,6 +2218,7 @@ export default function App() {
                 serverVideos.some((sv) => sv.id === v.id)
             )}
             latestPublishedId={latestPublishedId}
+            liveCricketMatches={liveCricketMatches}
             ads={LOCAL_ADS}
             city={weather.city}
             selectedCategory={selectedCategory}

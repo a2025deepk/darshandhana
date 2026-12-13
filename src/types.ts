@@ -24,6 +24,21 @@ export interface SongItem {
   watchUrl: string;
 }
 
+export type LiveMatchFilter = 'all' | 'india' | 't20' | 'highlights';
+
+export interface LiveCricketMatch {
+  id: string;
+  videoId: string;
+  title: string;
+  channelName: string;
+  thumbnail: string;
+  isLive: boolean;
+  publishedAt: string;
+  timeAgo: string;
+  filter: LiveMatchFilter;
+  watchUrl: string;
+}
+
 export type NewsCategory =
   | 'top'
   | 'india'

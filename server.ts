@@ -2032,6 +2032,427 @@ async function startServer() {
     }
   });
 
+  // ============================================================================
+  // LIVE CRICKET MATCHES PROXY (/api/cricket/live) — Reuses YOUTUBE_API_KEY
+  // with YouTube Live Cricket Search & Official Cricket Feeds Fallback + Cache
+  // ============================================================================
+  type ServerCricketFilter = 'all' | 'india' | 't20' | 'highlights';
+
+  interface ServerCricketMatch {
+    id: string;
+    videoId: string;
+    title: string;
+    channelName: string;
+    thumbnail: string;
+    isLive: boolean;
+    publishedAt: string;
+    timeAgo: string;
+    filter: ServerCricketFilter;
+    watchUrl: string;
+  }
+
+  const CRICKET_FILTER_QUERIES: Record<
+    ServerCricketFilter,
+    { liveQ: string; fallbackQ: string }
+  > = {
+    all: {
+      liveQ: 'live cricket match today stream',
+      fallbackQ: 'cricket match today live highlights india',
+    },
+    india: {
+      liveQ: 'india live cricket match today',
+      fallbackQ: 'team india cricket match highlights today',
+    },
+    t20: {
+      liveQ: 'IPL T20 live cricket match today',
+      fallbackQ: 'IPL T20 cricket match highlights',
+    },
+    highlights: {
+      liveQ: 'cricket match highlights today official',
+      fallbackQ: 'india cricket match highlights 2025',
+    },
+  };
+
+  const ALLOWED_CRICKET_FILTERS = new Set<ServerCricketFilter>([
+    'all',
+    'india',
+    't20',
+    'highlights',
+  ]);
+
+  const CRICKET_ATOM_CHANNELS = [
+    { channelId: 'UCt2JXfkxjWO7b2M5X61l_9Q', name: 'ICC Cricket' },
+    { channelId: 'UCkBY0aHJP9BwjZ_EayrSARw', name: 'Cricket Australia' },
+    { channelId: 'UCVXCo0W9pk2dDkEBNLhTt7A', name: 'Sports Tak' },
+  ];
+
+  const cricketCache = new Map<
+    string,
+    {
+      expiresAt: number;
+      matches: ServerCricketMatch[];
+      provider: 'youtube-api' | 'youtube-search' | 'youtube-feed';
+    }
+  >();
+
+  function hasLiveCricketBadge(vr: Record<string, unknown>): boolean {
+    const badges = vr.badges;
+    if (Array.isArray(badges)) {
+      for (const b of badges) {
+        const meta = (b as { metadataBadgeRenderer?: { style?: string; label?: string } })
+          ?.metadataBadgeRenderer;
+        if (
+          meta?.style === 'BADGE_STYLE_TYPE_LIVE_NOW' ||
+          String(meta?.label || '').toUpperCase() === 'LIVE'
+        ) {
+          return true;
+        }
+      }
+    }
+    const overlays = vr.thumbnailOverlays;
+    if (Array.isArray(overlays)) {
+      for (const o of overlays) {
+        const style = (o as { thumbnailOverlayTimeStatusRenderer?: { style?: string } })
+          ?.thumbnailOverlayTimeStatusRenderer?.style;
+        if (style === 'LIVE') return true;
+      }
+    }
+    return false;
+  }
+
+  async function fetchCricketViaYoutubeApiServer(
+    query: string,
+    filter: ServerCricketFilter,
+    apiKey: string,
+    liveOnly: boolean
+  ): Promise<ServerCricketMatch[]> {
+    const url = new URL('https://www.googleapis.com/youtube/v3/search');
+    url.searchParams.set('part', 'snippet');
+    url.searchParams.set('type', 'video');
+    url.searchParams.set('videoEmbeddable', 'true');
+    url.searchParams.set('regionCode', 'IN');
+    url.searchParams.set('maxResults', '14');
+    url.searchParams.set('q', query);
+    if (liveOnly) {
+      url.searchParams.set('eventType', 'live');
+    } else {
+      url.searchParams.set('order', 'date');
+    }
+    url.searchParams.set('key', apiKey);
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 7000);
+    try {
+      const resp = await fetch(url.toString(), {
+        headers: { Accept: 'application/json' },
+        signal: controller.signal,
+      });
+      if (!resp.ok) return [];
+      const data = await resp.json();
+      if (!Array.isArray(data?.items)) return [];
+
+      const out: ServerCricketMatch[] = [];
+      for (const raw of data.items) {
+        const videoId = String(raw?.id?.videoId || '').trim();
+        if (!YOUTUBE_VIDEO_ID_RE.test(videoId)) continue;
+        const title = stripHtmlToPlainText(raw?.snippet?.title || '', 170);
+        if (!title) continue;
+        const channelName =
+          stripHtmlToPlainText(raw?.snippet?.channelTitle || 'Cricket Live', 64) ||
+          'Cricket Live';
+        const publishedAt =
+          typeof raw?.snippet?.publishedAt === 'string'
+            ? raw.snippet.publishedAt
+            : new Date().toISOString();
+        const thumbRaw =
+          raw?.snippet?.thumbnails?.high?.url ||
+          raw?.snippet?.thumbnails?.medium?.url ||
+          `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+        const isLive =
+          liveOnly ||
+          raw?.snippet?.liveBroadcastContent === 'live' ||
+          /\blive\b/i.test(title);
+
+        out.push({
+          id: `cricket-${videoId}`,
+          videoId,
+          title,
+          channelName,
+          thumbnail:
+            sanitizeHttpUrl(thumbRaw) || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+          isLive,
+          publishedAt,
+          timeAgo: isLive ? 'LIVE NOW' : formatRelativeNewsTime(publishedAt),
+          filter,
+          watchUrl: `https://www.youtube.com/watch?v=${videoId}`,
+        });
+      }
+      return out;
+    } catch {
+      return [];
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  async function fetchCricketViaPublicYoutubeServer(
+    query: string,
+    filter: ServerCricketFilter,
+    liveOnly: boolean
+  ): Promise<ServerCricketMatch[]> {
+    const url = new URL('https://www.youtube.com/results');
+    url.searchParams.set('search_query', query);
+    if (liveOnly) {
+      url.searchParams.set('sp', 'EgJAAQ==');
+    }
+    url.searchParams.set('hl', 'en');
+    url.searchParams.set('gl', 'IN');
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 6500);
+    try {
+      const resp = await fetch(url.toString(), {
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+          'Accept-Language': 'en-IN,en;q=0.9,hi;q=0.8',
+        },
+        signal: controller.signal,
+      });
+      if (!resp.ok) return [];
+      const html = await resp.text();
+      const marker = 'var ytInitialData = ';
+      const startIdx = html.indexOf(marker);
+      if (startIdx < 0) return [];
+      const jsonStart = startIdx + marker.length;
+      const endIdx = html.indexOf(';</script>', jsonStart);
+      if (endIdx < 0) return [];
+
+      const parsed = JSON.parse(html.slice(jsonStart, endIdx));
+      const renderers: Array<Record<string, unknown>> = [];
+      collectYtVideoRenderers(parsed, renderers, 20);
+
+      const items: ServerCricketMatch[] = [];
+      const seen = new Set<string>();
+      for (const vr of renderers) {
+        const videoId = String(vr.videoId || '').trim();
+        if (!YOUTUBE_VIDEO_ID_RE.test(videoId) || seen.has(videoId)) continue;
+        seen.add(videoId);
+        const title = stripHtmlToPlainText(extractYtRendererText(vr.title), 170);
+        if (!title) continue;
+        const channelName =
+          stripHtmlToPlainText(
+            extractYtRendererText(vr.ownerText) ||
+              extractYtRendererText(vr.longBylineText) ||
+              'Cricket Live',
+            64
+          ) || 'Cricket Live';
+        const isLive = liveOnly || hasLiveCricketBadge(vr);
+        const timeAgo = isLive
+          ? 'LIVE NOW'
+          : stripHtmlToPlainText(extractYtRendererText(vr.publishedTimeText), 32) || 'Match';
+
+        items.push({
+          id: `cricket-${videoId}`,
+          videoId,
+          title,
+          channelName,
+          thumbnail: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+          isLive,
+          publishedAt: new Date().toISOString(),
+          timeAgo,
+          filter,
+          watchUrl: `https://www.youtube.com/watch?v=${videoId}`,
+        });
+      }
+      return items.slice(0, 14);
+    } catch {
+      return [];
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  async function fetchCricketViaAtomFeedsServer(
+    filter: ServerCricketFilter
+  ): Promise<ServerCricketMatch[]> {
+    const batches = await Promise.all(
+      CRICKET_ATOM_CHANNELS.map(async (ch) => {
+        const feedUrl = `https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(
+          ch.channelId
+        )}`;
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 6000);
+        try {
+          const resp = await fetch(feedUrl, {
+            headers: {
+              Accept: 'application/atom+xml, application/xml, text/xml',
+              'User-Agent': 'DarshanDhanaCricket/1.0',
+            },
+            signal: controller.signal,
+          });
+          if (!resp.ok) return [] as ServerCricketMatch[];
+          const xml = await resp.text();
+          const entryRegex = /<entry>([\s\S]*?)<\/entry>/gi;
+          const out: ServerCricketMatch[] = [];
+          let match: RegExpExecArray | null = null;
+          while ((match = entryRegex.exec(xml)) !== null && out.length < 6) {
+            const block = match[1];
+            const videoId = ((block.match(/<yt:videoId>([^<]+)<\/yt:videoId>/i) || [])[1] || '').trim();
+            if (!YOUTUBE_VIDEO_ID_RE.test(videoId)) continue;
+            const title = stripHtmlToPlainText(
+              (block.match(/<title>([\s\S]*?)<\/title>/i) || [])[1] || '',
+              170
+            );
+            if (!title) continue;
+            const publishedAt =
+              stripHtmlToPlainText(
+                (block.match(/<published>([^<]+)<\/published>/i) || [])[1] || '',
+                60
+              ) || new Date().toISOString();
+            const isLive = /\blive\b/i.test(title);
+            out.push({
+              id: `cricket-${videoId}`,
+              videoId,
+              title,
+              channelName: ch.name,
+              thumbnail: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+              isLive,
+              publishedAt,
+              timeAgo: isLive ? 'LIVE NOW' : formatRelativeNewsTime(publishedAt),
+              filter,
+              watchUrl: `https://www.youtube.com/watch?v=${videoId}`,
+            });
+          }
+          return out;
+        } catch {
+          return [] as ServerCricketMatch[];
+        } finally {
+          clearTimeout(timeout);
+        }
+      })
+    );
+
+    const seen = new Set<string>();
+    return batches
+      .flat()
+      .filter((m) => {
+        if (seen.has(m.videoId)) return false;
+        seen.add(m.videoId);
+        return true;
+      })
+      .slice(0, 14);
+  }
+
+  app.get('/api/cricket/live', async (req: Request, res: Response) => {
+    try {
+      const rawFilter =
+        typeof req.query.filter === 'string' ? req.query.filter.trim().toLowerCase() : 'all';
+      const filter: ServerCricketFilter = ALLOWED_CRICKET_FILTERS.has(
+        rawFilter as ServerCricketFilter
+      )
+        ? (rawFilter as ServerCricketFilter)
+        : 'all';
+      const userQuery =
+        typeof req.query.q === 'string'
+          ? req.query.q.replace(/[\x00-\x1F\x7F]/g, '').trim().slice(0, 80)
+          : '';
+      const forceRefresh = req.query.force === '1';
+
+      const cacheKey = `${filter}:${userQuery.toLowerCase()}`;
+      const cached = cricketCache.get(cacheKey);
+      const ytApiKey = getYoutubeApiKey();
+
+      if (!forceRefresh && cached && cached.expiresAt > Date.now()) {
+        res.setHeader('Cache-Control', 'no-store');
+        res.json({
+          matches: cached.matches,
+          provider: cached.provider,
+          filter,
+          keyConfigured: Boolean(ytApiKey),
+        });
+        return;
+      }
+
+      const wantLive = filter !== 'highlights';
+      const liveQuery = userQuery
+        ? `${userQuery} live cricket match`
+        : CRICKET_FILTER_QUERIES[filter].liveQ;
+      const fallbackQuery = userQuery
+        ? `${userQuery} cricket match highlights`
+        : CRICKET_FILTER_QUERIES[filter].fallbackQ;
+
+      let matches: ServerCricketMatch[] = [];
+      let provider: 'youtube-api' | 'youtube-search' | 'youtube-feed' = 'youtube-feed';
+
+      if (ytApiKey) {
+        matches = await fetchCricketViaYoutubeApiServer(liveQuery, filter, ytApiKey, wantLive);
+        if (matches.length < 4) {
+          const extra = await fetchCricketViaYoutubeApiServer(
+            fallbackQuery,
+            filter,
+            ytApiKey,
+            false
+          );
+          const seen = new Set(matches.map((m) => m.videoId));
+          for (const item of extra) {
+            if (!seen.has(item.videoId)) {
+              seen.add(item.videoId);
+              matches.push(item);
+            }
+          }
+        }
+        if (matches.length > 0) provider = 'youtube-api';
+      }
+
+      if (matches.length === 0) {
+        matches = await fetchCricketViaPublicYoutubeServer(liveQuery, filter, wantLive);
+        if (matches.length < 4) {
+          const extra = await fetchCricketViaPublicYoutubeServer(fallbackQuery, filter, false);
+          const seen = new Set(matches.map((m) => m.videoId));
+          for (const item of extra) {
+            if (!seen.has(item.videoId)) {
+              seen.add(item.videoId);
+              matches.push(item);
+            }
+          }
+        }
+        if (matches.length > 0) provider = 'youtube-search';
+      }
+
+      if (matches.length === 0) {
+        matches = await fetchCricketViaAtomFeedsServer(filter);
+        provider = 'youtube-feed';
+      }
+
+      matches.sort((a, b) => Number(b.isLive) - Number(a.isLive));
+      const trimmed = matches.slice(0, 14);
+
+      if (trimmed.length > 0) {
+        if (cricketCache.size >= 30) {
+          const oldestKey = cricketCache.keys().next().value;
+          if (oldestKey) cricketCache.delete(oldestKey);
+        }
+        cricketCache.set(cacheKey, {
+          expiresAt: Date.now() + 5 * 60 * 1000,
+          matches: trimmed,
+          provider,
+        });
+      }
+
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        matches: trimmed,
+        provider,
+        filter,
+        keyConfigured: Boolean(ytApiKey),
+      });
+    } catch (err) {
+      console.error('Live cricket proxy failed:', err);
+      res.status(500).json({ error: 'Unable to load live cricket matches right now' });
+    }
+  });
+
   const isProd = process.env.NODE_ENV === 'production';
   const distDir = path.resolve(__dirname, 'dist');
 

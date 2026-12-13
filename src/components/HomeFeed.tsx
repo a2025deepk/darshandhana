@@ -13,7 +13,8 @@ import {
   formatCompactCount,
   VIDEO_CATEGORIES,
 } from '../data/initialData';
-import { LocalAd, VideoItem } from '../types';
+import { LiveCricketMatch, LocalAd, VideoItem } from '../types';
+import { LiveMatchesSection } from './LiveMatchesSection';
 import { LocalAdBanner } from './LocalAdBanner';
 import { MoviesSection } from './MoviesSection';
 import { VideoEngagementPanel } from './VideoEngagementPanel';
@@ -24,6 +25,7 @@ interface HomeFeedProps {
   allApprovedVideos: VideoItem[];
   firestoreVideos: VideoItem[];
   latestPublishedId?: string | null;
+  liveCricketMatches?: LiveCricketMatch[];
   ads: LocalAd[];
   city: string;
   selectedCategory: string;
@@ -53,6 +55,7 @@ export function HomeFeed({
   allApprovedVideos,
   firestoreVideos,
   latestPublishedId = null,
+  liveCricketMatches = [],
   ads,
   city,
   selectedCategory,
@@ -79,6 +82,7 @@ export function HomeFeed({
   const [sortMode, setSortMode] = useState<'top' | 'latest'>('top');
   const [inlinePlayingId, setInlinePlayingId] = useState<string | null>(null);
   const [topPlayingId, setTopPlayingId] = useState<string | null>(latestPublishedId);
+  const [selectedLiveMatchVideo, setSelectedLiveMatchVideo] = useState<VideoItem | null>(null);
   const [stopMovieSignal, setStopMovieSignal] = useState(0);
   const [moviePinnedHeight, setMoviePinnedHeight] = useState(0);
   const pinnedHomeDockRef = useRef<HTMLDivElement | null>(null);
@@ -92,6 +96,7 @@ export function HomeFeed({
     if (latestPublishedId) {
       setTopPlayingId(latestPublishedId);
       setInlinePlayingId(null);
+      setSelectedLiveMatchVideo(null);
       setStopMovieSignal((n) => n + 1);
     }
   }, [latestPublishedId]);
@@ -153,6 +158,7 @@ export function HomeFeed({
   const activePinnedVideo =
     publishedTopVideos.find((v) => v.id === topPlayingId) ??
     sortedVideos.find((v) => v.id === inlinePlayingId) ??
+    selectedLiveMatchVideo ??
     null;
   const activePinnedIsPublished = Boolean(
     activePinnedVideo && publishedTopIdSet.has(activePinnedVideo.id)
@@ -217,6 +223,7 @@ export function HomeFeed({
                 onClosePlayer={() => {
                   setTopPlayingId(null);
                   setInlinePlayingId(null);
+                  setSelectedLiveMatchVideo(null);
                 }}
               />
             </div>
@@ -367,6 +374,7 @@ export function HomeFeed({
                       onClick={() => {
                         setStopMovieSignal((n) => n + 1);
                         setInlinePlayingId(null);
+                        setSelectedLiveMatchVideo(null);
                         setTopPlayingId(video.id);
                       }}
                       aria-label={`Play ${video.title}`}
@@ -426,6 +434,19 @@ export function HomeFeed({
         </section>
       )}
 
+      {/* LIVE MATCHES Section — YouTube Live Cricket Matches right inside Home! */}
+      <LiveMatchesSection
+        uiVisible={uiVisible}
+        initialMatches={liveCricketMatches}
+        activeVideoId={activePinnedVideo?.id ?? null}
+        onPlayMatch={(matchVideo) => {
+          setStopMovieSignal((n) => n + 1);
+          setTopPlayingId(null);
+          setInlinePlayingId(null);
+          setSelectedLiveMatchVideo(matchVideo);
+        }}
+      />
+
       {/* MOVIES Section — 10 Embedded Official YouTube Trailers */}
       <MoviesSection
         uiVisible={uiVisible}
@@ -436,6 +457,7 @@ export function HomeFeed({
         onPlaybackStart={() => {
           setInlinePlayingId(null);
           setTopPlayingId(null);
+          setSelectedLiveMatchVideo(null);
         }}
       />
 
@@ -558,22 +580,30 @@ export function HomeFeed({
                                 className={`font-mono-num text-[11px] font-bold text-white backdrop-blur-sm px-2.5 py-1 rounded-lg ${
                                   video.id.startsWith('news-yt-')
                                     ? 'bg-[#E11D48]/95'
-                                    : video.id.startsWith('song-yt-')
-                                      ? 'bg-purple-600/95'
-                                      : 'bg-black/55'
+                                    : video.id.startsWith('cricket-yt-')
+                                      ? video.durationLabel === 'LIVE'
+                                        ? 'bg-red-600/95'
+                                        : 'bg-emerald-600/95'
+                                      : video.id.startsWith('song-yt-')
+                                        ? 'bg-purple-600/95'
+                                        : 'bg-black/55'
                                 }`}
                               >
                                 {video.id.startsWith('news-yt-')
                                   ? `LIVE NEWS · ${video.channelName}`
-                                  : video.id.startsWith('song-yt-')
-                                    ? `SONG · ${video.channelName}`
-                                    : `${video.category} · ${video.durationLabel}${
-                                        video.youtubeId ? ' · YouTube' : ''
-                                      }`}
+                                  : video.id.startsWith('cricket-yt-')
+                                    ? `${video.durationLabel === 'LIVE' ? 'LIVE CRICKET' : 'CRICKET'} · ${video.channelName}`
+                                    : video.id.startsWith('song-yt-')
+                                      ? `SONG · ${video.channelName}`
+                                      : `${video.category} · ${video.durationLabel}${
+                                          video.youtubeId ? ' · YouTube' : ''
+                                        }`}
                               </span>
 
                               <span className="font-mono-num text-[11px] font-bold text-rose-100 bg-black/55 backdrop-blur-sm px-2.5 py-1 rounded-lg">
-                                {video.id.startsWith('news-yt-') || video.id.startsWith('song-yt-')
+                                {video.id.startsWith('news-yt-') ||
+                                video.id.startsWith('song-yt-') ||
+                                video.id.startsWith('cricket-yt-')
                                   ? video.publishedAt
                                   : `${formatCompactCount(video.views)} views`}
                               </span>
@@ -591,6 +621,7 @@ export function HomeFeed({
                                 onClick={() => {
                                   setStopMovieSignal((n) => n + 1);
                                   setTopPlayingId(null);
+                                  setSelectedLiveMatchVideo(null);
                                   setInlinePlayingId(video.id);
                                 }}
                                 aria-label={`Play ${video.title}`}
@@ -681,7 +712,9 @@ export function HomeFeed({
                                       ·
                                     </span>
                                     <span className="font-mono-num text-[11px] font-medium text-rose-100/95 whitespace-nowrap">
-                                      {video.id.startsWith('news-yt-') || video.id.startsWith('song-yt-')
+                                      {video.id.startsWith('news-yt-') ||
+                                      video.id.startsWith('song-yt-') ||
+                                      video.id.startsWith('cricket-yt-')
                                         ? `${video.channelName} · ${video.publishedAt}`
                                         : `${formatCompactCount(video.views)} views · ${formatCompactCount(displayLikes)} likes · ${formatCompactCount(video.subscribers)} subs`}
                                     </span>
