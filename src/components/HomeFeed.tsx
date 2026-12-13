@@ -13,7 +13,14 @@ import {
   formatCompactCount,
   VIDEO_CATEGORIES,
 } from '../data/initialData';
-import { LiveCricketMatch, LocalAd, VideoItem } from '../types';
+import {
+  LiveCricketMatch,
+  LocalAd,
+  VideoItem,
+  YouTubeSectionId,
+  YouTubeSectionItem,
+} from '../types';
+import { HomeYouTubeHub, HubSectionChoice } from './HomeYouTubeHub';
 import { LiveMatchesSection } from './LiveMatchesSection';
 import { LocalAdBanner } from './LocalAdBanner';
 import { MoviesSection } from './MoviesSection';
@@ -26,6 +33,8 @@ interface HomeFeedProps {
   firestoreVideos: VideoItem[];
   latestPublishedId?: string | null;
   liveCricketMatches?: LiveCricketMatch[];
+  prefetchedYouTubeSections?: Partial<Record<YouTubeSectionId, YouTubeSectionItem[]>>;
+  onToast?: (msg: string) => void;
   ads: LocalAd[];
   city: string;
   selectedCategory: string;
@@ -56,6 +65,8 @@ export function HomeFeed({
   firestoreVideos,
   latestPublishedId = null,
   liveCricketMatches = [],
+  prefetchedYouTubeSections = {},
+  onToast,
   ads,
   city,
   selectedCategory,
@@ -83,6 +94,7 @@ export function HomeFeed({
   const [inlinePlayingId, setInlinePlayingId] = useState<string | null>(null);
   const [topPlayingId, setTopPlayingId] = useState<string | null>(latestPublishedId);
   const [selectedLiveMatchVideo, setSelectedLiveMatchVideo] = useState<VideoItem | null>(null);
+  const [activeHubSection, setActiveHubSection] = useState<HubSectionChoice>('none');
   const [stopMovieSignal, setStopMovieSignal] = useState(0);
   const [moviePinnedHeight, setMoviePinnedHeight] = useState(0);
   const pinnedHomeDockRef = useRef<HTMLDivElement | null>(null);
@@ -90,6 +102,15 @@ export function HomeFeed({
 
   const handleMoviePinnedHeight = useCallback((h: number) => setMoviePinnedHeight(h), []);
   const externalPinnedHeight = moviePinnedHeight;
+
+  // Keep Home 4-section buttons synced with Home category chips
+  useEffect(() => {
+    if (selectedCategory === 'Short Video') setActiveHubSection('shorts');
+    else if (selectedCategory === 'Movie Trailer') setActiveHubSection('movie_trailers');
+    else if (selectedCategory === 'All Trailer') setActiveHubSection('all_trailers');
+    else if (selectedCategory === 'Poet / Shayari') setActiveHubSection('shayari');
+    else if (selectedCategory === 'All') setActiveHubSection('none');
+  }, [selectedCategory]);
 
   // Immediately spotlight & play the freshly published video right at the top of Home!
   useEffect(() => {
@@ -434,6 +455,34 @@ export function HomeFeed({
         </section>
       )}
 
+      {/* 4 SEPARATE HOME SECTION BUTTONS: Short Video, Movie Trailer, All Trailer, Poet / Shayari */}
+      <HomeYouTubeHub
+        uiVisible={uiVisible}
+        activeSection={activeHubSection}
+        activeVideoId={activePinnedVideo?.id ?? null}
+        prefetchedSections={prefetchedYouTubeSections}
+        onToast={onToast}
+        onSelectSection={(sec) => {
+          setActiveHubSection(sec);
+          if (sec === 'none') {
+            if (
+              selectedCategory === 'Short Video' ||
+              selectedCategory === 'Movie Trailer' ||
+              selectedCategory === 'All Trailer' ||
+              selectedCategory === 'Poet / Shayari'
+            ) {
+              onSelectCategory('All');
+            }
+          }
+        }}
+        onPlayVideo={(vid) => {
+          setStopMovieSignal((n) => n + 1);
+          setTopPlayingId(null);
+          setInlinePlayingId(null);
+          setSelectedLiveMatchVideo(vid);
+        }}
+      />
+
       {/* LIVE MATCHES Section — YouTube Live Cricket Matches right inside Home! */}
       <LiveMatchesSection
         uiVisible={uiVisible}
@@ -586,7 +635,15 @@ export function HomeFeed({
                                         : 'bg-emerald-600/95'
                                       : video.id.startsWith('song-yt-')
                                         ? 'bg-purple-600/95'
-                                        : 'bg-black/55'
+                                        : video.id.startsWith('sec-shorts-')
+                                          ? 'bg-rose-600/95'
+                                          : video.id.startsWith('sec-movie_trailers-')
+                                            ? 'bg-fuchsia-700/95'
+                                            : video.id.startsWith('sec-all_trailers-')
+                                              ? 'bg-blue-600/95'
+                                              : video.id.startsWith('sec-shayari-')
+                                                ? 'bg-amber-600/95'
+                                                : 'bg-black/55'
                                 }`}
                               >
                                 {video.id.startsWith('news-yt-')
@@ -595,15 +652,24 @@ export function HomeFeed({
                                     ? `${video.durationLabel === 'LIVE' ? 'LIVE CRICKET' : 'CRICKET'} · ${video.channelName}`
                                     : video.id.startsWith('song-yt-')
                                       ? `SONG · ${video.channelName}`
-                                      : `${video.category} · ${video.durationLabel}${
-                                          video.youtubeId ? ' · YouTube' : ''
-                                        }`}
+                                      : video.id.startsWith('sec-shorts-')
+                                        ? `SHORT REEL · ${video.channelName}`
+                                        : video.id.startsWith('sec-movie_trailers-')
+                                          ? `MOVIE TRAILER · ${video.channelName}`
+                                          : video.id.startsWith('sec-all_trailers-')
+                                            ? `${video.durationLabel.toUpperCase()} · ${video.channelName}`
+                                            : video.id.startsWith('sec-shayari-')
+                                              ? `SHAYARI · ${video.channelName}`
+                                              : `${video.category} · ${video.durationLabel}${
+                                                  video.youtubeId ? ' · YouTube' : ''
+                                                }`}
                               </span>
 
                               <span className="font-mono-num text-[11px] font-bold text-rose-100 bg-black/55 backdrop-blur-sm px-2.5 py-1 rounded-lg">
                                 {video.id.startsWith('news-yt-') ||
                                 video.id.startsWith('song-yt-') ||
-                                video.id.startsWith('cricket-yt-')
+                                video.id.startsWith('cricket-yt-') ||
+                                video.id.startsWith('sec-')
                                   ? video.publishedAt
                                   : `${formatCompactCount(video.views)} views`}
                               </span>
@@ -714,7 +780,8 @@ export function HomeFeed({
                                     <span className="font-mono-num text-[11px] font-medium text-rose-100/95 whitespace-nowrap">
                                       {video.id.startsWith('news-yt-') ||
                                       video.id.startsWith('song-yt-') ||
-                                      video.id.startsWith('cricket-yt-')
+                                      video.id.startsWith('cricket-yt-') ||
+                                      video.id.startsWith('sec-')
                                         ? `${video.channelName} · ${video.publishedAt}`
                                         : `${formatCompactCount(video.views)} views · ${formatCompactCount(displayLikes)} likes · ${formatCompactCount(video.subscribers)} subs`}
                                     </span>

@@ -475,10 +475,20 @@ export function YouTubePinchEmbed({
                 event.target.mute();
                 setIsMuted(true);
               } else {
-                // Keep sound ON at 100% — NEVER auto-mute while a mobile browser prompt (e.g. Continue playback) is waiting!
+                // Keep sound ON at 100% — NEVER auto-mute!
                 event.target.unMute();
                 event.target.setVolume?.(100);
                 setIsMuted(false);
+                window.setTimeout(() => {
+                  if (cancelled || userExplicitlyMutedRef.current) return;
+                  try {
+                    event.target.unMute();
+                    event.target.setVolume?.(100);
+                    setIsMuted(false);
+                  } catch {
+                    // Ignore
+                  }
+                }, 450);
               }
 
               if (autoplay) {
@@ -499,11 +509,11 @@ export function YouTubePinchEmbed({
                 // Guarantee 100% sound the moment playback starts (unless user or mid-roll ad muted it)
                 try {
                   if (!muted && !userExplicitlyMutedRef.current) {
-                    if (event.target.isMuted?.()) {
-                      event.target.unMute();
-                    }
+                    event.target.unMute();
                     event.target.setVolume?.(100);
                     setIsMuted(false);
+                    sendPostMessageCommand('unMute');
+                    sendPostMessageCommand('setVolume', [100]);
                   } else {
                     const realMuted = event.target.isMuted?.();
                     if (typeof realMuted === 'boolean') {
@@ -581,18 +591,29 @@ export function YouTubePinchEmbed({
         if (realState === 1) {
           setHasStartedPlayback(true);
           setIsPlaying(true);
+          if (realMuted === true && !muted && !userExplicitlyMutedRef.current) {
+            p.unMute?.();
+            p.setVolume?.(100);
+            sendPostMessageCommand('unMute');
+            sendPostMessageCommand('setVolume', [100]);
+            setIsMuted(false);
+          }
         } else if (realState === 2 || realState === 0) {
           setIsPlaying(false);
         }
         if (typeof realMuted === 'boolean') {
-          setIsMuted(realMuted);
+          if (realMuted && !muted && !userExplicitlyMutedRef.current && realState === 1) {
+            setIsMuted(false);
+          } else {
+            setIsMuted(realMuted);
+          }
         }
       } catch {
         // Ignore while player initializes
       }
     }, 400);
     return () => window.clearInterval(id);
-  }, [resolvedId, playKey]);
+  }, [resolvedId, playKey, muted, sendPostMessageCommand]);
 
   // Play / Pause ONLY when user explicitly taps the Play/Pause button!
   // On Play tap (real user gesture!): ALWAYS restores sound at 100% unless user explicitly muted!
@@ -980,7 +1001,7 @@ export function YouTubePinchEmbed({
       : '';
   const embedUrl = `https://www.youtube.com/embed/${resolvedId}?enablejsapi=1&autoplay=${
     autoplay ? 1 : 0
-  }${muted ? '&mute=1' : ''}&controls=0&fs=0&rel=0&modestbranding=1&playsinline=1&iv_load_policy=3${validOrigin}`;
+  }${muted ? '&mute=1' : '&mute=0'}&controls=0&fs=0&rel=0&modestbranding=1&playsinline=1&iv_load_policy=3${validOrigin}`;
 
   const transformStyle =
     pinchZoom > 1 || pan.x !== 0 || pan.y !== 0

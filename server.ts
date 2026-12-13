@@ -2453,6 +2453,450 @@ async function startServer() {
     }
   });
 
+  // ============================================================================
+  // YOUTUBE HOME SECTIONS PROXY (/api/youtube/sections)
+  // Serves Short Videos, Movie Trailers, All Trailers (Web Series/Song/Game),
+  // and Poet/Shayari using process.env.YOUTUBE_API_KEY + automatic fallbacks
+  // ============================================================================
+  type ServerYtSectionId = 'shorts' | 'movie_trailers' | 'all_trailers' | 'shayari';
+
+  interface ServerYtSectionItem {
+    id: string;
+    videoId: string;
+    title: string;
+    channelName: string;
+    thumbnail: string;
+    posterUrl: string;
+    publishedAt: string;
+    timeAgo: string;
+    durationLabel?: string;
+    section: ServerYtSectionId;
+    subTag: string;
+    watchUrl: string;
+  }
+
+  const YT_SECTION_QUERIES: Record<ServerYtSectionId, Record<string, string>> = {
+    shorts: {
+      all: 'trending hindi youtube shorts reels entertainment #shorts',
+      comedy: 'funny hindi comedy youtube shorts reels #shorts',
+      dance: 'indian viral dance reels youtube shorts #shorts',
+      motivation: 'hindi motivational status youtube shorts #shorts',
+      facts: 'amazing facts hindi youtube shorts #shorts',
+    },
+    movie_trailers: {
+      all: 'new bollywood hindi movie official trailer 2025 2026',
+      bollywood: 'latest bollywood movie official trailer 2025 2026',
+      south: 'new south indian hindi dubbed movie official trailer 2025',
+      hollywood: 'new hollywood movie official hindi trailer 2025 2026',
+    },
+    all_trailers: {
+      all: 'new hindi web series song game official trailer 2025',
+      webseries: 'new hindi web series official trailer netflix prime hotstar 2025',
+      song: 'new bollywood hindi song official teaser trailer 2025',
+      game: 'new game official trailer GTA 6 BGMI PS5 PC 2025',
+    },
+    shayari: {
+      all: 'best hindi shayari poem poetry status video',
+      love: 'romantic love hindi shayari poetry video',
+      sad: 'heart touching sad hindi shayari poetry video',
+      motivational: 'motivational hindi shayari kavita poetry video',
+      kavita: 'hindi kavita kavi sammelan poet shayari live',
+    },
+  };
+
+  const ALLOWED_YT_SECTIONS = new Set<ServerYtSectionId>([
+    'shorts',
+    'movie_trailers',
+    'all_trailers',
+    'shayari',
+  ]);
+
+  const YT_SECTION_FALLBACK_FEEDS: Record<
+    ServerYtSectionId,
+    Array<{ channelId: string; name: string }>
+  > = {
+    shorts: [
+      { channelId: 'UCq-Fj5jknLsUf-MWSy4_brA', name: 'T-Series' },
+      { channelId: 'UCFFbwnve3yF62-tVXkTyHqg', name: 'Zee Music Company' },
+    ],
+    movie_trailers: [
+      { channelId: 'UCbTLwN10NoCU4WDzLf1JMOA', name: 'YRF' },
+      { channelId: 'UCKQKIY2YlI4L5Qgr7gqF1Ow', name: 'Dharma Productions' },
+    ],
+    all_trailers: [
+      { channelId: 'UCZSNzBgFub_WWil6TOTYwAg', name: 'Netflix India' },
+      { channelId: 'UC4zWG9LccdWGUlF77LZ8toA', name: 'Prime Video India' },
+    ],
+    shayari: [
+      { channelId: 'UC_A7K2dXFsTMAciGmnNxy-Q', name: 'Saregama Music' },
+      { channelId: 'UCFFbwnve3yF62-tVXkTyHqg', name: 'Zee Music Company' },
+    ],
+  };
+
+  const ytSectionCache = new Map<
+    string,
+    {
+      expiresAt: number;
+      items: ServerYtSectionItem[];
+      provider: 'youtube-api' | 'youtube-search' | 'youtube-feed';
+    }
+  >();
+
+  function inferSectionSubTag(section: ServerYtSectionId, sub: string, title: string): string {
+    const lower = title.toLowerCase();
+    if (section === 'all_trailers') {
+      if (sub === 'webseries' || /web series|season|netflix|prime|hotstar|jiocinema/i.test(lower)) {
+        return 'Web Series';
+      }
+      if (sub === 'game' || /game|gameplay|ps5|xbox|gta|bgmi|free fire|pc trailer/i.test(lower)) {
+        return 'Game Trailer';
+      }
+      if (sub === 'song' || /song|music|teaser|lyrical|album/i.test(lower)) {
+        return 'Song Trailer';
+      }
+      return 'Trailer';
+    }
+    if (section === 'movie_trailers') {
+      if (sub === 'south' || /south|telugu|tamil|kannada|malayalam|hindi dubbed/i.test(lower)) {
+        return 'South Movie';
+      }
+      if (sub === 'hollywood' || /hollywood|marvel|dc|avengers/i.test(lower)) {
+        return 'Hollywood';
+      }
+      return 'Movie Trailer';
+    }
+    if (section === 'shayari') {
+      if (sub === 'love' || /love|ishq|mohabbat|pyar|romantic/i.test(lower)) return 'Love Shayari';
+      if (sub === 'sad' || /sad|dard|bewafa|broken|judai/i.test(lower)) return 'Dard Shayari';
+      if (sub === 'motivational' || /motivat|zindagi|safalta|inspire/i.test(lower)) {
+        return 'Motivational';
+      }
+      if (sub === 'kavita' || /kavita|poem|poet|kavi|mushaira/i.test(lower)) return 'Hindi Kavita';
+      return 'Hindi Shayari';
+    }
+    return sub !== 'all' ? `${sub.charAt(0).toUpperCase()}${sub.slice(1)} Short` : 'Short Reel';
+  }
+
+  async function fetchYtSectionViaApiServer(
+    section: ServerYtSectionId,
+    sub: string,
+    query: string,
+    apiKey: string
+  ): Promise<ServerYtSectionItem[]> {
+    const url = new URL('https://www.googleapis.com/youtube/v3/search');
+    url.searchParams.set('part', 'snippet');
+    url.searchParams.set('type', 'video');
+    url.searchParams.set('videoEmbeddable', 'true');
+    url.searchParams.set('regionCode', 'IN');
+    url.searchParams.set('maxResults', '16');
+    url.searchParams.set('q', query);
+    if (section === 'shorts') {
+      url.searchParams.set('videoDuration', 'short');
+    }
+    url.searchParams.set('key', apiKey);
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 7000);
+    try {
+      const resp = await fetch(url.toString(), {
+        headers: { Accept: 'application/json' },
+        signal: controller.signal,
+      });
+      if (!resp.ok) return [];
+      const data = await resp.json();
+      if (!Array.isArray(data?.items)) return [];
+
+      const out: ServerYtSectionItem[] = [];
+      for (const raw of data.items) {
+        const videoId = String(raw?.id?.videoId || '').trim();
+        if (!YOUTUBE_VIDEO_ID_RE.test(videoId)) continue;
+        const title = stripHtmlToPlainText(raw?.snippet?.title || '', 165);
+        if (!title) continue;
+        const channelName =
+          stripHtmlToPlainText(raw?.snippet?.channelTitle || 'DarshanDhana TV', 64) ||
+          'DarshanDhana TV';
+        const publishedAt =
+          typeof raw?.snippet?.publishedAt === 'string'
+            ? raw.snippet.publishedAt
+            : new Date().toISOString();
+        const thumbRaw =
+          raw?.snippet?.thumbnails?.high?.url ||
+          raw?.snippet?.thumbnails?.medium?.url ||
+          `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+
+        out.push({
+          id: `${section}-${videoId}`,
+          videoId,
+          title,
+          channelName,
+          thumbnail:
+            sanitizeHttpUrl(thumbRaw) || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+          posterUrl: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+          publishedAt,
+          timeAgo: formatRelativeNewsTime(publishedAt),
+          durationLabel: section === 'shorts' ? '0:59' : undefined,
+          section,
+          subTag: inferSectionSubTag(section, sub, title),
+          watchUrl:
+            section === 'shorts'
+              ? `https://www.youtube.com/shorts/${videoId}`
+              : `https://www.youtube.com/watch?v=${videoId}`,
+        });
+      }
+      return out;
+    } catch {
+      return [];
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  async function fetchYtSectionViaPublicSearchServer(
+    section: ServerYtSectionId,
+    sub: string,
+    query: string
+  ): Promise<ServerYtSectionItem[]> {
+    const url = new URL('https://www.youtube.com/results');
+    url.searchParams.set('search_query', query);
+    if (section === 'shorts') {
+      url.searchParams.set('sp', 'EgIYAQ==');
+    }
+    url.searchParams.set('hl', 'en');
+    url.searchParams.set('gl', 'IN');
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 6500);
+    try {
+      const resp = await fetch(url.toString(), {
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+          'Accept-Language': 'en-IN,en;q=0.9,hi;q=0.8',
+        },
+        signal: controller.signal,
+      });
+      if (!resp.ok) return [];
+      const html = await resp.text();
+      const marker = 'var ytInitialData = ';
+      const startIdx = html.indexOf(marker);
+      if (startIdx < 0) return [];
+      const jsonStart = startIdx + marker.length;
+      const endIdx = html.indexOf(';</script>', jsonStart);
+      if (endIdx < 0) return [];
+
+      const parsed = JSON.parse(html.slice(jsonStart, endIdx));
+      const renderers: Array<Record<string, unknown>> = [];
+      collectYtVideoRenderers(parsed, renderers, 20);
+
+      const out: ServerYtSectionItem[] = [];
+      const seen = new Set<string>();
+      for (const vr of renderers) {
+        const videoId = String(vr.videoId || '').trim();
+        if (!YOUTUBE_VIDEO_ID_RE.test(videoId) || seen.has(videoId)) continue;
+        seen.add(videoId);
+        const title = stripHtmlToPlainText(extractYtRendererText(vr.title), 165);
+        if (!title) continue;
+        const channelName =
+          stripHtmlToPlainText(
+            extractYtRendererText(vr.ownerText) ||
+              extractYtRendererText(vr.longBylineText) ||
+              'YouTube',
+            64
+          ) || 'YouTube';
+        const durationLabel =
+          stripHtmlToPlainText(extractYtRendererText(vr.lengthText), 16) ||
+          (section === 'shorts' ? '0:59' : undefined);
+        const timeAgo =
+          stripHtmlToPlainText(extractYtRendererText(vr.publishedTimeText), 32) || 'Popular';
+
+        out.push({
+          id: `${section}-${videoId}`,
+          videoId,
+          title,
+          channelName,
+          thumbnail: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+          posterUrl: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+          publishedAt: new Date().toISOString(),
+          timeAgo,
+          durationLabel,
+          section,
+          subTag: inferSectionSubTag(section, sub, title),
+          watchUrl:
+            section === 'shorts'
+              ? `https://www.youtube.com/shorts/${videoId}`
+              : `https://www.youtube.com/watch?v=${videoId}`,
+        });
+      }
+      return out.slice(0, 16);
+    } catch {
+      return [];
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  async function fetchYtSectionViaAtomFeedsServer(
+    section: ServerYtSectionId,
+    sub: string
+  ): Promise<ServerYtSectionItem[]> {
+    const feeds = YT_SECTION_FALLBACK_FEEDS[section];
+    const batches = await Promise.all(
+      feeds.map(async (ch) => {
+        const feedUrl = `https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(
+          ch.channelId
+        )}`;
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 6000);
+        try {
+          const resp = await fetch(feedUrl, {
+            headers: {
+              Accept: 'application/atom+xml, application/xml, text/xml',
+              'User-Agent': 'DarshanDhanaSections/1.0',
+            },
+            signal: controller.signal,
+          });
+          if (!resp.ok) return [] as ServerYtSectionItem[];
+          const xml = await resp.text();
+          const entryRegex = /<entry>([\s\S]*?)<\/entry>/gi;
+          const items: ServerYtSectionItem[] = [];
+          let match: RegExpExecArray | null = null;
+          while ((match = entryRegex.exec(xml)) !== null && items.length < 8) {
+            const block = match[1];
+            const videoId = ((block.match(/<yt:videoId>([^<]+)<\/yt:videoId>/i) || [])[1] || '').trim();
+            if (!YOUTUBE_VIDEO_ID_RE.test(videoId)) continue;
+            const title = stripHtmlToPlainText(
+              (block.match(/<title>([\s\S]*?)<\/title>/i) || [])[1] || '',
+              165
+            );
+            if (!title) continue;
+            const publishedAt =
+              stripHtmlToPlainText(
+                (block.match(/<published>([^<]+)<\/published>/i) || [])[1] || '',
+                60
+              ) || new Date().toISOString();
+
+            items.push({
+              id: `${section}-${videoId}`,
+              videoId,
+              title,
+              channelName: ch.name,
+              thumbnail: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+              posterUrl: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+              publishedAt,
+              timeAgo: formatRelativeNewsTime(publishedAt),
+              section,
+              subTag: inferSectionSubTag(section, sub, title),
+              watchUrl: `https://www.youtube.com/watch?v=${videoId}`,
+            });
+          }
+          return items;
+        } catch {
+          return [] as ServerYtSectionItem[];
+        } finally {
+          clearTimeout(timeout);
+        }
+      })
+    );
+
+    const seen = new Set<string>();
+    return batches
+      .flat()
+      .filter((item) => {
+        if (seen.has(item.videoId)) return false;
+        seen.add(item.videoId);
+        return true;
+      })
+      .slice(0, 16);
+  }
+
+  app.get('/api/youtube/sections', async (req: Request, res: Response) => {
+    try {
+      const rawSection =
+        typeof req.query.section === 'string'
+          ? req.query.section.trim().toLowerCase()
+          : 'movie_trailers';
+      const section: ServerYtSectionId = ALLOWED_YT_SECTIONS.has(rawSection as ServerYtSectionId)
+        ? (rawSection as ServerYtSectionId)
+        : 'movie_trailers';
+      const rawSub = typeof req.query.sub === 'string' ? req.query.sub.trim().toLowerCase() : 'all';
+      const subMap = YT_SECTION_QUERIES[section];
+      const sub = Object.prototype.hasOwnProperty.call(subMap, rawSub) ? rawSub : 'all';
+      const userQuery =
+        typeof req.query.q === 'string'
+          ? req.query.q.replace(/[\x00-\x1F\x7F]/g, '').trim().slice(0, 80)
+          : '';
+      const forceRefresh = req.query.force === '1';
+
+      const cacheKey = `${section}:${sub}:${userQuery.toLowerCase()}`;
+      const cached = ytSectionCache.get(cacheKey);
+      const ytApiKey = getYoutubeApiKey();
+
+      if (!forceRefresh && cached && cached.expiresAt > Date.now()) {
+        res.setHeader('Cache-Control', 'no-store');
+        res.json({
+          items: cached.items,
+          section,
+          sub,
+          provider: cached.provider,
+          keyConfigured: Boolean(ytApiKey),
+        });
+        return;
+      }
+
+      const effectiveQuery = userQuery
+        ? section === 'shorts'
+          ? `${userQuery} #shorts`
+          : section === 'movie_trailers'
+            ? `${userQuery} official movie trailer`
+            : section === 'all_trailers'
+              ? `${userQuery} official trailer`
+              : `${userQuery} hindi shayari poem`
+        : subMap[sub];
+
+      let items: ServerYtSectionItem[] = [];
+      let provider: 'youtube-api' | 'youtube-search' | 'youtube-feed' = 'youtube-feed';
+
+      if (ytApiKey) {
+        items = await fetchYtSectionViaApiServer(section, sub, effectiveQuery, ytApiKey);
+        if (items.length > 0) provider = 'youtube-api';
+      }
+
+      if (items.length === 0) {
+        items = await fetchYtSectionViaPublicSearchServer(section, sub, effectiveQuery);
+        if (items.length > 0) provider = 'youtube-search';
+      }
+
+      if (items.length === 0) {
+        items = await fetchYtSectionViaAtomFeedsServer(section, sub);
+        provider = 'youtube-feed';
+      }
+
+      if (items.length > 0) {
+        if (ytSectionCache.size >= 60) {
+          const oldestKey = ytSectionCache.keys().next().value;
+          if (oldestKey) ytSectionCache.delete(oldestKey);
+        }
+        ytSectionCache.set(cacheKey, {
+          expiresAt: Date.now() + NEWS_CACHE_TTL_MS,
+          items,
+          provider,
+        });
+      }
+
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        items,
+        section,
+        sub,
+        provider,
+        keyConfigured: Boolean(ytApiKey),
+      });
+    } catch (err) {
+      console.error('YouTube sections proxy failed:', err);
+      res.status(500).json({ error: 'Unable to load YouTube section right now' });
+    }
+  });
+
   const isProd = process.env.NODE_ENV === 'production';
   const distDir = path.resolve(__dirname, 'dist');
 

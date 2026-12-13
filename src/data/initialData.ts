@@ -47,6 +47,10 @@ export const CITY_PRESETS: Array<{
 
 export const VIDEO_CATEGORIES = [
   'All',
+  'Short Video',
+  'Movie Trailer',
+  'All Trailer',
+  'Poet / Shayari',
   'Live Matches',
   'Songs',
   'News',

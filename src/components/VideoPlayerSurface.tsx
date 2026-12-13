@@ -77,7 +77,7 @@ export function VideoPlayerSurface({
   onClosePlayer,
 }: VideoPlayerSurfaceProps) {
   const [isPlaying, setIsPlaying] = useState(autoPlay);
-  const [isMuted, setIsMuted] = useState(true);
+  const [isMuted, setIsMuted] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [mediaDuration, setMediaDuration] = useState<number>(video.durationSec);
   const [speedIdx, setSpeedIdx] = useState(0);
@@ -330,22 +330,48 @@ export function VideoPlayerSurface({
     return stopAdAudio;
   }, [adPlaying]);
 
-  // Real HTML5 video synchronization (strictly from external URL link)
+  // Real HTML5 video synchronization (strictly from external URL link — sound ON by default!)
   useEffect(() => {
     const el = videoElRef.current;
     if (!el || !externalVideoLink) return;
+    let cleanupUnlock: (() => void) | null = null;
+
     el.muted = effectiveMainMuted;
+    el.volume = 1;
     el.playbackRate = playbackRate;
     if (isPlaying) {
       el.play().catch(() => {
-        // Fallback to muted autoplay if mobile browser blocks unmuted play
-        el.muted = true;
-        setIsMuted(true);
-        el.play().catch(() => {});
+        // Mobile browsers sometimes require a touch gesture before unmuted autoplay.
+        // Start playback without flipping user's unmuted preference, and unmute on first touch/click.
+        if (!effectiveMainMuted) {
+          el.muted = true;
+          el.play().catch(() => {});
+          const unlockAudio = () => {
+            if (!videoElRef.current) return;
+            videoElRef.current.muted = false;
+            videoElRef.current.volume = 1;
+            videoElRef.current.play().catch(() => {});
+            window.removeEventListener('pointerdown', unlockAudio);
+            window.removeEventListener('touchstart', unlockAudio);
+            window.removeEventListener('click', unlockAudio);
+          };
+          window.addEventListener('pointerdown', unlockAudio, { once: true, passive: true });
+          window.addEventListener('touchstart', unlockAudio, { once: true, passive: true });
+          window.addEventListener('click', unlockAudio, { once: true, passive: true });
+          cleanupUnlock = () => {
+            window.removeEventListener('pointerdown', unlockAudio);
+            window.removeEventListener('touchstart', unlockAudio);
+            window.removeEventListener('click', unlockAudio);
+          };
+        }
       });
     } else {
       el.pause();
     }
+
+    return () => {
+      cleanupUnlock?.();
+    };
   }, [isPlaying, effectiveMainMuted, playbackRate, externalVideoLink]);
 
   // Continuous playback clock for curated scenes

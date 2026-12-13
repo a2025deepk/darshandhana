@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CommentsDrawer } from './components/CommentsDrawer';
 import { CreateView } from './components/CreateView';
 import { HomeFeed } from './components/HomeFeed';
+import { youtubeSectionItemToVideoItem } from './components/HomeYouTubeHub';
 import { cricketMatchToVideoItem } from './components/LiveMatchesSection';
 import { NavigationChrome } from './components/NavigationChrome';
 import { NewsView } from './components/NewsView';
@@ -74,6 +75,7 @@ import {
 import { fetchLiveCricketMatches } from './services/liveCricketApi';
 import { fetchLiveNewsVideos } from './services/liveNewsApi';
 import { searchLiveSongs } from './services/liveSongsApi';
+import { fetchYouTubeSection } from './services/youtubeSectionsApi';
 import {
   getSystemNotificationPermission,
   isSystemNotificationPrefEnabled,
@@ -95,6 +97,8 @@ import {
   TabId,
   VideoItem,
   WeatherState,
+  YouTubeSectionId,
+  YouTubeSectionItem,
 } from './types';
 
 const STORAGE_KEYS = {
@@ -178,6 +182,12 @@ export default function App() {
   const [liveNewsVideos, setLiveNewsVideos] = useState<VideoItem[]>([]);
   const [liveSongVideos, setLiveSongVideos] = useState<VideoItem[]>([]);
   const [liveCricketMatches, setLiveCricketMatches] = useState<LiveCricketMatch[]>([]);
+  const [ytSectionsMap, setYtSectionsMap] = useState<
+    Partial<Record<YouTubeSectionId, YouTubeSectionItem[]>>
+  >({});
+  const [isLoadingMoreShorts, setIsLoadingMoreShorts] = useState(false);
+  const shortsBatchIndexRef = useRef<number>(0);
+  const shortsLoadingRef = useRef<boolean>(false);
   const [liveNewsCommentsMap, setLiveNewsCommentsMap] = useState<Record<string, CommentItem[]>>({});
   const [publishedMediaUrls, setPublishedMediaUrls] = useState<Record<string, string>>({});
   const [latestPublishedId, setLatestPublishedId] = useState<string | null>(null);
@@ -496,6 +506,98 @@ export default function App() {
       active = false;
       window.clearInterval(timer);
     };
+  }, []);
+
+  // Load all 4 YouTube sections (Short Video, Movie Trailer, All Trailer, Poet / Shayari)
+  // so they appear in Home -> All AND instantly inside each dedicated Home button section
+  useEffect(() => {
+    let active = true;
+    const sections: YouTubeSectionId[] = ['shorts', 'movie_trailers', 'all_trailers', 'shayari'];
+
+    const loadAllSections = async () => {
+      try {
+        const results = await Promise.allSettled(
+          sections.map((section) => fetchYouTubeSection({ section, sub: 'all' }))
+        );
+        if (!active) return;
+
+        setYtSectionsMap((prev) => {
+          const next: Partial<Record<YouTubeSectionId, YouTubeSectionItem[]>> = { ...prev };
+          let changed = false;
+          results.forEach((result, idx) => {
+            if (result.status === 'fulfilled' && result.value.items.length > 0) {
+              next[sections[idx]] = result.value.items;
+              changed = true;
+            }
+          });
+          return changed ? next : prev;
+        });
+      } catch {
+        // Silently skip if offline; each Home section has its own Refresh button
+      }
+    };
+
+    void loadAllSections();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void loadAllSections();
+      }
+    }, 10 * 60 * 1000);
+
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  // Infinite scroll loader for Shorts tab ("scroll karte jaye video aate jaye")
+  const handleLoadMoreShorts = useCallback(async () => {
+    if (shortsLoadingRef.current) return;
+    shortsLoadingRef.current = true;
+    setIsLoadingMoreShorts(true);
+
+    const batches: Array<{ sub: string; q?: string }> = [
+      { sub: 'comedy' },
+      { sub: 'dance' },
+      { sub: 'motivation' },
+      { sub: 'facts' },
+      { sub: 'all', q: 'viral hindi comedy shorts 2026' },
+      { sub: 'all', q: 'bollywood trending reels shorts' },
+      { sub: 'all', q: 'desi funny village shorts india' },
+      { sub: 'all', q: 'cricket viral shorts india' },
+      { sub: 'all', q: 'hindi shayari status reels shorts' },
+      { sub: 'all', q: 'new hindi song status reels shorts' },
+      { sub: 'all', q: 'amazing facts shorts hindi' },
+      { sub: 'all', q: 'trending indian shorts reels' },
+    ];
+
+    const pick = batches[shortsBatchIndexRef.current % batches.length];
+    shortsBatchIndexRef.current += 1;
+
+    try {
+      const res = await fetchYouTubeSection({
+        section: 'shorts',
+        sub: pick.sub,
+        q: pick.q,
+      });
+      if (res.items.length > 0) {
+        setYtSectionsMap((prev) => {
+          const existing = prev.shorts ?? [];
+          const seenIds = new Set(existing.map((item) => item.videoId));
+          const fresh = res.items.filter((item) => !seenIds.has(item.videoId));
+          if (fresh.length === 0) return prev;
+          return {
+            ...prev,
+            shorts: [...existing, ...fresh],
+          };
+        });
+      }
+    } catch {
+      // Ignore offline errors
+    } finally {
+      shortsLoadingRef.current = false;
+      setIsLoadingMoreShorts(false);
+    }
   }, []);
 
   const handleToggleNotifications = useCallback(async () => {
@@ -953,34 +1055,34 @@ export default function App() {
         });
       }
     }
-    // 4. Interleave Live Cricket Matches, Live Songs & Live Video News inside Home -> All
+    // 4. Interleave Live Matches, Songs, Movie Trailers, All Trailers, Poet/Shayari, Shorts & News inside Home -> All
     const liveCricketVideos = liveCricketMatches.map(cricketMatchToVideoItem);
-    const maxLen = Math.max(
-      liveCricketVideos.length,
-      liveSongVideos.length,
-      liveNewsVideos.length
+    const shortSectionVideos = (ytSectionsMap.shorts ?? []).map(youtubeSectionItemToVideoItem);
+    const movieTrailerVideos = (ytSectionsMap.movie_trailers ?? []).map(
+      youtubeSectionItemToVideoItem
     );
+    const allTrailerVideos = (ytSectionsMap.all_trailers ?? []).map(youtubeSectionItemToVideoItem);
+    const shayariVideos = (ytSectionsMap.shayari ?? []).map(youtubeSectionItemToVideoItem);
+
+    const pools = [
+      liveCricketVideos,
+      liveSongVideos,
+      movieTrailerVideos,
+      shortSectionVideos,
+      allTrailerVideos,
+      shayariVideos,
+      liveNewsVideos,
+    ];
+    const maxLen = Math.max(0, ...pools.map((p) => p.length));
     for (let i = 0; i < maxLen; i += 1) {
-      const cv = liveCricketVideos[i];
-      if (cv && !mergedMap.has(cv.id)) {
-        mergedMap.set(cv.id, {
-          ...cv,
-          comments: liveNewsCommentsMap[cv.id] ?? cv.comments,
-        });
-      }
-      const sv = liveSongVideos[i];
-      if (sv && !mergedMap.has(sv.id)) {
-        mergedMap.set(sv.id, {
-          ...sv,
-          comments: liveNewsCommentsMap[sv.id] ?? sv.comments,
-        });
-      }
-      const nv = liveNewsVideos[i];
-      if (nv && !mergedMap.has(nv.id)) {
-        mergedMap.set(nv.id, {
-          ...nv,
-          comments: liveNewsCommentsMap[nv.id] ?? nv.comments,
-        });
+      for (const pool of pools) {
+        const item = pool[i];
+        if (item && !mergedMap.has(item.id)) {
+          mergedMap.set(item.id, {
+            ...item,
+            comments: liveNewsCommentsMap[item.id] ?? item.comments,
+          });
+        }
       }
     }
 
@@ -990,6 +1092,7 @@ export default function App() {
     cloudVideos,
     localVideos,
     liveCricketMatches,
+    ytSectionsMap,
     liveSongVideos,
     liveNewsVideos,
     liveNewsCommentsMap,
@@ -1038,7 +1141,7 @@ export default function App() {
   const fullVideos = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return approvedVideos.filter((v) => {
-      if (v.format !== 'full') return false;
+      if (v.format !== 'full' && !v.id.startsWith('sec-shorts-')) return false;
       if (
         selectedCategory === 'My Uploads' &&
         !v.id.startsWith('upload-') &&
@@ -1234,7 +1337,8 @@ export default function App() {
       } else if (
         videoId.startsWith('news-yt-') ||
         videoId.startsWith('song-yt-') ||
-        videoId.startsWith('cricket-yt-')
+        videoId.startsWith('cricket-yt-') ||
+        videoId.startsWith('sec-')
       ) {
         setLiveNewsCommentsMap((prev) => ({
           ...prev,
@@ -2219,6 +2323,8 @@ export default function App() {
             )}
             latestPublishedId={latestPublishedId}
             liveCricketMatches={liveCricketMatches}
+            prefetchedYouTubeSections={ytSectionsMap}
+            onToast={showToast}
             ads={LOCAL_ADS}
             city={weather.city}
             selectedCategory={selectedCategory}
@@ -2258,6 +2364,8 @@ export default function App() {
             uiVisible={uiVisible}
             likedIds={likedIds}
             subscribedHandles={subscribedHandles}
+            isLoadingMore={isLoadingMoreShorts}
+            onLoadMore={() => void handleLoadMoreShorts()}
             onToggleLike={handleToggleLike}
             onToggleSubscribe={handleToggleSubscribe}
             onOpenComments={(v) => setCommentVideoId(v.id)}

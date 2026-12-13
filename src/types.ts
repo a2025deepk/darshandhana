@@ -39,6 +39,23 @@ export interface LiveCricketMatch {
   watchUrl: string;
 }
 
+export type YouTubeSectionId = 'shorts' | 'movie_trailers' | 'all_trailers' | 'shayari';
+
+export interface YouTubeSectionItem {
+  id: string;
+  videoId: string;
+  title: string;
+  channelName: string;
+  thumbnail: string;
+  posterUrl: string;
+  publishedAt: string;
+  timeAgo: string;
+  durationLabel?: string;
+  section: YouTubeSectionId;
+  subTag: string;
+  watchUrl: string;
+}
+
 export type NewsCategory =
   | 'top'
   | 'india'
