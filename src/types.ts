@@ -1,4 +1,41 @@
-export type TabId = 'home' | 'shorts' | 'create' | 'shop' | 'profile' | 'owner';
+export type TabId = 'home' | 'shorts' | 'news' | 'create' | 'shop' | 'profile' | 'owner';
+
+export type NewsCategory =
+  | 'top'
+  | 'india'
+  | 'world'
+  | 'sports'
+  | 'entertainment'
+  | 'business'
+  | 'technology'
+  | 'health'
+  | 'science';
+
+export interface NewsArticle {
+  id: string;
+  title: string;
+  description: string;
+  source: string;
+  url: string;
+  imageUrl?: string;
+  publishedAt: string;
+  timeAgo: string;
+  category: NewsCategory;
+}
+
+export type VideoNewsChannelId = 'all' | 'aajtak' | 'abp' | 'ndtv';
+
+export interface NewsVideoItem {
+  id: string;
+  videoId: string;
+  title: string;
+  channelKey: Exclude<VideoNewsChannelId, 'all'>;
+  channelName: string;
+  thumbnail: string;
+  publishedAt: string;
+  timeAgo: string;
+  watchUrl: string;
+}
 
 export type VideoFormat = 'full' | 'short';
 

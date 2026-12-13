@@ -1,4 +1,4 @@
-import { Bot, Clapperboard, Home, Plus, ShoppingBag, User } from 'lucide-react';
+import { Bot, Clapperboard, Home, Newspaper, Plus, ShoppingBag, User } from 'lucide-react';
 import { TabId } from '../types';
 
 interface NavigationChromeProps {
@@ -17,6 +17,7 @@ const MOBILE_NAV_ITEMS: Array<{
 }> = [
   { id: 'home', label: 'Home', icon: Home },
   { id: 'shorts', label: 'Shorts', icon: Clapperboard },
+  { id: 'news', label: 'News', icon: Newspaper },
   { id: 'create', label: 'Create', icon: Plus },
   { id: 'shop', label: 'Shop', icon: ShoppingBag },
   { id: 'profile', label: 'Channel', icon: User },
@@ -103,9 +104,9 @@ export function NavigationChrome({
               : 'w-auto ml-auto rounded-full'
           }`}
         >
-          {/* All 5 Navigation Buttons — collapse completely into Robot button on 1st tap, expand back on 2nd tap */}
+          {/* All 6 Navigation Buttons — collapse completely into Robot button on 1st tap, expand back on 2nd tap */}
           {showButtons && (
-            <div className="flex-1 grid grid-cols-5 items-center">
+            <div className="flex-1 grid grid-cols-6 items-center">
               {MOBILE_NAV_ITEMS.map((item) => {
                 const Icon = item.icon;
                 const isActive = activeTab === item.id;
@@ -121,16 +122,16 @@ export function NavigationChrome({
                     {isCreate ? (
                       <span
                         style={{ backgroundColor: 'var(--dd-accent, #E11D48)' }}
-                        className={`w-9 h-9 rounded-full flex items-center justify-center transition-transform group-active:scale-95 text-white ${
+                        className={`w-8 h-8 rounded-full flex items-center justify-center transition-transform group-active:scale-95 text-white ${
                           isActive ? 'shadow-md ring-2 ring-black/20' : 'shadow-sm'
                         }`}
                       >
-                        <Icon className="w-5 h-5 stroke-[2.5]" />
+                        <Icon className="w-4 h-4 stroke-[2.5]" />
                       </span>
                     ) : (
                       <Icon
                         style={isActive ? { color: 'var(--dd-accent, #E11D48)' } : undefined}
-                        className={`w-5 h-5 transition-colors ${
+                        className={`w-4 h-4 sm:w-5 sm:h-5 transition-colors ${
                           isActive
                             ? 'stroke-[2.4]'
                             : 'text-[#6B122B] stroke-[2]'
@@ -139,7 +140,7 @@ export function NavigationChrome({
                     )}
                     <span
                       style={isActive ? { color: 'var(--dd-accent, #E11D48)' } : undefined}
-                      className={`text-[10px] font-bold tracking-tight whitespace-nowrap ${
+                      className={`text-[9px] sm:text-[10px] font-bold tracking-tight whitespace-nowrap ${
                         isActive ? '' : 'text-[#6B122B]'
                       }`}
                     >
