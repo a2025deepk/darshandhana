@@ -1,9 +1,11 @@
 import {
+  ArrowLeft,
+  FastForward,
   GripHorizontal,
   MoveHorizontal,
   Pause,
   Play,
-  RotateCcw,
+  Rewind,
   RotateCw,
   SlidersHorizontal,
   Volume2,
@@ -84,6 +86,8 @@ export function VideoPlayerSurface({
   const [showToolsTray, setShowToolsTray] = useState(false);
   const [rewarded, setRewarded] = useState(false);
   const [fsControlsVisible, setFsControlsVisible] = useState(false);
+  const [seekToast, setSeekToast] = useState<string | null>(null);
+  const seekToastTimerRef = useRef<number | null>(null);
 
   // 5-Minute Unstoppable Mid-Roll Short Video Ad state
   const [activeMidRollAd, setActiveMidRollAd] = useState<LocalAd | null>(null);
@@ -131,15 +135,18 @@ export function VideoPlayerSurface({
     isYouTubeEmbed: Boolean(video.youtubeId),
   });
 
-  // Like YouTube: the moment Landscape Fullscreen starts, hide ALL buttons so ONLY video is visible!
+  // When Landscape / Rotated Fullscreen starts, briefly show controls (including Back, ⏪ 10s, 10s ⏩) then auto-hide while keeping Back button accessible!
   useEffect(() => {
     if (fsHideTimerRef.current) {
       window.clearTimeout(fsHideTimerRef.current);
       fsHideTimerRef.current = null;
     }
     if (landscapeFullscreen) {
-      setFsControlsVisible(false);
       setShowToolsTray(false);
+      setFsControlsVisible(true);
+      fsHideTimerRef.current = window.setTimeout(() => {
+        setFsControlsVisible(false);
+      }, 3200);
     } else {
       setFsControlsVisible(false);
     }
@@ -433,12 +440,25 @@ export function VideoPlayerSurface({
       ? undefined
       : `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${(combinedZoom * wideStretch).toFixed(3)}, ${combinedZoom.toFixed(3)})`;
 
-  const handleSeek = (nextSec: number) => {
+  const handleSeek = (nextSec: number, toastLabel?: string) => {
     const clamped = Math.max(0, Math.min(effectiveDuration, nextSec));
     setCurrentTime(clamped);
     if (videoElRef.current && externalVideoLink) {
       videoElRef.current.currentTime = clamped;
     }
+    if (toastLabel) {
+      setSeekToast(toastLabel);
+      if (seekToastTimerRef.current) {
+        window.clearTimeout(seekToastTimerRef.current);
+      }
+      seekToastTimerRef.current = window.setTimeout(() => {
+        setSeekToast(null);
+      }, 850);
+    }
+  };
+
+  const handleSeekBy = (deltaSec: number) => {
+    handleSeek(currentTime + deltaSec, deltaSec < 0 ? '⏪ -10s' : '+10s ⏩');
   };
 
   const fillHeight = aspectClass.includes('h-full');
@@ -647,10 +667,39 @@ export function VideoPlayerSurface({
           </div>
         )}
 
-        {/* Pull-only Pinch Zoom toast for non-YouTube videos */}
-        {!video.youtubeId && zoomToast && (
-          <div className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 z-30 px-3.5 py-1.5 rounded-lg bg-black/75 text-white text-xs sm:text-sm font-semibold tracking-tight shadow-lg">
-            {zoomToast}
+        {/* Pull-only Pinch Zoom & Seek (-10s / +10s) toast for non-YouTube videos */}
+        {!video.youtubeId && (seekToast || zoomToast) && (
+          <div className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 z-30 px-3.5 py-1.5 rounded-full bg-black/80 border border-white/15 text-white text-xs sm:text-sm font-extrabold tracking-tight shadow-lg">
+            {seekToast || zoomToast}
+          </div>
+        )}
+
+        {/* ALWAYS-ACCESSIBLE BACK BUTTON WHEN VIDEO IS ROTATED / IN LANDSCAPE FULLSCREEN */}
+        {!video.youtubeId && landscapeFullscreen && (
+          <div className="absolute top-3 left-3 right-3 z-40 flex items-center justify-between gap-2 pointer-events-none">
+            <button
+              type="button"
+              data-interactive="true"
+              onClick={(e) => {
+                e.stopPropagation();
+                void exitLandscapeFullscreen();
+              }}
+              aria-label="Back from rotated fullscreen"
+              className={`pointer-events-auto inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-white text-xs sm:text-sm font-extrabold border shadow-lg backdrop-blur-md cursor-pointer active:scale-95 transition-all ${
+                controlsVisible
+                  ? 'bg-black/80 hover:bg-[#E11D48] border-white/30 opacity-100'
+                  : 'bg-black/50 hover:bg-[#E11D48] border-white/20 opacity-85'
+              }`}
+            >
+              <ArrowLeft className="w-4 h-4 shrink-0" />
+              <span>Back</span>
+            </button>
+
+            {controlsVisible && (
+              <div className="hidden sm:block max-w-[60%] truncate px-3 py-1.5 rounded-full bg-black/65 text-white text-xs font-bold backdrop-blur-sm">
+                {video.title}
+              </div>
+            )}
           </div>
         )}
 
@@ -817,32 +866,42 @@ export function VideoPlayerSurface({
           </div>
         )}
 
-        {/* Center Play / Seek Controls (auto-hidden in Landscape Fullscreen so ONLY video shows!) */}
+        {/* Center Play / 10s Backward (⏪) / 10s Forward (⏩) Controls */}
         {!video.youtubeId && (
           <div
             aria-hidden={!controlsVisible}
-            className={`absolute inset-0 flex items-center justify-center gap-5 transition-all duration-200 pointer-events-none ${
+            className={`absolute inset-0 flex items-center justify-center gap-5 sm:gap-7 transition-all duration-200 pointer-events-none ${
               controlsVisible ? 'opacity-100 scale-100' : 'opacity-0 scale-90'
             }`}
           >
             {!compactControls && (
               <button
                 type="button"
-                onClick={() => handleSeek(currentTime - 10)}
-                aria-label="Rewind 10 seconds"
-                className={`w-11 h-11 rounded-full bg-black/50 hover:bg-black/70 text-white backdrop-blur-sm flex items-center justify-center transition-transform active:scale-95 cursor-pointer ${
+                data-interactive="true"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleSeekBy(-10);
+                }}
+                aria-label="Back 10 seconds"
+                title="10 second peeche"
+                className={`w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-black/60 hover:bg-black/80 border border-white/20 text-white backdrop-blur-sm flex flex-col items-center justify-center gap-0.5 transition-transform active:scale-90 cursor-pointer ${
                   controlsVisible ? 'pointer-events-auto' : 'pointer-events-none'
                 }`}
               >
-                <RotateCcw className="w-5 h-5" />
+                <Rewind className="w-4 h-4 sm:w-5 sm:h-5 fill-white" />
+                <span className="font-mono-num text-[10px] font-extrabold leading-none">-10s</span>
               </button>
             )}
 
             <button
               type="button"
-              onClick={() => setIsPlaying((p) => !p)}
+              data-interactive="true"
+              onClick={(e) => {
+                e.stopPropagation();
+                setIsPlaying((p) => !p);
+              }}
               aria-label={isPlaying ? 'Pause video' : 'Play video'}
-              className={`w-14 h-14 rounded-full bg-[#E11D48]/92 hover:bg-[#BE123C] text-white shadow-xl backdrop-blur-sm flex items-center justify-center transition-transform active:scale-95 cursor-pointer ${
+              className={`w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-[#E11D48]/92 hover:bg-[#BE123C] text-white shadow-xl backdrop-blur-sm flex items-center justify-center transition-transform active:scale-95 cursor-pointer ${
                 controlsVisible ? 'pointer-events-auto' : 'pointer-events-none'
               }`}
             >
@@ -856,13 +915,19 @@ export function VideoPlayerSurface({
             {!compactControls && (
               <button
                 type="button"
-                onClick={() => handleSeek(currentTime + 10)}
+                data-interactive="true"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleSeekBy(10);
+                }}
                 aria-label="Forward 10 seconds"
-                className={`w-11 h-11 rounded-full bg-black/50 hover:bg-black/70 text-white backdrop-blur-sm flex items-center justify-center transition-transform active:scale-95 cursor-pointer ${
+                title="10 second aage"
+                className={`w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-black/60 hover:bg-black/80 border border-white/20 text-white backdrop-blur-sm flex flex-col items-center justify-center gap-0.5 transition-transform active:scale-90 cursor-pointer ${
                   controlsVisible ? 'pointer-events-auto' : 'pointer-events-none'
                 }`}
               >
-                <RotateCw className="w-5 h-5" />
+                <FastForward className="w-4 h-4 sm:w-5 sm:h-5 fill-white" />
+                <span className="font-mono-num text-[10px] font-extrabold leading-none">+10s</span>
               </button>
             )}
           </div>
@@ -881,16 +946,20 @@ export function VideoPlayerSurface({
             <input
               type="range"
               min={0}
-              max={video.durationSec}
+              max={effectiveDuration}
               step={0.5}
-              value={currentTime}
+              value={Math.min(currentTime, effectiveDuration)}
               onChange={(e) => handleSeek(Number(e.target.value))}
               aria-label="Video progress"
               className="w-full h-1.5 accent-[#F43F5E] cursor-pointer mb-2"
             />
 
-            <div className="flex items-center justify-between gap-2 text-white text-xs">
-              <div className="flex items-center gap-2">
+            <div
+              className={`flex items-center justify-between gap-1.5 text-white text-xs ${
+                isLongVideo && !compactControls && !landscapeFullscreen ? 'pr-[108px]' : ''
+              }`}
+            >
+              <div className="flex items-center gap-1">
                 <button
                   type="button"
                   onClick={() => setIsPlaying((p) => !p)}
@@ -900,11 +969,36 @@ export function VideoPlayerSurface({
                   {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
                 </button>
 
+                {!compactControls && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => handleSeekBy(-10)}
+                      aria-label="Back 10 seconds"
+                      title="10s Back"
+                      className="px-1.5 h-7 rounded-lg bg-white/10 hover:bg-white/25 flex items-center gap-0.5 cursor-pointer"
+                    >
+                      <Rewind className="w-3.5 h-3.5 fill-white" />
+                      <span className="font-mono-num text-[10px] font-bold">10</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSeekBy(10)}
+                      aria-label="Forward 10 seconds"
+                      title="10s Forward"
+                      className="px-1.5 h-7 rounded-lg bg-white/10 hover:bg-white/25 flex items-center gap-0.5 cursor-pointer"
+                    >
+                      <span className="font-mono-num text-[10px] font-bold">10</span>
+                      <FastForward className="w-3.5 h-3.5 fill-white" />
+                    </button>
+                  </>
+                )}
+
                 <button
                   type="button"
                   onClick={() => setIsMuted((m) => !m)}
                   aria-label={effectiveMainMuted ? 'Unmute audio' : 'Mute audio'}
-                  className="w-8 h-8 rounded-lg hover:bg-white/15 flex items-center justify-center cursor-pointer"
+                  className="w-7 h-7 rounded-lg hover:bg-white/15 flex items-center justify-center cursor-pointer"
                 >
                   {effectiveMainMuted ? (
                     <VolumeX className="w-4 h-4" />
@@ -913,12 +1007,12 @@ export function VideoPlayerSurface({
                   )}
                 </button>
 
-                <span className="font-mono-num text-[11px] text-rose-100/95">
-                  {formatTimecode(currentTime)} / {video.durationLabel}
+                <span className="font-mono-num text-[10px] sm:text-[11px] text-rose-100/95 whitespace-nowrap">
+                  {formatTimecode(currentTime)} / {formatTimecode(effectiveDuration)}
                 </span>
               </div>
 
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1">
                 {!compactControls && (
                   <button
                     type="button"
@@ -928,28 +1022,28 @@ export function VideoPlayerSurface({
                     {playbackRate}x
                   </button>
                 )}
-                {!compactControls && (
-                  <button
-                    type="button"
-                    onClick={handleFullscreen}
-                    aria-label={landscapeFullscreen ? 'Rotate back to Portrait' : 'Rotate to Landscape'}
-                    title="Rotate video even if Phone Auto-Rotate is OFF"
-                    className="px-2 py-1.5 rounded-lg bg-white/15 hover:bg-[#E11D48] text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors"
-                  >
-                    <RotateCw className="w-3.5 h-3.5" />
-                    <span>Rotate</span>
-                  </button>
-                )}
-                {!compactControls && (
-                  <button
-                    type="button"
-                    onClick={handleFullscreen}
-                    aria-label={landscapeFullscreen ? 'Exit Full Screen' : 'Full Screen Landscape'}
-                    title={landscapeFullscreen ? 'Exit Full Screen' : 'Full Screen Landscape'}
-                    className="w-9 h-9 rounded-lg hover:bg-white/15 text-white flex items-center justify-center cursor-pointer transition-transform active:scale-95"
-                  >
-                    <FourCornerFullscreenIcon isFullscreen={landscapeFullscreen} />
-                  </button>
+                {!compactControls && landscapeFullscreen && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleFullscreen}
+                      aria-label="Rotate back to Portrait"
+                      title="Rotate back to Portrait"
+                      className="px-2 py-1.5 rounded-lg bg-white/15 hover:bg-[#E11D48] text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors"
+                    >
+                      <RotateCw className="w-3.5 h-3.5" />
+                      <span>Rotate</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleFullscreen}
+                      aria-label="Exit Full Screen"
+                      title="Exit Full Screen"
+                      className="w-9 h-9 rounded-lg hover:bg-white/15 text-white flex items-center justify-center cursor-pointer transition-transform active:scale-95"
+                    >
+                      <FourCornerFullscreenIcon isFullscreen={true} />
+                    </button>
+                  </>
                 )}
               </div>
             </div>

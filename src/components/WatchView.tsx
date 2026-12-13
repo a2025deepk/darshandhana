@@ -86,7 +86,7 @@ export function WatchView({
         <div className="w-full space-y-0 m-0 p-0">
           {/* STICKY PINNED LONG VIDEO + STICKY PINNED AD DIRECTLY BENEATH IT! */}
           <div
-            className={`sticky z-30 w-full m-0 p-0 bg-black transition-[top] duration-200 ${
+            className={`sticky z-30 has-[[data-landscape-stage]]:z-[9998] w-full m-0 p-0 bg-black transition-[top] duration-200 ${
               uiVisible ? 'top-[64px]' : 'top-0'
             }`}
           >

@@ -1,7 +1,10 @@
 import {
+  ArrowLeft,
+  FastForward,
   Gauge,
   Pause,
   Play,
+  Rewind,
   RotateCw,
   Settings,
   Volume2,
@@ -657,13 +660,28 @@ export function YouTubePinchEmbed({
   };
 
   const handleSeek = (nextSec: number) => {
-    setCurrentTime(nextSec);
+    const clamped = Math.max(0, duration > 0 ? Math.min(duration, nextSec) : nextSec);
+    setCurrentTime(clamped);
     if (ytPlayerRef.current) {
-      ytPlayerRef.current.seekTo(nextSec, true);
+      ytPlayerRef.current.seekTo(clamped, true);
     } else {
-      sendPostMessageCommand('seekTo', [nextSec, true]);
+      sendPostMessageCommand('seekTo', [clamped, true]);
     }
     scheduleAutoHide(2600);
+  };
+
+  const handleSeekBy = (deltaSec: number) => {
+    let baseTime = currentTime;
+    try {
+      const live = ytPlayerRef.current?.getCurrentTime?.();
+      if (typeof live === 'number' && Number.isFinite(live)) {
+        baseTime = live;
+      }
+    } catch {
+      // Fallback to state currentTime
+    }
+    handleSeek(baseTime + deltaSec);
+    onFlashZoomToast(deltaSec < 0 ? '⏪ -10s' : '+10s ⏩');
   };
 
   const handleSelectZoomRatio = (targetScale: number, label: string) => {
@@ -1015,6 +1033,31 @@ export function YouTubePinchEmbed({
         } ${isFullscreen ? 'touch-none' : 'touch-pan-y'}`}
       />
 
+      {/* ALWAYS-ACCESSIBLE BACK BUTTON WHEN ROTATED / FULLSCREEN */}
+      {isFullscreen && (onExitFullscreen || onToggleRotate) && (
+        <button
+          type="button"
+          data-interactive="true"
+          onClick={(e) => {
+            e.stopPropagation();
+            if (onExitFullscreen) {
+              onExitFullscreen();
+            } else {
+              onToggleRotate?.();
+            }
+          }}
+          aria-label="Back from rotated fullscreen"
+          className={`absolute top-3 left-3 z-30 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-white text-xs sm:text-sm font-extrabold border shadow-lg backdrop-blur-md cursor-pointer active:scale-95 transition-all ${
+            controlsVisible || settingsOpen
+              ? 'bg-black/80 hover:bg-[#E11D48] border-white/30 opacity-100'
+              : 'bg-black/50 hover:bg-[#E11D48] border-white/20 opacity-85'
+          }`}
+        >
+          <ArrowLeft className="w-4 h-4 shrink-0" />
+          <span>Back</span>
+        </button>
+      )}
+
       {/* YouTube-style Controls Overlay */}
       <div
         aria-hidden={!controlsVisible && !settingsOpen}
@@ -1064,28 +1107,64 @@ export function YouTubePinchEmbed({
           </button>
         </div>
 
-        {/* Center Play / Pause Button */}
-        <div className="relative flex items-center justify-center">
+        {/* Center 10s Backward (⏪) + Play / Pause + 10s Forward (⏩) Buttons */}
+        <div className="relative flex items-center justify-center gap-5 sm:gap-7">
           {!settingsOpen && (
-            <button
-              type="button"
-              data-interactive="true"
-              onClick={handleTogglePlayPause}
-              aria-label={isPlaying ? 'Pause video' : 'Play video'}
-              className={`w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-black/65 hover:bg-[#E11D48] text-white shadow-2xl backdrop-blur-sm flex items-center justify-center transition-transform active:scale-95 cursor-pointer ${
-                controlsVisible ? 'pointer-events-auto' : 'pointer-events-none'
-              }`}
-            >
-              {isPlaying ? (
-                <Pause className="w-7 h-7 fill-white" />
-              ) : (
-                <Play className="w-7 h-7 fill-white ml-1" />
-              )}
-            </button>
+            <>
+              <button
+                type="button"
+                data-interactive="true"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleSeekBy(-10);
+                }}
+                aria-label="Back 10 seconds"
+                title="10 second peeche"
+                className={`w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-black/60 hover:bg-black/80 border border-white/20 text-white shadow-xl backdrop-blur-sm flex flex-col items-center justify-center gap-0.5 transition-transform active:scale-90 cursor-pointer ${
+                  controlsVisible ? 'pointer-events-auto' : 'pointer-events-none'
+                }`}
+              >
+                <Rewind className="w-4 h-4 sm:w-5 sm:h-5 fill-white" />
+                <span className="font-mono-num text-[10px] font-extrabold leading-none">-10s</span>
+              </button>
+
+              <button
+                type="button"
+                data-interactive="true"
+                onClick={handleTogglePlayPause}
+                aria-label={isPlaying ? 'Pause video' : 'Play video'}
+                className={`w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-black/65 hover:bg-[#E11D48] text-white shadow-2xl backdrop-blur-sm flex items-center justify-center transition-transform active:scale-95 cursor-pointer ${
+                  controlsVisible ? 'pointer-events-auto' : 'pointer-events-none'
+                }`}
+              >
+                {isPlaying ? (
+                  <Pause className="w-7 h-7 fill-white" />
+                ) : (
+                  <Play className="w-7 h-7 fill-white ml-1" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                data-interactive="true"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleSeekBy(10);
+                }}
+                aria-label="Forward 10 seconds"
+                title="10 second aage"
+                className={`w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-black/60 hover:bg-black/80 border border-white/20 text-white shadow-xl backdrop-blur-sm flex flex-col items-center justify-center gap-0.5 transition-transform active:scale-90 cursor-pointer ${
+                  controlsVisible ? 'pointer-events-auto' : 'pointer-events-none'
+                }`}
+              >
+                <FastForward className="w-4 h-4 sm:w-5 sm:h-5 fill-white" />
+                <span className="font-mono-num text-[10px] font-extrabold leading-none">+10s</span>
+              </button>
+            </>
           )}
         </div>
 
-        {/* Bottom YouTube-Style Control Bar: Red Seek Bar + Play/Pause + Sound + Rotate/Fullscreen */}
+        {/* Bottom YouTube-Style Control Bar: Red Seek Bar + Play/Pause + 10s Back/Fwd + Sound + Rotate/Fullscreen */}
         <div
           data-interactive="true"
           onClick={(e) => e.stopPropagation()}
@@ -1124,15 +1203,43 @@ export function YouTubePinchEmbed({
 
               <button
                 type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleSeekBy(-10);
+                }}
+                aria-label="Back 10 seconds"
+                title="10s Back"
+                className="px-1.5 h-7 rounded-lg bg-white/10 hover:bg-white/25 flex items-center gap-0.5 cursor-pointer"
+              >
+                <Rewind className="w-3.5 h-3.5 fill-white" />
+                <span className="font-mono-num text-[10px] font-bold">10</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleSeekBy(10);
+                }}
+                aria-label="Forward 10 seconds"
+                title="10s Forward"
+                className="px-1.5 h-7 rounded-lg bg-white/10 hover:bg-white/25 flex items-center gap-0.5 cursor-pointer"
+              >
+                <span className="font-mono-num text-[10px] font-bold">10</span>
+                <FastForward className="w-3.5 h-3.5 fill-white" />
+              </button>
+
+              <button
+                type="button"
                 onClick={handleToggleMute}
                 aria-label={isMuted ? 'Unmute video' : 'Mute video'}
-                className="w-8 h-8 rounded-lg hover:bg-white/15 flex items-center justify-center cursor-pointer"
+                className="w-7 h-7 rounded-lg hover:bg-white/15 flex items-center justify-center cursor-pointer"
               >
                 {isMuted ? <VolumeX className="w-4 h-4 text-rose-300" /> : <Volume2 className="w-4 h-4" />}
               </button>
 
               {duration > 0 && (
-                <span className="font-mono-num text-[11px] font-semibold text-white/95 ml-1 whitespace-nowrap">
+                <span className="font-mono-num text-[10px] sm:text-[11px] font-semibold text-white/95 ml-0.5 whitespace-nowrap">
                   {formatSeconds(currentTime)} / {formatSeconds(duration)}
                 </span>
               )}
