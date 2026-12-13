@@ -4,7 +4,16 @@ export interface VideoEditConfig {
   trimStart: number;
   trimEnd: number; // 0 means full duration
   speed: number;
-  filter: 'none' | 'warm' | 'vivid' | 'bw' | 'bright' | 'vintage';
+  filter:
+    | 'none'
+    | 'movie_trend'
+    | 'cinema_gold'
+    | 'noir_drama'
+    | 'warm'
+    | 'vivid'
+    | 'bw'
+    | 'bright'
+    | 'vintage';
   videoVolume: number; // 0..1
   videoMuted: boolean;
   audioVolume: number; // 0..1

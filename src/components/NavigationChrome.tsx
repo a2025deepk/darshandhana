@@ -56,13 +56,17 @@ export function NavigationChrome({
                 key={item.id}
                 type="button"
                 onClick={() => onSelectTab(item.id)}
-                style={isActive ? { backgroundColor: 'var(--dd-accent, #E11D48)' } : undefined}
+                style={
+                  isActive
+                    ? { backgroundColor: 'var(--dd-accent, #E11D48)' }
+                    : { color: 'var(--dd-text, #FFF1F2)' }
+                }
                 className={`w-full flex items-center gap-3.5 px-3.5 py-3 rounded-2xl text-sm font-bold transition-all cursor-pointer whitespace-nowrap ${
                   isActive
                     ? 'text-white shadow-sm'
                     : isCreate
-                      ? 'bg-black/5 text-[#4C0519] hover:bg-black/10'
-                      : 'text-[#6B122B] hover:bg-black/5'
+                      ? 'bg-white/10 hover:bg-white/15'
+                      : 'opacity-85 hover:opacity-100 hover:bg-white/10'
                 }`}
               >
                 <span
@@ -101,11 +105,11 @@ export function NavigationChrome({
           }}
           className={`pointer-events-auto flex items-center justify-end transition-all duration-200 ease-out ${
             showButtons
-              ? 'w-full max-w-md mx-auto rounded-2xl backdrop-blur-md border border-black/10 shadow-[0_10px_28px_rgba(0,0,0,0.18)] h-16 pl-1 pr-1.5 gap-0.5'
+              ? 'w-full max-w-md mx-auto rounded-2xl backdrop-blur-md border border-white/15 shadow-[0_10px_28px_rgba(0,0,0,0.38)] h-16 pl-1 pr-1.5 gap-0.5'
               : 'w-auto ml-auto rounded-full'
           }`}
         >
-          {/* Horizontally Scrollable Bottom Navigation Buttons — swipe left/right smoothly! */}
+          {/* Horizontally Scrollable Bottom Navigation Buttons: Home, Shorts, Songs, News, Create... */}
           {showButtons && (
             <div className="flex-1 min-w-0 flex items-center gap-1 overflow-x-auto no-scrollbar scroll-smooth touch-pan-x snap-x px-1">
               {MOBILE_NAV_ITEMS.map((item) => {
@@ -119,32 +123,38 @@ export function NavigationChrome({
                     type="button"
                     onClick={() => onSelectTab(item.id)}
                     className={`shrink-0 snap-start flex flex-col items-center justify-center min-w-[58px] min-h-[48px] px-2 py-1 rounded-xl gap-0.5 cursor-pointer group transition-colors ${
-                      isActive && !isCreate ? 'bg-black/5' : 'hover:bg-black/5'
+                      isActive && !isCreate ? 'bg-white/10' : 'hover:bg-white/10'
                     }`}
                   >
                     {isCreate ? (
                       <span
                         style={{ backgroundColor: 'var(--dd-accent, #E11D48)' }}
                         className={`w-8 h-8 rounded-full flex items-center justify-center transition-transform group-active:scale-95 text-white ${
-                          isActive ? 'shadow-md ring-2 ring-black/20' : 'shadow-sm'
+                          isActive ? 'shadow-md ring-2 ring-white/40' : 'shadow-sm'
                         }`}
                       >
                         <Icon className="w-4 h-4 stroke-[2.5]" />
                       </span>
                     ) : (
                       <Icon
-                        style={isActive ? { color: 'var(--dd-accent, #E11D48)' } : undefined}
+                        style={{
+                          color: isActive
+                            ? 'var(--dd-accent, #E11D48)'
+                            : 'var(--dd-text, #FFF1F2)',
+                        }}
                         className={`w-5 h-5 transition-colors ${
-                          isActive
-                            ? 'stroke-[2.4]'
-                            : 'text-[#6B122B] stroke-[2]'
+                          isActive ? 'stroke-[2.4]' : 'opacity-80 stroke-[2]'
                         }`}
                       />
                     )}
                     <span
-                      style={isActive ? { color: 'var(--dd-accent, #E11D48)' } : undefined}
+                      style={{
+                        color: isActive
+                          ? 'var(--dd-accent, #E11D48)'
+                          : 'var(--dd-text, #FFF1F2)',
+                      }}
                       className={`text-[10px] font-bold tracking-tight whitespace-nowrap ${
-                        isActive ? '' : 'text-[#6B122B]'
+                        isActive ? '' : 'opacity-80'
                       }`}
                     >
                       {item.label}

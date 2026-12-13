@@ -148,7 +148,8 @@ export function TopBar({
               type="button"
               onClick={() => setMobileSearchOpen(true)}
               aria-label="Search videos"
-              className="md:hidden w-8 h-8 flex items-center justify-center rounded-xl text-[#881337] hover:bg-[#FFE4E6] transition-colors cursor-pointer shrink-0"
+              style={{ color: 'var(--dd-text, #FFF1F2)' }}
+              className="md:hidden w-8 h-8 flex items-center justify-center rounded-xl hover:bg-white/15 transition-colors cursor-pointer shrink-0"
             >
               <Search className="w-4 h-4" />
             </button>

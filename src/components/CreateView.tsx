@@ -5,6 +5,8 @@ import {
   Clapperboard,
   Film,
   FolderOpen,
+  Gauge,
+  Image as ImageIcon,
   Maximize2,
   Mic,
   MicOff,
@@ -16,14 +18,18 @@ import {
   RotateCcw,
   Save,
   Scissors,
+  ShieldCheck,
   Sliders,
+  Sparkles,
   Square,
   SwitchCamera,
+  Timer,
   Trash2,
   Upload,
   Video,
   Volume2,
   VolumeX,
+  Wand2,
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -42,11 +48,14 @@ import {
   savePublishedMediaBlob,
   VideoEditConfig,
 } from '../services/draftStorage';
+import { FreeSoundTrack, getFreeSoundAudioAsset } from '../services/royaltyFreeAudio';
 import { CreatorChannel, VideoFormat, VideoItem } from '../types';
+import { FreeSoundLibraryModal } from './FreeSoundLibraryModal';
 
 interface CreateViewProps {
   userChannels: CreatorChannel[];
   activeChannelId: string;
+  preselectedFreeSound?: FreeSoundTrack | null;
   onSelectChannel: (id: string) => void;
   onGoCreateChannel: () => void;
   onPublish: (video: VideoItem, mediaBlob?: Blob | null) => void;
@@ -54,7 +63,7 @@ interface CreateViewProps {
 }
 
 const COVER_OPTIONS = [
-  { label: 'Village Sunset', url: ASSET_IMAGES.villageDance, tone: 'sunset' as const },
+  { label: 'Ranchi Sunset', url: ASSET_IMAGES.villageDance, tone: 'sunset' as const },
   { label: 'Monsoon Farm', url: ASSET_IMAGES.monsoonFarming, tone: 'monsoon' as const },
   { label: 'Clay Chulha', url: ASSET_IMAGES.villageKitchen, tone: 'hearth' as const },
   { label: 'River Bansuri', url: ASSET_IMAGES.templeFlute, tone: 'river' as const },
@@ -64,14 +73,43 @@ const COVER_OPTIONS = [
 const FILTER_PRESETS: Array<{
   id: VideoEditConfig['filter'];
   label: string;
+  trend?: boolean;
   css: string;
 }> = [
   { id: 'none', label: 'Normal', css: 'none' },
+  {
+    id: 'movie_trend',
+    label: 'Movie Filter',
+    trend: true,
+    css: 'contrast(1.24) saturate(1.18) sepia(0.18) hue-rotate(-10deg) brightness(0.97)',
+  },
+  {
+    id: 'cinema_gold',
+    label: 'Cinema Gold',
+    trend: true,
+    css: 'contrast(1.18) saturate(1.32) sepia(0.32) brightness(1.03)',
+  },
+  {
+    id: 'noir_drama',
+    label: 'Noir Film',
+    css: 'grayscale(0.95) contrast(1.38) brightness(0.94)',
+  },
   { id: 'warm', label: 'Warm', css: 'sepia(0.28) saturate(1.35) brightness(1.04)' },
   { id: 'vivid', label: 'Vivid', css: 'contrast(1.16) saturate(1.45)' },
   { id: 'bright', label: 'Bright', css: 'brightness(1.18) contrast(1.06)' },
   { id: 'bw', label: 'B&W', css: 'grayscale(1) contrast(1.12)' },
   { id: 'vintage', label: 'Vintage', css: 'sepia(0.45) contrast(0.95) brightness(1.02)' },
+];
+
+type StudioEffectId = 'none' | 'glow' | 'vhs' | 'neon' | 'bokeh' | 'cinema_bars';
+
+const STUDIO_EFFECTS: Array<{ id: StudioEffectId; label: string; tag: string }> = [
+  { id: 'none', label: 'None', tag: 'Clean' },
+  { id: 'cinema_bars', label: 'Movie Bars', tag: 'Trend' },
+  { id: 'glow', label: 'Glow Aura', tag: 'Soft' },
+  { id: 'neon', label: 'Neon Edge', tag: 'Cyber' },
+  { id: 'vhs', label: 'VHS Retro', tag: '90s' },
+  { id: 'bokeh', label: 'Sparkle', tag: 'Dream' },
 ];
 
 const SPEED_OPTIONS = [0.5, 0.75, 1, 1.25, 1.5, 2];
@@ -164,19 +202,20 @@ function capturePosterFromVideoUrl(url: string): Promise<string | null> {
 export function CreateView({
   userChannels,
   activeChannelId,
+  preselectedFreeSound = null,
   onSelectChannel,
   onGoCreateChannel,
   onPublish,
   onPolicyViolation,
 }: CreateViewProps) {
-  const [sourceMode, setSourceMode] = useState<SourceMode>('upload');
-  const [format, setFormat] = useState<VideoFormat>('full');
+  const [sourceMode, setSourceMode] = useState<SourceMode>('camera');
+  const [format, setFormat] = useState<VideoFormat>('short');
   const [title, setTitle] = useState('');
   const [caption, setCaption] = useState('');
-  const [category, setCategory] = useState<string>('Village Life');
+  const [category, setCategory] = useState<string>('Short Video');
   const [creatorAge, setCreatorAge] = useState<string>('21');
-  const [city, setCity] = useState<string>('Kaua Kol');
-  const [stateName, setStateName] = useState<string>('Bihar');
+  const [city, setCity] = useState<string>('Ranchi');
+  const [stateName, setStateName] = useState<string>('Jharkhand');
   const [country, setCountry] = useState<string>('India');
   const [coverIdx, setCoverIdx] = useState(0);
   const [customThumbnail, setCustomThumbnail] = useState<string | null>(null);
@@ -187,16 +226,30 @@ export function CreateView({
   const [fileName, setFileName] = useState<string | null>(null);
   const [videoDuration, setVideoDuration] = useState<number>(0);
 
-  // Audio Track (Upload MP3/WAV or Record Voiceover)
+  // Audio Track (Copyright-Free Library, Upload MP3/WAV or Record Voiceover)
   const [audioFileUrl, setAudioFileUrl] = useState<string | undefined>(undefined);
   const [audioBlob, setAudioBlob] = useState<Blob | null>(null);
   const [audioFileName, setAudioFileName] = useState<string | null>(null);
   const [isRecordingAudio, setIsRecordingAudio] = useState(false);
   const [audioRecSeconds, setAudioRecSeconds] = useState(0);
+  const [soundModalOpen, setSoundModalOpen] = useState(false);
+  const [selectedFreeSound, setSelectedFreeSound] = useState<FreeSoundTrack | null>(null);
+
+  // Shorts Studio Tools: 15s limit, Effects, Movie Filter Trend, Speed, Timer, Green Screen
+  const [clipLimitSec, setClipLimitSec] = useState<15 | 60>(15);
+  const [timerDelaySec, setTimerDelaySec] = useState<0 | 3 | 10>(0);
+  const [countdownSec, setCountdownSec] = useState<number>(0);
+  const [activeEffect, setActiveEffect] = useState<StudioEffectId>('none');
+  const [greenScreenEnabled, setGreenScreenEnabled] = useState<boolean>(false);
+  const [greenScreenBgIdx, setGreenScreenBgIdx] = useState<number>(0);
+  const [activeStudioTray, setActiveStudioTray] = useState<'none' | 'effects' | 'filters' | 'green_screen'>('none');
 
   // Video & Audio Edit Settings
   const [editorOpen, setEditorOpen] = useState(false);
-  const [editConfig, setEditConfig] = useState<VideoEditConfig>(DEFAULT_EDIT_CONFIG);
+  const [editConfig, setEditConfig] = useState<VideoEditConfig>({
+    ...DEFAULT_EDIT_CONFIG,
+    filter: 'movie_trend',
+  });
   const [isPreviewPlaying, setIsPreviewPlaying] = useState(false);
 
   // Saved Drafts (Baad Me Upload)
@@ -294,11 +347,35 @@ export function CreateView({
     };
   }, [stopCameraStream, stopVoiceoverRecorder]);
 
+  // Attach preselected copyright-free sound when coming from Shorts -> Add Sound
+  useEffect(() => {
+    if (!preselectedFreeSound) return;
+    const asset = getFreeSoundAudioAsset(preselectedFreeSound);
+    setSelectedFreeSound(preselectedFreeSound);
+    setAudioBlob(asset.blob);
+    setAudioFileUrl(asset.url);
+    setAudioFileName(`${preselectedFreeSound.title} (Copyright-Free)`);
+    setFormat('short');
+    flashNotice(`Copyright-Free Sound added: ${preselectedFreeSound.title}`);
+  }, [preselectedFreeSound, flashNotice]);
+
   useEffect(() => {
     if (!isRecording) return;
-    const id = window.setInterval(() => setRecordSeconds((s) => s + 1), 1000);
+    const id = window.setInterval(() => {
+      setRecordSeconds((s) => {
+        const next = s + 1;
+        if (format === 'short' && next >= clipLimitSec) {
+          if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+            recorderRef.current.stop();
+          }
+          setIsRecording(false);
+          return clipLimitSec;
+        }
+        return next;
+      });
+    }, 1000);
     return () => window.clearInterval(id);
-  }, [isRecording]);
+  }, [isRecording, format, clipLimitSec]);
 
   useEffect(() => {
     if (!isRecordingAudio) return;
@@ -309,6 +386,31 @@ export function CreateView({
   useEffect(() => {
     recordSecondsRef.current = recordSeconds;
   }, [recordSeconds]);
+
+  const cycleStudioSpeed = () => {
+    const speeds = [0.5, 1, 1.5, 2];
+    const curIdx = speeds.indexOf(editConfig.speed);
+    const nextSpeed = speeds[(curIdx + 1) % speeds.length];
+    setEditConfig((prev) => ({ ...prev, speed: nextSpeed }));
+    flashNotice(`Speed set to ${nextSpeed}x`);
+  };
+
+  const cycleTimerDelay = () => {
+    const next: 0 | 3 | 10 = timerDelaySec === 0 ? 3 : timerDelaySec === 3 ? 10 : 0;
+    setTimerDelaySec(next);
+    flashNotice(next === 0 ? 'Timer Off' : `Timer set to ${next}s countdown`);
+  };
+
+  const handleSelectFreeSound = (
+    track: FreeSoundTrack,
+    asset: { blob: Blob; url: string }
+  ) => {
+    setSelectedFreeSound(track);
+    setAudioBlob(asset.blob);
+    setAudioFileUrl(asset.url);
+    setAudioFileName(`${track.title} (Copyright-Free)`);
+    flashNotice(`Added Copyright-Free Sound: ${track.title}`);
+  };
 
   // Re-attach live MediaStream whenever inline vs Full-Screen camera or facingMode updates
   useEffect(() => {
@@ -421,7 +523,7 @@ export function CreateView({
     setRecordSeconds(0);
     recordSecondsRef.current = 0;
 
-    // If user uploaded background music/audio, start playing it from offset during recording
+    // If user uploaded/selected copyright-free background audio, start playing it during recording
     if (audioTrackRef.current && audioFileUrl) {
       audioTrackRef.current.currentTime = editConfig.audioOffset;
       audioTrackRef.current.play().catch(() => {});
@@ -923,9 +1025,18 @@ export function CreateView({
 
   return (
     <>
-      {/* FULL-SCREEN LIVE CAMERA OVERLAY (Big Edge-to-Edge Camera with Front/Back Switch & Filters) */}
+      {/* FULL-SCREEN LIVE SHORTS CAMERA OVERLAY (Add Sound, 15s, Flip, Speed, Timer, Effects, Movie Filter Trend, Green Screen) */}
       {cameraActive && cameraFullscreen && (
         <div className="fixed inset-0 w-screen h-[100dvh] z-[9995] bg-black text-white flex flex-col overflow-hidden">
+          {/* Green Screen Free Stock Backdrop */}
+          {greenScreenEnabled && (
+            <img
+              src={COVER_OPTIONS[greenScreenBgIdx % COVER_OPTIONS.length].url}
+              alt="Green screen free stock backdrop"
+              className="absolute inset-0 w-full h-full object-cover"
+            />
+          )}
+
           {/* Live Edge-to-Edge Video Feed */}
           <video
             ref={liveVideoRef}
@@ -933,122 +1044,234 @@ export function CreateView({
             playsInline
             autoPlay
             style={{ filter: getFilterCss(editConfig.filter) }}
-            className={`absolute inset-0 w-full h-full object-cover ${
+            className={`absolute inset-0 w-full h-full object-cover transition-all ${
               facingMode === 'user' ? 'scale-x-[-1]' : ''
-            }`}
+            } ${greenScreenEnabled ? 'opacity-80 scale-[0.88] rounded-3xl border-2 border-emerald-400/80 shadow-2xl' : ''}`}
           />
 
-          {/* Top Controls Overlay */}
-          <div className="relative z-10 flex items-center justify-between gap-2 px-4 pt-4 pb-3 bg-gradient-to-b from-black/75 via-black/35 to-transparent">
+          {/* Live Studio Effect Overlay */}
+          {activeEffect === 'cinema_bars' && (
+            <>
+              <div className="pointer-events-none absolute top-0 left-0 right-0 h-14 bg-black z-[5]" />
+              <div className="pointer-events-none absolute bottom-0 left-0 right-0 h-14 bg-black z-[5]" />
+            </>
+          )}
+          {activeEffect === 'glow' && (
+            <div className="pointer-events-none absolute inset-0 bg-gradient-to-tr from-rose-500/20 via-transparent to-amber-300/25 mix-blend-screen z-[5]" />
+          )}
+          {activeEffect === 'neon' && (
+            <div className="pointer-events-none absolute inset-3 rounded-3xl border-4 border-fuchsia-400/80 shadow-[inset_0_0_40px_rgba(232,121,249,0.55)] z-[5]" />
+          )}
+          {activeEffect === 'vhs' && (
+            <div className="pointer-events-none absolute inset-0 bg-[repeating-linear-gradient(0deg,rgba(255,255,255,0.06)_0px,rgba(255,255,255,0.06)_1px,transparent_2px,transparent_4px)] z-[5]" />
+          )}
+          {activeEffect === 'bokeh' && (
+            <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_20%_25%,rgba(251,113,133,0.35),transparent_32%),radial-gradient(circle_at_80%_70%,rgba(250,204,21,0.3),transparent_35%)] z-[5]" />
+          )}
+
+          {/* Giant Timer Countdown Overlay */}
+          {countdownSec > 0 && (
+            <div className="absolute inset-0 z-30 bg-black/45 flex items-center justify-center">
+              <span className="font-display text-8xl font-black text-white drop-shadow-[0_6px_28px_rgba(225,29,72,0.9)] animate-pulse">
+                {countdownSec}
+              </span>
+            </div>
+          )}
+
+          {/* 15s / 60s Top Progress Bar */}
+          <div className="relative z-20 w-full h-1.5 bg-white/20">
+            <div
+              className="h-full bg-[#E11D48] transition-all duration-300"
+              style={{
+                width: `${Math.min(100, (recordSeconds / clipLimitSec) * 100)}%`,
+              }}
+            />
+          </div>
+
+          {/* Top Controls Overlay: Close + Add Sound Pill + 15s Toggle */}
+          <div className="relative z-10 flex items-center justify-between gap-2 px-3.5 pt-3 pb-2 bg-gradient-to-b from-black/75 via-black/35 to-transparent">
             <button
               type="button"
               onClick={() => setCameraFullscreen(false)}
-              className="min-h-[44px] px-3.5 rounded-xl bg-black/55 backdrop-blur-md border border-white/20 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+              className="h-10 px-3 rounded-xl bg-black/55 backdrop-blur-md border border-white/20 text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer"
             >
               <Minimize2 className="w-4 h-4" />
-              <span>Chhota Karein</span>
+              <span>Exit</span>
             </button>
-
-            <div className="text-center">
-              {isRecording ? (
-                <div className="px-3.5 py-1.5 rounded-xl bg-[#E11D48] text-white font-mono-num text-xs font-extrabold shadow-lg">
-                  REC · {formatTimecode(recordSeconds)}
-                </div>
-              ) : (
-                <span className="px-3 py-1 rounded-xl bg-black/55 backdrop-blur-md text-xs font-bold text-white/95">
-                  {facingMode === 'user' ? 'Front Camera' : 'Back Camera'} ·{' '}
-                  {format === 'short' ? '9:16 Short' : '16:9 Full'}
-                </span>
-              )}
-            </div>
 
             <button
               type="button"
-              onClick={stopCameraStream}
-              aria-label="Close camera"
-              className="w-11 h-11 rounded-xl bg-black/55 backdrop-blur-md border border-white/20 text-white flex items-center justify-center cursor-pointer"
+              onClick={() => setSoundModalOpen(true)}
+              className="h-10 px-3.5 rounded-full bg-black/65 hover:bg-black/85 backdrop-blur-md border border-white/25 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer max-w-[190px]"
             >
-              <X className="w-5 h-5" />
+              <Music className="w-3.5 h-3.5 text-[#FB7185] shrink-0" />
+              <span className="truncate">
+                {selectedFreeSound ? selectedFreeSound.title : 'Add Sound'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setClipLimitSec((c) => (c === 15 ? 60 : 15))}
+              className="h-10 px-3 rounded-xl bg-[#E11D48] text-white font-mono-num text-xs font-black cursor-pointer shadow"
+            >
+              {isRecording ? `${recordSeconds}/${clipLimitSec}s` : `${clipLimitSec}s`}
             </button>
           </div>
 
-          {/* Right Quick Bar: Front / Back Explicit Buttons + Mic */}
-          <div className="relative z-10 ml-auto mr-3 my-auto flex flex-col gap-2.5">
+          {/* Right Vertical Shorts Studio Tool Rail: Flip, Speed 1x, Timer, Effects, Filters, Green Screen, Mic */}
+          <div className="relative z-10 ml-auto mr-3 my-auto flex flex-col gap-2">
             <button
               type="button"
-              onClick={() => switchCameraFacing('user')}
-              className={`min-h-[44px] px-3 rounded-xl backdrop-blur-md border text-[11px] font-extrabold flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
-                facingMode === 'user'
-                  ? 'bg-[#E11D48] border-white text-white'
-                  : 'bg-black/55 border-white/25 text-white/90'
-              }`}
+              onClick={flipCamera}
+              className="w-14 py-1.5 rounded-xl bg-black/55 backdrop-blur-md border border-white/20 text-white text-[10px] font-extrabold flex flex-col items-center gap-0.5 cursor-pointer"
             >
-              <Camera className="w-4 h-4" />
-              <span>Front</span>
+              <RefreshCw className="w-4 h-4" />
+              <span>Flip</span>
             </button>
-
             <button
               type="button"
-              onClick={() => switchCameraFacing('environment')}
-              className={`min-h-[44px] px-3 rounded-xl backdrop-blur-md border text-[11px] font-extrabold flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
-                facingMode === 'environment'
+              onClick={cycleStudioSpeed}
+              className="w-14 py-1.5 rounded-xl bg-black/55 backdrop-blur-md border border-white/20 text-white text-[10px] font-extrabold flex flex-col items-center gap-0.5 cursor-pointer"
+            >
+              <Gauge className="w-4 h-4 text-amber-300" />
+              <span>{editConfig.speed}x</span>
+            </button>
+            <button
+              type="button"
+              onClick={cycleTimerDelay}
+              className={`w-14 py-1.5 rounded-xl backdrop-blur-md border text-[10px] font-extrabold flex flex-col items-center gap-0.5 cursor-pointer ${
+                timerDelaySec > 0
                   ? 'bg-[#E11D48] border-white text-white'
-                  : 'bg-black/55 border-white/25 text-white/90'
+                  : 'bg-black/55 border-white/20 text-white'
               }`}
             >
-              <SwitchCamera className="w-4 h-4" />
-              <span>Back</span>
+              <Timer className="w-4 h-4" />
+              <span>{timerDelaySec > 0 ? `${timerDelaySec}s` : 'Timer'}</span>
             </button>
-
+            <button
+              type="button"
+              onClick={() =>
+                setActiveStudioTray((t) => (t === 'effects' ? 'none' : 'effects'))
+              }
+              className={`w-14 py-1.5 rounded-xl backdrop-blur-md border text-[10px] font-extrabold flex flex-col items-center gap-0.5 cursor-pointer ${
+                activeEffect !== 'none'
+                  ? 'bg-purple-600 border-white text-white'
+                  : 'bg-black/55 border-white/20 text-white'
+              }`}
+            >
+              <Wand2 className="w-4 h-4" />
+              <span>Effects</span>
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setActiveStudioTray((t) => (t === 'filters' ? 'none' : 'filters'))
+              }
+              className={`w-14 py-1.5 rounded-xl backdrop-blur-md border text-[10px] font-extrabold flex flex-col items-center gap-0.5 cursor-pointer ${
+                editConfig.filter !== 'none'
+                  ? 'bg-[#E11D48] border-white text-white'
+                  : 'bg-black/55 border-white/20 text-white'
+              }`}
+            >
+              <Sparkles className="w-4 h-4" />
+              <span>Filters</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setGreenScreenEnabled((g) => !g)}
+              className={`w-14 py-1.5 rounded-xl backdrop-blur-md border text-[10px] font-extrabold flex flex-col items-center gap-0.5 cursor-pointer ${
+                greenScreenEnabled
+                  ? 'bg-emerald-600 border-white text-white'
+                  : 'bg-black/55 border-white/20 text-white'
+              }`}
+            >
+              <ImageIcon className="w-4 h-4" />
+              <span>Green</span>
+            </button>
             <button
               type="button"
               onClick={toggleMic}
-              className={`min-h-[44px] px-3 rounded-xl backdrop-blur-md border text-[11px] font-extrabold flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
+              className={`w-14 py-1.5 rounded-xl backdrop-blur-md border text-[10px] font-extrabold flex flex-col items-center gap-0.5 cursor-pointer ${
                 micEnabled
-                  ? 'bg-black/55 border-white/25 text-white'
+                  ? 'bg-black/55 border-white/20 text-white'
                   : 'bg-red-700 border-red-300 text-white'
               }`}
             >
               {micEnabled ? <Mic className="w-4 h-4" /> : <MicOff className="w-4 h-4" />}
-              <span>{micEnabled ? 'Mic On' : 'Muted'}</span>
+              <span>{micEnabled ? 'Mic' : 'Mute'}</span>
             </button>
           </div>
 
-          {/* Bottom Filter Strip + Giant Record Shutter */}
-          <div className="relative z-10 mt-auto px-4 pb-6 pt-4 bg-gradient-to-t from-black/85 via-black/45 to-transparent space-y-4">
-            {/* Live Color Filters */}
-            <div className="flex items-center justify-center gap-1.5 overflow-x-auto no-scrollbar">
-              {FILTER_PRESETS.map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  onClick={() => setEditConfig((prev) => ({ ...prev, filter: f.id }))}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer ${
-                    editConfig.filter === f.id
-                      ? 'bg-[#E11D48] text-white'
-                      : 'bg-white/15 text-white/90'
-                  }`}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </div>
+          {/* Bottom Filter / Effects Strip + Giant Record Shutter */}
+          <div className="relative z-10 mt-auto px-4 pb-6 pt-3 bg-gradient-to-t from-black/90 via-black/50 to-transparent space-y-3">
+            {activeStudioTray === 'effects' ? (
+              <div className="flex items-center justify-center gap-1.5 overflow-x-auto no-scrollbar">
+                {STUDIO_EFFECTS.map((ef) => (
+                  <button
+                    key={ef.id}
+                    type="button"
+                    onClick={() => setActiveEffect(ef.id)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer ${
+                      activeEffect === ef.id
+                        ? 'bg-purple-600 text-white'
+                        : 'bg-white/15 text-white/90'
+                    }`}
+                  >
+                    {ef.label}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="flex items-center justify-center gap-1.5 overflow-x-auto no-scrollbar">
+                {FILTER_PRESETS.map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setEditConfig((prev) => ({ ...prev, filter: f.id }))}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer ${
+                      editConfig.filter === f.id
+                        ? 'bg-[#E11D48] text-white'
+                        : 'bg-white/15 text-white/90'
+                    }`}
+                  >
+                    {f.label}
+                    {f.trend ? ' 🔥' : ''}
+                  </button>
+                ))}
+              </div>
+            )}
 
             {/* Bottom Shutter Bar */}
             <div className="flex items-center justify-around max-w-sm mx-auto">
               <button
                 type="button"
-                onClick={flipCamera}
-                className="min-h-[48px] px-3.5 rounded-2xl bg-white/15 hover:bg-white/25 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+                onClick={stopCameraStream}
+                className="min-h-[46px] px-3.5 rounded-2xl bg-white/15 hover:bg-white/25 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
               >
-                <RefreshCw className="w-4 h-4" />
-                <span>Flip</span>
+                <X className="w-4 h-4" />
+                <span>Close</span>
               </button>
 
               {!isRecording ? (
                 <button
                   type="button"
-                  onClick={startRecording}
+                  onClick={() => {
+                    if (timerDelaySec > 0) {
+                      let rem = timerDelaySec;
+                      setCountdownSec(rem);
+                      const t = window.setInterval(() => {
+                        rem -= 1;
+                        setCountdownSec(rem);
+                        if (rem <= 0) {
+                          window.clearInterval(t);
+                          startRecording();
+                        }
+                      }, 1000);
+                    } else {
+                      startRecording();
+                    }
+                  }}
                   aria-label="Start Recording"
                   className="w-20 h-20 rounded-full border-4 border-white p-1.5 flex items-center justify-center cursor-pointer active:scale-95 transition-transform"
                 >
@@ -1068,7 +1291,7 @@ export function CreateView({
               <button
                 type="button"
                 onClick={() => setFormat((f) => (f === 'short' ? 'full' : 'short'))}
-                className="min-h-[48px] px-3.5 rounded-2xl bg-white/15 hover:bg-white/25 text-white text-xs font-extrabold cursor-pointer"
+                className="min-h-[46px] px-3.5 rounded-2xl bg-white/15 hover:bg-white/25 text-white text-xs font-extrabold cursor-pointer"
               >
                 {format === 'short' ? '9:16' : '16:9'}
               </button>
@@ -1077,16 +1300,17 @@ export function CreateView({
         </div>
       )}
 
-      {/* Main Creator Studio Card */}
-      <div className="mx-auto max-w-3xl rounded-3xl bg-[#FFF5F7]/95 border border-[#FECDD3] shadow-[0_12px_28px_rgba(136,19,55,0.14)] overflow-hidden">
+      {/* Main Dark-Theme Shorts & Video Creator Studio Card */}
+      <div className="mx-auto max-w-3xl rounded-3xl bg-[#150A17]/95 border border-white/15 shadow-[0_16px_38px_rgba(0,0,0,0.45)] overflow-hidden">
         {/* Studio Header + Saved Drafts Counter Button */}
-        <div className="px-4 sm:px-5 py-4 bg-[#FFE4E8] border-b border-[#FECDD3] flex flex-wrap items-center justify-between gap-2.5">
+        <div className="px-4 sm:px-5 py-4 bg-gradient-to-r from-[#2A091B] via-[#1C0C21] to-[#150A17] border-b border-white/10 flex flex-wrap items-center justify-between gap-2.5 text-white">
           <div>
-            <h1 className="font-display text-lg font-extrabold text-[#4C0519]">
-              Creator Studio — Camera, Audio &amp; Video Editor
+            <h1 className="font-display text-lg font-extrabold text-white flex items-center gap-2">
+              <Clapperboard className="w-5 h-5 text-[#FB7185]" />
+              <span>DarshanDhana Shorts Studio</span>
             </h1>
-            <p className="text-xs text-[#881337]">
-              Phone Gallery se Direct Video Upload · Front/Back Camera · Video &amp; Audio Edit · Save Draft
+            <p className="text-xs text-rose-200/85">
+              15s Shorts · Copyright-Free Sounds · Movie Filter Trend · Effects · Green Screen
             </p>
           </div>
           <button
@@ -1094,13 +1318,241 @@ export function CreateView({
             onClick={() => setDraftsOpen((o) => !o)}
             className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer transition-colors ${
               draftsOpen
-                ? 'bg-[#4C0519] text-white'
-                : 'bg-white border border-[#FDA4AF] text-[#881337] hover:bg-[#FFF1F2]'
+                ? 'bg-[#E11D48] text-white'
+                : 'bg-white/10 border border-white/20 text-white hover:bg-white/20'
             }`}
           >
-            <FolderOpen className="w-4 h-4 text-[#E11D48]" />
-            <span>Saved Drafts ({drafts.length})</span>
+            <FolderOpen className="w-4 h-4 text-[#FB7185]" />
+            <span>Drafts ({drafts.length})</span>
           </button>
+        </div>
+
+        {/* SHORTS STUDIO INTERACTIVE STAGE: 15s, Add Sound, Effects, Movie Filter Trend, Speed 1x, Flip, Timer, Green Screen */}
+        <div className="p-4 sm:p-5 bg-[#100712] border-b border-white/10 space-y-3 text-white">
+          {/* Top Action Bar: Add Sound (Copyright-Free) + 15s Button */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setSoundModalOpen(true)}
+              className="h-10 px-4 rounded-full bg-gradient-to-r from-[#E11D48] to-[#9333EA] hover:opacity-95 text-white text-xs font-extrabold flex items-center gap-2 shadow-lg cursor-pointer"
+            >
+              <Music className="w-4 h-4" />
+              <span className="truncate max-w-[180px]">
+                {selectedFreeSound ? `♪ ${selectedFreeSound.title}` : 'Add Sound (Free)'}
+              </span>
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-200 shrink-0" />
+            </button>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setFormat('short');
+                  setClipLimitSec((c) => (c === 15 ? 60 : 15));
+                }}
+                className={`h-9 px-3.5 rounded-xl font-mono-num text-xs font-black cursor-pointer border transition-colors ${
+                  clipLimitSec === 15
+                    ? 'bg-[#E11D48] border-[#FB7185] text-white'
+                    : 'bg-white/10 border-white/20 text-rose-100'
+                }`}
+              >
+                {clipLimitSec}s
+              </button>
+              <button
+                type="button"
+                onClick={() => void startCamera(facingMode, true)}
+                className="h-9 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-black text-xs font-black flex items-center gap-1 cursor-pointer"
+              >
+                <Maximize2 className="w-3.5 h-3.5" />
+                <span>Full Camera</span>
+              </button>
+            </div>
+          </div>
+
+          {/* 7-Tool Shorts Creator Controls Grid: Flip, Speed 1x, Timer, Effects, Movie Filter Trend, Green Screen, Stock Demo */}
+          <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                flipCamera();
+                flashNotice(`Camera flipped to ${facingMode === 'user' ? 'Back' : 'Front'}`);
+              }}
+              className="py-2 px-2 rounded-2xl bg-white/10 hover:bg-white/15 border border-white/10 flex flex-col items-center gap-1 text-[11px] font-extrabold cursor-pointer"
+            >
+              <RefreshCw className="w-4 h-4 text-rose-300" />
+              <span>Flip</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={cycleStudioSpeed}
+              className="py-2 px-2 rounded-2xl bg-white/10 hover:bg-white/15 border border-white/10 flex flex-col items-center gap-1 text-[11px] font-extrabold cursor-pointer"
+            >
+              <Gauge className="w-4 h-4 text-amber-300" />
+              <span>Speed {editConfig.speed}x</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={cycleTimerDelay}
+              className={`py-2 px-2 rounded-2xl border flex flex-col items-center gap-1 text-[11px] font-extrabold cursor-pointer ${
+                timerDelaySec > 0
+                  ? 'bg-[#E11D48] border-[#FB7185] text-white'
+                  : 'bg-white/10 hover:bg-white/15 border-white/10 text-white'
+              }`}
+            >
+              <Timer className="w-4 h-4" />
+              <span>{timerDelaySec > 0 ? `Timer ${timerDelaySec}s` : 'Timer'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                setActiveStudioTray((t) => (t === 'effects' ? 'none' : 'effects'))
+              }
+              className={`py-2 px-2 rounded-2xl border flex flex-col items-center gap-1 text-[11px] font-extrabold cursor-pointer ${
+                activeStudioTray === 'effects' || activeEffect !== 'none'
+                  ? 'bg-purple-600 border-purple-300 text-white'
+                  : 'bg-white/10 hover:bg-white/15 border-white/10 text-white'
+              }`}
+            >
+              <Wand2 className="w-4 h-4" />
+              <span>Effects</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                setActiveStudioTray((t) => (t === 'filters' ? 'none' : 'filters'))
+              }
+              className={`py-2 px-2 rounded-2xl border flex flex-col items-center gap-1 text-[11px] font-extrabold cursor-pointer ${
+                activeStudioTray === 'filters' || editConfig.filter === 'movie_trend'
+                  ? 'bg-[#E11D48] border-[#FB7185] text-white'
+                  : 'bg-white/10 hover:bg-white/15 border-white/10 text-white'
+              }`}
+            >
+              <Sparkles className="w-4 h-4" />
+              <span className="truncate max-w-full">
+                {editConfig.filter === 'movie_trend' ? 'Movie Filter' : 'Filters'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setGreenScreenEnabled((g) => !g);
+                setActiveStudioTray((t) => (t === 'green_screen' ? 'none' : 'green_screen'));
+              }}
+              className={`py-2 px-2 rounded-2xl border flex flex-col items-center gap-1 text-[11px] font-extrabold cursor-pointer ${
+                greenScreenEnabled
+                  ? 'bg-emerald-600 border-emerald-300 text-white'
+                  : 'bg-white/10 hover:bg-white/15 border-white/10 text-white'
+              }`}
+            >
+              <ImageIcon className="w-4 h-4" />
+              <span>Green Screen</span>
+            </button>
+          </div>
+
+          {/* Expandable Tool Trays: Effects | Filters (Movie Filter Trend) | Green Screen Free Stock Backgrounds */}
+          {activeStudioTray === 'effects' && (
+            <div className="p-2.5 rounded-2xl bg-white/5 border border-white/10 flex items-center gap-2 overflow-x-auto no-scrollbar">
+              {STUDIO_EFFECTS.map((ef) => (
+                <button
+                  key={ef.id}
+                  type="button"
+                  onClick={() => setActiveEffect(ef.id)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-extrabold whitespace-nowrap shrink-0 cursor-pointer ${
+                    activeEffect === ef.id
+                      ? 'bg-purple-600 text-white shadow'
+                      : 'bg-white/10 text-rose-100 hover:bg-white/20'
+                  }`}
+                >
+                  {ef.label} · {ef.tag}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {activeStudioTray === 'filters' && (
+            <div className="p-2.5 rounded-2xl bg-white/5 border border-white/10 flex items-center gap-2 overflow-x-auto no-scrollbar">
+              {FILTER_PRESETS.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setEditConfig((prev) => ({ ...prev, filter: f.id }))}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-extrabold whitespace-nowrap shrink-0 cursor-pointer ${
+                    editConfig.filter === f.id
+                      ? 'bg-[#E11D48] text-white shadow'
+                      : 'bg-white/10 text-rose-100 hover:bg-white/20'
+                  }`}
+                >
+                  {f.label}
+                  {f.trend ? ' (Trend)' : ''}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {(activeStudioTray === 'green_screen' || greenScreenEnabled) && (
+            <div className="p-2.5 rounded-2xl bg-emerald-950/60 border border-emerald-400/30 space-y-2">
+              <div className="flex items-center justify-between text-[11px] font-bold text-emerald-200">
+                <span>Green Screen · Free Stock Backgrounds</span>
+                <button
+                  type="button"
+                  onClick={() => setGreenScreenEnabled((g) => !g)}
+                  className="px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-extrabold cursor-pointer"
+                >
+                  {greenScreenEnabled ? 'ON' : 'OFF'}
+                </button>
+              </div>
+              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
+                {COVER_OPTIONS.map((bg, i) => (
+                  <button
+                    key={bg.label}
+                    type="button"
+                    onClick={() => {
+                      setGreenScreenEnabled(true);
+                      setGreenScreenBgIdx(i);
+                      setCoverIdx(i);
+                    }}
+                    className={`shrink-0 rounded-xl overflow-hidden border-2 cursor-pointer text-left w-24 ${
+                      greenScreenEnabled && greenScreenBgIdx === i
+                        ? 'border-emerald-400'
+                        : 'border-white/15 opacity-80'
+                    }`}
+                  >
+                    <img
+                      src={bg.url}
+                      alt={bg.label}
+                      className="w-full h-12 object-cover"
+                    />
+                    <div className="px-1.5 py-1 bg-black/80 text-[10px] font-bold text-white truncate">
+                      {bg.label}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Live Free Stock Visual Preview Card (Shows Movie Filter Trend, Effects & Green Screen instantly!) */}
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-rose-200/85 bg-white/5 px-3 py-2 rounded-xl border border-white/10">
+            <span>
+              Active: <strong className="text-white">{clipLimitSec}s</strong> ·{' '}
+              <strong className="text-rose-300">
+                {FILTER_PRESETS.find((f) => f.id === editConfig.filter)?.label ?? 'Normal'}
+              </strong>{' '}
+              · Speed <strong className="text-amber-300">{editConfig.speed}x</strong>
+              {activeEffect !== 'none' ? ` · Effect: ${activeEffect}` : ''}
+              {greenScreenEnabled ? ' · Green Screen ON' : ''}
+            </span>
+            {selectedFreeSound && (
+              <span className="text-emerald-300 font-bold">
+                ♪ {selectedFreeSound.title} (No Copyright)
+              </span>
+            )}
+          </div>
         </div>
 
         {/* Status Feedback Banner */}
@@ -1205,7 +1657,7 @@ export function CreateView({
           </div>
         )}
 
-        <form onSubmit={handleSubmit} noValidate className="p-4 sm:p-5 space-y-5">
+        <form onSubmit={handleSubmit} noValidate className="p-4 sm:p-5 space-y-5 bg-[#FFF5F7] text-[#4C0519]">
           {/* Policy Reminder */}
           <div className="rounded-2xl bg-[#FFF1F2] border border-[#FDA4AF] p-3 flex items-start gap-2.5 text-xs text-[#881337]">
             <AlertTriangle className="w-4 h-4 text-[#E11D48] shrink-0 mt-0.5" />
@@ -2185,6 +2637,14 @@ export function CreateView({
           </div>
         </form>
       </div>
+
+      {/* Copyright-Free Add Sound Modal (For You | Saved | Trending Free Sounds) */}
+      <FreeSoundLibraryModal
+        open={soundModalOpen}
+        selectedSoundId={selectedFreeSound?.id ?? null}
+        onClose={() => setSoundModalOpen(false)}
+        onSelectSound={handleSelectFreeSound}
+      />
     </>
   );
 }

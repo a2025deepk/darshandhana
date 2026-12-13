@@ -21,10 +21,12 @@ import { DEFAULT_APP_SETTINGS } from './data/festivalThemes';
 import {
   ASSET_IMAGES,
   DEFAULT_WEATHER,
+  FREE_STOCK_DEMO_SHORTS,
   INITIAL_CHANNELS,
   INITIAL_VIDEOS,
   LOCAL_ADS,
 } from './data/initialData';
+import { FreeSoundTrack } from './services/royaltyFreeAudio';
 import {
   auth,
   ensureFirebaseUid,
@@ -186,6 +188,7 @@ export default function App() {
     Partial<Record<YouTubeSectionId, YouTubeSectionItem[]>>
   >({});
   const [isLoadingMoreShorts, setIsLoadingMoreShorts] = useState(false);
+  const [pendingCreateSound, setPendingCreateSound] = useState<FreeSoundTrack | null>(null);
   const shortsBatchIndexRef = useRef<number>(0);
   const shortsLoadingRef = useRef<boolean>(false);
   const [liveNewsCommentsMap, setLiveNewsCommentsMap] = useState<Record<string, CommentItem[]>>({});
@@ -1169,8 +1172,15 @@ export default function App() {
 
   const shortVideos = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return approvedVideos.filter((v) => {
-      if (v.format !== 'short') return false;
+    const liveAndUserShorts = approvedVideos.filter((v) => v.format === 'short');
+    const seen = new Set(liveAndUserShorts.map((v) => v.id));
+    const stockExtras = FREE_STOCK_DEMO_SHORTS.filter((s) => !seen.has(s.id));
+    const combined =
+      liveAndUserShorts.length > 0
+        ? [...liveAndUserShorts, ...stockExtras]
+        : stockExtras;
+
+    return combined.filter((v) => {
       if (!q) return true;
       return (
         v.title.toLowerCase().includes(q) ||
@@ -2366,6 +2376,11 @@ export default function App() {
             subscribedHandles={subscribedHandles}
             isLoadingMore={isLoadingMoreShorts}
             onLoadMore={() => void handleLoadMoreShorts()}
+            onUseFreeSound={(track) => {
+              setPendingCreateSound(track);
+              handleSelectTab('create');
+              showToast(`Copyright-Free Sound ready: ${track.title}`);
+            }}
             onToggleLike={handleToggleLike}
             onToggleSubscribe={handleToggleSubscribe}
             onOpenComments={(v) => setCommentVideoId(v.id)}
@@ -2382,6 +2397,7 @@ export default function App() {
           <CreateView
             userChannels={userChannels}
             activeChannelId={activeChannelId}
+            preselectedFreeSound={pendingCreateSound}
             onSelectChannel={setActiveChannelId}
             onGoCreateChannel={() => handleSelectTab('profile')}
             onPublish={handlePublishVideo}
