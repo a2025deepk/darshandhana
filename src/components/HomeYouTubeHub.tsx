@@ -100,6 +100,7 @@ const SUB_FILTERS: Record<YouTubeSectionId, Array<{ id: string; label: string }>
   ],
   shayari: [
     { id: 'all', label: 'All Shayari' },
+    { id: 'buddha', label: 'Gautam Buddha' },
     { id: 'love', label: 'Love / Ishq' },
     { id: 'sad', label: 'Dard / Sad' },
     { id: 'motivational', label: 'Motivational' },
@@ -114,6 +115,36 @@ const FEATURED_HINDI_SHAYARI: Array<{
   poet: string;
   lines: string[];
 }> = [
+  {
+    id: 'buddha-poet-1',
+    tag: 'Gautam Buddha Poet',
+    sub: 'buddha',
+    poet: 'गौतम बुद्ध वाणी · Free',
+    lines: [
+      'बाहर क्या खोजे मन बावरे, शांति का दीप तो तेरे भीतर जलता है,',
+      'जो क्रोध छोड़कर करुणा चुन ले, वही बुद्ध के पथ पर चलता है।',
+    ],
+  },
+  {
+    id: 'buddha-poet-2',
+    tag: 'Gautam Buddha Poet',
+    sub: 'buddha',
+    poet: 'बोधि कविता · Free',
+    lines: [
+      'बीते कल का बोझ न ढो, आने वाले कल का भय न रख,',
+      'अप्प दीपो भव — इस एक पल में जाग और अपना प्रकाश स्वयं बन।',
+    ],
+  },
+  {
+    id: 'buddha-poet-3',
+    tag: 'Gautam Buddha Poet',
+    sub: 'buddha',
+    poet: 'शांति पथ · Free',
+    lines: [
+      'हज़ारों रण जीतने से कहीं बड़ा है अपने चंचल मन को जीत लेना,',
+      'सच्चा सुख त्याग और प्रेम में है, न कि तृष्णा के पीछे दौड़ने में।',
+    ],
+  },
   {
     id: 'sh-1',
     tag: 'Motivational',

@@ -17,6 +17,17 @@ export interface LiveNewsVideosResponse {
   keyConfigured: boolean;
 }
 
+const FALLBACK_PIXABAY_NEWS_PHOTOS: string[] = [
+  'https://cdn.pixabay.com/photo/2015/06/19/21/24/avenue-815297_640.jpg',
+  'https://cdn.pixabay.com/photo/2016/05/05/02/37/sunset-1373171_640.jpg',
+  'https://cdn.pixabay.com/photo/2013/10/02/23/03/mountains-190055_640.jpg',
+  'https://cdn.pixabay.com/photo/2018/01/14/23/12/nature-3082832_640.jpg',
+  'https://cdn.pixabay.com/photo/2017/05/09/03/46/alberta-2297204_640.jpg',
+  'https://cdn.pixabay.com/photo/2015/12/01/20/28/road-1072823_640.jpg',
+  'https://cdn.pixabay.com/photo/2016/11/29/05/45/astronomy-1867616_640.jpg',
+  'https://cdn.pixabay.com/photo/2016/11/29/04/19/ocean-1867285_640.jpg',
+];
+
 function sanitizeHttpUrl(raw: unknown): string | undefined {
   if (typeof raw !== 'string') return undefined;
   try {
@@ -30,13 +41,30 @@ function sanitizeHttpUrl(raw: unknown): string | undefined {
   }
 }
 
+export function isValidGoogleNewsRssUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw.trim());
+    return (
+      parsed.protocol === 'https:' &&
+      parsed.hostname.toLowerCase() === 'news.google.com' &&
+      parsed.pathname.startsWith('/rss')
+    );
+  } catch {
+    return false;
+  }
+}
+
 function stripTags(raw: unknown, maxLen = 220): string {
   if (typeof raw !== 'string') return '';
   return raw
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
     .replace(/<[^>]+>/g, ' ')
     .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
     .replace(/&#39;|&apos;/g, "'")
+    .replace(/&nbsp;/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, maxLen);
@@ -56,7 +84,8 @@ function formatRelative(dateStr: string): string {
 async function fetchRss2JsonFallbackArticles(
   category: NewsCategory,
   lang: 'hi' | 'en',
-  q?: string
+  q?: string,
+  customRssUrl?: string
 ): Promise<NewsArticle[]> {
   const hl = lang === 'hi' ? 'hi' : 'en-IN';
   const ceid = lang === 'hi' ? 'IN:hi' : 'IN:en';
@@ -65,18 +94,20 @@ async function fetchRss2JsonFallbackArticles(
     india: { hi: 'भारत समाचार', en: 'India news' },
     world: { hi: 'विश्व समाचार', en: 'World news' },
     sports: { hi: 'खेल समाचार', en: 'India sports news' },
-    entertainment: { hi: 'कला संस्कृति समाचार', en: 'Arts culture news India' },
+    entertainment: { hi: 'मनोरंजन कला समाचार', en: 'India culture news' },
     business: { hi: 'बिजनेस बाजार समाचार', en: 'India business market' },
     technology: { hi: 'टेक्नोलॉजी मोबाइल समाचार', en: 'Technology AI mobile' },
     health: { hi: 'स्वास्थ्य समाचार', en: 'Health wellness India' },
     science: { hi: 'विज्ञान इसरो समाचार', en: 'Science ISRO space' },
   };
   const rssUrl =
-    q || category !== 'top'
-      ? `https://news.google.com/rss/search?q=${encodeURIComponent(
-          q || topicMap[category][lang]
-        )}&hl=${encodeURIComponent(hl)}&gl=IN&ceid=${encodeURIComponent(ceid)}`
-      : `https://news.google.com/rss?hl=${encodeURIComponent(hl)}&gl=IN&ceid=${encodeURIComponent(ceid)}`;
+    customRssUrl && isValidGoogleNewsRssUrl(customRssUrl)
+      ? customRssUrl.trim()
+      : q || category !== 'top'
+        ? `https://news.google.com/rss/search?q=${encodeURIComponent(
+            q || topicMap[category][lang]
+          )}&hl=${encodeURIComponent(hl)}&gl=IN&ceid=${encodeURIComponent(ceid)}`
+        : `https://news.google.com/rss?hl=${encodeURIComponent(hl)}&gl=IN&ceid=${encodeURIComponent(ceid)}`;
 
   try {
     const res = await fetch(
@@ -96,22 +127,26 @@ async function fetchRss2JsonFallbackArticles(
       let source = stripTags(item?.author, 60);
       let cleanTitle = fullTitle;
       const sepIdx = fullTitle.lastIndexOf(' - ');
-      if (sepIdx > 18) {
-        if (!source) source = fullTitle.slice(sepIdx + 3).trim().slice(0, 60);
+      if (sepIdx > 14) {
+        const suffix = fullTitle.slice(sepIdx + 3).trim();
+        if (!source && suffix) source = suffix.slice(0, 60);
         cleanTitle = fullTitle.slice(0, sepIdx).trim();
       }
-      if (!source) source = 'DarshanDhana News';
+      if (!source) source = 'Google News';
 
       const pubDate = typeof item?.pubDate === 'string' ? item.pubDate : new Date().toISOString();
+      const timeAgo = formatRelative(pubDate);
       out.push({
         id: `fb-rss-${category}-${i}-${cleanTitle.slice(0, 12)}`,
         title: cleanTitle,
-        description: stripTags(item?.description, 240) || `${source} — Latest headline.`,
+        description: `${source} · ${timeAgo}`,
         source,
         url: safeUrl,
-        imageUrl: sanitizeHttpUrl(item?.thumbnail),
+        imageUrl:
+          sanitizeHttpUrl(item?.thumbnail) ||
+          FALLBACK_PIXABAY_NEWS_PHOTOS[i % FALLBACK_PIXABAY_NEWS_PHOTOS.length],
         publishedAt: pubDate,
-        timeAgo: formatRelative(pubDate),
+        timeAgo,
         category,
       });
     }
@@ -125,12 +160,16 @@ export async function fetchLiveNews(params: {
   category: NewsCategory;
   lang: 'hi' | 'en';
   q?: string;
+  rssUrl?: string;
   force?: boolean;
 }): Promise<LiveNewsResponse> {
   const qs = new URLSearchParams();
   qs.set('category', params.category);
   qs.set('lang', params.lang);
   if (params.q?.trim()) qs.set('q', params.q.trim().slice(0, 80));
+  if (params.rssUrl?.trim() && isValidGoogleNewsRssUrl(params.rssUrl)) {
+    qs.set('rssUrl', params.rssUrl.trim());
+  }
   if (params.force) qs.set('force', '1');
 
   try {
@@ -143,11 +182,11 @@ export async function fetchLiveNews(params: {
       if (Array.isArray(data.articles) && data.articles.length > 0) {
         return {
           articles: data.articles,
-          provider: data.provider === 'newsapi' ? 'newsapi' : 'live-rss',
+          provider: 'live-rss',
           updatedAt: data.updatedAt || 'Just now',
           category: data.category || params.category,
           lang: data.lang === 'hi' ? 'hi' : 'en',
-          keyConfigured: Boolean(data.keyConfigured),
+          keyConfigured: false,
         };
       }
     }
@@ -158,7 +197,8 @@ export async function fetchLiveNews(params: {
   const fallbackArticles = await fetchRss2JsonFallbackArticles(
     params.category,
     params.lang,
-    params.q
+    params.q,
+    params.rssUrl
   );
   return {
     articles: fallbackArticles,
@@ -170,10 +210,6 @@ export async function fetchLiveNews(params: {
   };
 }
 
-/**
- * Copyrighted TV news broadcast videos (Aaj Tak, ABP News, NDTV) have been removed.
- * Only text news headlines & live audio read-aloud are enabled in News tab.
- */
 export async function fetchLiveNewsVideos(params: {
   channel: VideoNewsChannelId;
   lang: 'hi' | 'en';

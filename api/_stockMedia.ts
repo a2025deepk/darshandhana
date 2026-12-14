@@ -224,6 +224,8 @@ interface VerifiedPixabayClip {
   sub: string;
   duration: string;
   keywords: string;
+  channelName?: string;
+  audioUrl?: string;
 }
 
 const VERIFIED_PIXABAY_CATALOG: VerifiedPixabayClip[] = [
@@ -382,6 +384,58 @@ const VERIFIED_PIXABAY_CATALOG: VerifiedPixabayClip[] = [
     keywords: 'ocean marine waves surf coast water sea pixabay',
   },
   {
+    id: 'buddha-shanti-1',
+    title: 'Gautam Buddha Poet — मन की शांति ही सबसे बड़ा धन (No Copyright)',
+    videoUrl: 'https://cdn.pixabay.com/video/2021/09/11/88207-602915574_small.mp4',
+    thumbnail: PIXABAY_PHOTOS.sunsetTree,
+    tag: 'Gautam Buddha Poet',
+    section: 'shayari',
+    sub: 'buddha',
+    duration: 'HD Free',
+    keywords: 'gautam buddha poet goutam budha kavita shayari peace shanti meditation dhyan wisdom hindi pixabay',
+    channelName: 'Gautam Buddha Poet · Pixabay Free',
+    audioUrl: 'https://cdn.pixabay.com/audio/2021/11/25/audio_91b32e02f9.mp3',
+  },
+  {
+    id: 'buddha-bodhi-2',
+    title: 'Gautam Buddha Kavita — बोधि वृक्ष की छाँव और मौन साधना (Free Video)',
+    videoUrl: 'https://cdn.pixabay.com/video/2022/02/24/108803-681686665_small.mp4',
+    thumbnail: PIXABAY_PHOTOS.mountainLake,
+    tag: 'Gautam Buddha Poet',
+    section: 'shayari',
+    sub: 'buddha',
+    duration: 'HD Free',
+    keywords: 'gautam buddha goutam budha bodhi tree poet kavita shayari calm lake silence meditation pixabay',
+    channelName: 'Gautam Buddha Poet · Pixabay Free',
+    audioUrl: 'https://cdn.pixabay.com/audio/2022/01/18/audio_d0a13f69d2.mp3',
+  },
+  {
+    id: 'buddha-karuna-3',
+    title: 'Gautam Buddha Poetry — क्रोध को प्रेम और करुणा से जीतो (No Copyright)',
+    videoUrl: 'https://cdn.pixabay.com/video/2022/04/09/113368-697718069_small.mp4',
+    thumbnail: PIXABAY_PHOTOS.snowyMountains,
+    tag: 'Gautam Buddha Poet',
+    section: 'shayari',
+    sub: 'buddha',
+    duration: 'HD Free',
+    keywords: 'gautam buddha goutam budha karuna love poet kavita sunrise dawn motivation peace pixabay',
+    channelName: 'Gautam Buddha Poet · Pixabay Free',
+    audioUrl: 'https://cdn.pixabay.com/audio/2021/11/25/audio_91b32e02f9.mp3',
+  },
+  {
+    id: 'buddha-deep-4',
+    title: 'Gautam Buddha Vani — अप्प दीपो भव: अपना दीपक स्वयं बनो (Free Poet)',
+    videoUrl: 'https://cdn.pixabay.com/video/2020/05/25/40130-424930032_small.mp4',
+    thumbnail: PIXABAY_PHOTOS.sunlitAvenue,
+    tag: 'Gautam Buddha Poet',
+    section: 'shayari',
+    sub: 'buddha',
+    duration: 'HD Free',
+    keywords: 'gautam buddha goutam budha appo deepo bhava poet hindi kavita forest sunlight peace pixabay',
+    channelName: 'Gautam Buddha Poet · Pixabay Free',
+    audioUrl: 'https://cdn.pixabay.com/audio/2022/02/22/audio_d1718ab41b.mp3',
+  },
+  {
     id: '88207',
     title: 'Peaceful Sunset Silhouette — Shayari Visual (Pixabay)',
     videoUrl: 'https://cdn.pixabay.com/video/2021/09/11/88207-602915574_small.mp4',
@@ -450,11 +504,11 @@ function clipToSectionItem(
     id: `pxb-${section}-${clip.id}`,
     videoId: `pxb-${clip.id}`,
     title: clip.title,
-    channelName: 'Pixabay Free Video',
+    channelName: clip.channelName || 'Pixabay Free Video',
     thumbnail: clip.thumbnail,
     posterUrl: clip.thumbnail,
     videoUrl: clip.videoUrl,
-    audioUrl,
+    audioUrl: clip.audioUrl || audioUrl,
     publishedAt: 'Pixabay Free',
     timeAgo: 'Pixabay · No Copyright',
     durationLabel: clip.duration,
@@ -488,9 +542,12 @@ const SECTION_API_QUERY: Record<StockSectionId, Record<string, string>> = {
   },
   shayari: {
     all: 'sunset clouds calm',
+    buddha: 'meditation sunrise nature peaceful',
     love: 'flowers garden',
     sad: 'rain lake calm',
     motivation: 'sunrise sky',
+    motivational: 'sunrise sky',
+    kavita: 'nature sunset calm',
   },
 };
 
@@ -747,12 +804,18 @@ export async function fetchWatermarkFreeSectionVideos(params: {
       ? cleanedQuery
       : SECTION_API_QUERY[section]?.[sub] || 'nature landscape';
 
-  const livePixabay = await fetchLivePixabayVideos({
-    query: effectiveQuery,
-    section,
-    page: safePage,
-    limit,
-  });
+  const preferCuratedBuddha =
+    (section === 'shayari' && sub === 'buddha') ||
+    /buddh|budh|gautam|goutam/i.test(cleanedQuery);
+
+  const livePixabay = preferCuratedBuddha
+    ? []
+    : await fetchLivePixabayVideos({
+        query: effectiveQuery,
+        section,
+        page: safePage,
+        limit,
+      });
   if (livePixabay.length > 0) {
     return { items: livePixabay.slice(0, limit), provider: 'pixabay-live' };
   }

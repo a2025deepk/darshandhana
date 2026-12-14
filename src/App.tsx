@@ -8,6 +8,7 @@ import { FreeSoundLibraryModal } from './components/FreeSoundLibraryModal';
 import { HomeFeed } from './components/HomeFeed';
 import { youtubeSectionItemToVideoItem } from './components/HomeYouTubeHub';
 import { NavigationChrome } from './components/NavigationChrome';
+import { NewsView } from './components/NewsView';
 import { OwnerPanel } from './components/OwnerPanel';
 import { ProfileView } from './components/ProfileView';
 import { ShareModal } from './components/ShareModal';
@@ -2246,7 +2247,7 @@ export default function App() {
         onSearchSubmit={(q) => {
           setSearchQuery(q);
           if (watchingVideoId) setWatchingVideoId(null);
-          if (activeTab !== 'home' && activeTab !== 'songs') {
+          if (activeTab !== 'home' && activeTab !== 'songs' && activeTab !== 'news') {
             handleSelectTab('home');
           }
           void runLiveSearch(q);
@@ -2457,6 +2458,8 @@ export default function App() {
           />
         ) : activeTab === 'songs' ? (
           <SongsView externalSearchQuery={searchQuery} onToast={showToast} />
+        ) : activeTab === 'news' ? (
+          <NewsView externalSearchQuery={searchQuery} onToast={showToast} />
         ) : activeTab === 'create' ? (
           <CreateView
             userChannels={userChannels}
