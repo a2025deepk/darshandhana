@@ -47,7 +47,7 @@ export const CITY_PRESETS: Array<{
 
 export const VIDEO_CATEGORIES = [
   'All',
-  'Cricket Live',
+  'Score Update',
   'Pitch & Predictions',
   'Match Schedule',
   'Documentary',

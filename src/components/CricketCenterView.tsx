@@ -90,7 +90,7 @@ interface CricketCenterResponse {
 }
 
 const SECTION_TABS: Array<{ id: CricketSectionTab; label: string; icon: typeof Activity }> = [
-  { id: 'live', label: 'Live Score', icon: Activity },
+  { id: 'live', label: 'Score Update', icon: Activity },
   { id: 'upcoming', label: 'Upcoming', icon: Calendar },
   { id: 'schedule', label: 'Date Schedule', icon: Compass },
   { id: 'pitch', label: 'Pitch Report', icon: MapPin },
@@ -149,7 +149,7 @@ export function CricketCenterView({
         const json = (await res.json()) as CricketCenterResponse;
         setData(json);
       } catch {
-        if (!silent) onToast?.('Live score refresh mein dikkat aayi — dobara try karein.');
+        if (!silent) onToast?.('Score update refresh mein dikkat aayi — dobara try karein.');
       } finally {
         if (!silent) setLoading(false);
       }
@@ -215,13 +215,13 @@ export function CricketCenterView({
           <div>
             <div className="flex items-center gap-2 text-emerald-300 text-[11px] font-extrabold uppercase tracking-wider">
               <ShieldCheck className="w-4 h-4" />
-              <span>100% Copyright-Free · Live Score · Pitch Report · Predictions · Schedule</span>
+              <span>100% Copyright-Free · No API Key · Score Update · Schedule · Original Pitch Report</span>
             </div>
             <h1 className="text-xl sm:text-2xl font-display font-extrabold text-white mt-1">
-              Cricket Live Match Center &amp; Full Date Schedule
+              Cricket Score Update, Schedule &amp; Pitch Report
             </h1>
             <p className="text-xs text-emerald-100/80 mt-1">
-              Har match ka Live Score, Stadium Pitch Report, Player Predictions aur Date-wise Upcoming Schedule bina kisi copyright ke.
+              Har match ka Score Update, Date-wise Full Schedule, aur hamare apne words mein Pitch Report &amp; Player Predictions (bina kisi website ki commentary copy kiye).
             </p>
           </div>
 
@@ -237,22 +237,22 @@ export function CricketCenterView({
               type="button"
               onClick={() => {
                 loadCricketData(false);
-                onToast?.('Live cricket scores update ho rahe hain...');
+                onToast?.('Match score updates refresh ho rahe hain...');
               }}
               className="px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-              <span>Refresh Live</span>
+              <span>Refresh Update</span>
             </button>
           </div>
         </div>
 
-        {/* Live Stats Counters */}
+        {/* Score Update Counters */}
         {data && (
           <div className="mt-3.5 flex flex-wrap items-center gap-2 text-[11px] font-extrabold">
-            <span className="px-2.5 py-1 rounded-lg bg-rose-500/25 border border-rose-400/40 text-rose-200 flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-rose-400 animate-pulse" />
-              {data.counts.live} Live Now
+            <span className="px-2.5 py-1 rounded-lg bg-emerald-500/25 border border-emerald-400/40 text-emerald-200 flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-emerald-400" />
+              {data.counts.live} In Progress (Score Update)
             </span>
             <span className="px-2.5 py-1 rounded-lg bg-sky-500/20 border border-sky-400/35 text-sky-200">
               {data.counts.upcoming} Upcoming Scheduled
@@ -334,7 +334,7 @@ export function CricketCenterView({
       {loading && !data ? (
         <div className="rounded-3xl bg-white/5 border border-white/10 p-10 flex flex-col items-center justify-center gap-2 text-emerald-200">
           <Loader2 className="w-7 h-7 animate-spin" />
-          <span className="text-xs font-bold">Live Cricket Scores &amp; Schedule load ho raha hai...</span>
+          <span className="text-xs font-bold">Cricket Score Updates &amp; Schedule load ho raha hai...</span>
         </div>
       ) : displayMatches.length === 0 ? (
         <div className="rounded-3xl bg-white/5 border border-white/10 p-8 text-center text-sm text-white/75">
@@ -369,13 +369,13 @@ export function CricketCenterView({
                         <span
                           className={`px-2 py-0.5 rounded ${
                             m.state === 'live'
-                              ? 'bg-rose-600 text-white'
+                              ? 'bg-emerald-600 text-white'
                               : m.state === 'upcoming'
                                 ? 'bg-sky-500/25 text-sky-200'
                                 : 'bg-white/15 text-white/80'
                           }`}
                         >
-                          {m.state === 'live' ? 'LIVE' : m.state === 'upcoming' ? 'UPCOMING' : 'FINAL'}
+                          {m.state === 'live' ? 'IN PROGRESS' : m.state === 'upcoming' ? 'UPCOMING' : 'FINAL'}
                         </span>
                         <span className="px-2 py-0.5 rounded bg-amber-400/20 text-amber-200">
                           {m.formatLabel}
@@ -415,7 +415,7 @@ export function CricketCenterView({
         <div className="space-y-3">
           {section === 'live' && filteredMatches.length === 0 && (
             <div className="rounded-2xl bg-amber-500/15 border border-amber-400/35 px-4 py-2.5 text-xs font-bold text-amber-200">
-              Is category mein abhi live ball-by-ball match nahi hai — niche latest scheduled aur recent matches dikh rahe hain:
+              Is category mein abhi koi ongoing match nahi hai — niche latest scheduled aur recent score updates dikh rahe hain:
             </div>
           )}
 
@@ -434,16 +434,15 @@ export function CricketCenterView({
                   <div className="px-4 py-2.5 bg-black/35 border-b border-white/10 flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
                       {m.state === 'live' ? (
-                        <span className="px-2 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-extrabold flex items-center gap-1 shrink-0">
-                          <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
-                          LIVE
+                        <span className="px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-extrabold flex items-center gap-1 shrink-0">
+                          SCORE UPDATE
                         </span>
                       ) : m.state === 'upcoming' ? (
                         <span className="px-2 py-0.5 rounded-md bg-sky-500/25 text-sky-200 text-[10px] font-extrabold shrink-0">
                           UPCOMING
                         </span>
                       ) : (
-                        <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-200 text-[10px] font-extrabold shrink-0">
+                        <span className="px-2 py-0.5 rounded-md bg-white/15 text-white/85 text-[10px] font-extrabold shrink-0">
                           FINAL
                         </span>
                       )}
@@ -550,7 +549,7 @@ export function CricketCenterView({
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="text-xs font-extrabold text-emerald-300 flex items-center gap-1.5">
                             <MapPin className="w-3.5 h-3.5" />
-                            Live Pitch Report
+                            Pitch Report (Original Analysis)
                           </span>
                           <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-200 text-[10px] font-extrabold">
                             {m.pitchReport.surfaceType}
@@ -667,12 +666,12 @@ export function CricketCenterView({
 }
 
 /**
- * Compact Live Cricket Score, Pitch Report & Schedule Strip rendered inside Home -> 'All'
+ * Compact Cricket Score Update, Original Pitch Report & Schedule Strip rendered inside Home -> 'All'
  */
 export function AllCricketLiveShowcase({
   onOpenSection,
 }: {
-  onOpenSection: (cat: 'Cricket Live' | 'Pitch & Predictions' | 'Match Schedule') => void;
+  onOpenSection: (cat: 'Score Update' | 'Pitch & Predictions' | 'Match Schedule') => void;
 }) {
   const [matches, setMatches] = useState<CricketMatchCard[]>([]);
 
@@ -697,19 +696,19 @@ export function AllCricketLiveShowcase({
     <div className="px-3 py-3 bg-[#091318] border-b border-white/10 space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
+          <Trophy className="w-4 h-4 text-emerald-400" />
           <h2 className="text-sm font-display font-extrabold text-white">
-            Live Cricket Score · Pitch Report · Predictions · Schedule
+            Cricket Score Update · Original Pitch Report · Schedule
           </h2>
         </div>
 
         <div className="flex items-center gap-1.5">
           <button
             type="button"
-            onClick={() => onOpenSection('Cricket Live')}
+            onClick={() => onOpenSection('Score Update')}
             className="px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 text-[11px] font-extrabold cursor-pointer"
           >
-            Live Score
+            Score Update
           </button>
           <button
             type="button"
@@ -733,20 +732,20 @@ export function AllCricketLiveShowcase({
           <button
             key={m.id}
             type="button"
-            onClick={() => onOpenSection('Cricket Live')}
+            onClick={() => onOpenSection('Score Update')}
             className="w-64 shrink-0 rounded-2xl bg-[#121D26] hover:bg-[#162530] border border-emerald-400/25 p-3 text-left space-y-1.5 cursor-pointer transition-colors"
           >
             <div className="flex items-center justify-between gap-1 text-[10px] font-extrabold">
               <span
                 className={`px-1.5 py-0.5 rounded ${
                   m.state === 'live'
-                    ? 'bg-rose-600 text-white'
+                    ? 'bg-emerald-600 text-white'
                     : m.state === 'upcoming'
                       ? 'bg-sky-500/25 text-sky-200'
                       : 'bg-white/15 text-white/80'
                 }`}
               >
-                {m.state === 'live' ? 'LIVE' : m.state === 'upcoming' ? m.dateLabel : 'FINAL'}
+                {m.state === 'live' ? 'SCORE UPDATE' : m.state === 'upcoming' ? m.dateLabel : 'FINAL'}
               </span>
               <span className="text-amber-300 truncate">{m.formatLabel}</span>
             </div>

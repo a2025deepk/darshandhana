@@ -132,7 +132,7 @@ export function HomeFeed({
       setActiveHubSection('shayari');
     } else if (
       selectedCategory === 'All' ||
-      selectedCategory === 'Cricket Live' ||
+      selectedCategory === 'Score Update' ||
       selectedCategory === 'Pitch & Predictions' ||
       selectedCategory === 'Match Schedule' ||
       selectedCategory === 'Documentary' ||
@@ -791,8 +791,8 @@ export function HomeFeed({
         </div>
       </div>
 
-      {/* Dedicated Full Sections for Cricket Center, Documentary, Kids Learning, Kids Puzzle, Wallpapers & Motivational Quotes */}
-      {selectedCategory === 'Cricket Live' ? (
+      {/* Dedicated Full Sections for Score Update, Pitch & Predictions, Match Schedule, Documentary, Kids Learning, Kids Puzzle, Wallpapers & Motivational Quotes */}
+      {selectedCategory === 'Score Update' ? (
         <div className="px-3 py-3">
           <CricketCenterView initialSection="live" onToast={onToast} />
         </div>

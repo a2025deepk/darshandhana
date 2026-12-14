@@ -479,21 +479,24 @@ export async function fetchLiveCricketCenter(): Promise<CricketCenterPayload> {
         };
 
         const venue = cleanText(
-          comp?.venue?.fullName || comp?.venue?.address?.city || 'International Cricket Ground',
+          comp?.venue?.fullName || comp?.venue?.address?.city || 'Cricket Ground',
           100
         );
-        const note = cleanText(comp?.notes?.[0]?.headline || ev.description || series, 140);
-        const formatLabel = detectFormat(series, note);
+        const formatLabel = detectFormat(series, '');
         const isoDate = cleanText(ev.date || new Date().toISOString(), 40);
         const { dateKey, dateLabel, timeIstLabel } = formatDateParts(isoDate);
-        const statusText = cleanText(
-          ev.status?.summary ||
-            comp?.status?.summary ||
-            ev.status?.type?.shortDetail ||
-            ev.status?.type?.description ||
-            (state === 'live' ? 'Live' : state === 'upcoming' ? 'Scheduled' : 'Completed'),
-          120
-        );
+
+        // Strictly factual match status (ZERO commentary or editorial text copied from any website)
+        const winnerTeam = teamA.isWinner ? teamA.name : teamB.isWinner ? teamB.name : '';
+        const statusText =
+          state === 'live'
+            ? 'In Progress · Score Update'
+            : state === 'upcoming'
+              ? `Scheduled · ${dateLabel}, ${timeIstLabel}`
+              : winnerTeam
+                ? `Completed · ${winnerTeam} Won`
+                : 'Completed · Final Score Update';
+        const note = `${formatLabel} · ${venue}`;
 
         const pitchReport = buildPitchReport(venue, formatLabel);
         const pred = buildPredictions([teamA, teamB], state, pitchReport, formatLabel, id);
