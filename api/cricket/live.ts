@@ -1,39 +1,24 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { fetchLiveCricketCenter } from '../_cricketLive';
 
-type VercelReq = IncomingMessage & {
-  query?: Record<string, string | string[] | undefined>;
-};
-
-type VercelRes = ServerResponse & {
-  status?: (code: number) => VercelRes;
-  json?: (body: unknown) => void;
-};
-
-function sendJson(res: VercelRes, statusCode: number, body: unknown): void {
-  res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  if (typeof res.status === 'function' && typeof res.json === 'function') {
-    res.status(statusCode).json(body);
+export default async function handler(req: IncomingMessage, res: ServerResponse) {
+  if (req.method !== 'GET') {
+    res.statusCode = 405;
+    res.setHeader('Allow', 'GET');
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify({ error: 'Method not allowed' }));
     return;
   }
-  res.statusCode = statusCode;
-  res.end(JSON.stringify(body));
-}
 
-/**
- * Copyrighted broadcast cricket feeds (IPL, ICC, Cricket Australia, Sports Tak, etc.)
- * have been completely removed to keep DarshanDhana 100% copyright-free.
- */
-export default async function handler(req: VercelReq, res: VercelRes): Promise<void> {
-  if (req.method && req.method !== 'GET') {
-    sendJson(res, 405, { error: 'Method not allowed' });
-    return;
+  try {
+    const data = await fetchLiveCricketCenter();
+    res.statusCode = 200;
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Cache-Control', 's-maxage=30, stale-while-revalidate=60');
+    res.end(JSON.stringify(data));
+  } catch {
+    res.statusCode = 500;
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify({ error: 'Unable to load cricket center data' }));
   }
-  res.setHeader('Cache-Control', 's-maxage=300, stale-while-revalidate=600');
-  sendJson(res, 200, {
-    matches: [],
-    provider: 'copyright-free-disabled',
-    filter: 'all',
-    keyConfigured: Boolean((process.env.YOUTUBE_API_KEY || '').trim()),
-    notice: 'Copyrighted broadcast match feeds have been removed for 100% copyright safety.',
-  });
 }

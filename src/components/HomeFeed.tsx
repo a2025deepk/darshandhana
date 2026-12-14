@@ -29,6 +29,9 @@ import { LocalAdBanner } from './LocalAdBanner';
 import { VideoEngagementPanel } from './VideoEngagementPanel';
 import { VideoPlayerSurface } from './VideoPlayerSurface';
 import { AllHomeExtrasShowcase, WallpapersView } from './WallpapersView';
+import { AllDocKidsShowcase, DocumentaryView, KidsLearningView } from './DocumentaryKidsView';
+import { AllKidsPuzzleShowcase, KidsPuzzleView } from './KidsPuzzleView';
+import { AllCricketLiveShowcase, CricketCenterView } from './CricketCenterView';
 
 interface HomeFeedProps {
   videos: VideoItem[];
@@ -129,6 +132,12 @@ export function HomeFeed({
       setActiveHubSection('shayari');
     } else if (
       selectedCategory === 'All' ||
+      selectedCategory === 'Cricket Live' ||
+      selectedCategory === 'Pitch & Predictions' ||
+      selectedCategory === 'Match Schedule' ||
+      selectedCategory === 'Documentary' ||
+      selectedCategory === 'Kids Learning' ||
+      selectedCategory === 'Kids Puzzle' ||
       selectedCategory === 'Wallpapers' ||
       selectedCategory === 'Motivational Quotes'
     ) {
@@ -782,8 +791,32 @@ export function HomeFeed({
         </div>
       </div>
 
-      {/* Dedicated Full Section for Wallpapers OR Motivational Quotes when chosen on Home */}
-      {selectedCategory === 'Wallpapers' ? (
+      {/* Dedicated Full Sections for Cricket Center, Documentary, Kids Learning, Kids Puzzle, Wallpapers & Motivational Quotes */}
+      {selectedCategory === 'Cricket Live' ? (
+        <div className="px-3 py-3">
+          <CricketCenterView initialSection="live" onToast={onToast} />
+        </div>
+      ) : selectedCategory === 'Pitch & Predictions' ? (
+        <div className="px-3 py-3">
+          <CricketCenterView initialSection="predictions" onToast={onToast} />
+        </div>
+      ) : selectedCategory === 'Match Schedule' ? (
+        <div className="px-3 py-3">
+          <CricketCenterView initialSection="schedule" onToast={onToast} />
+        </div>
+      ) : selectedCategory === 'Documentary' ? (
+        <div className="px-3 py-3">
+          <DocumentaryView onToast={onToast} />
+        </div>
+      ) : selectedCategory === 'Kids Learning' ? (
+        <div className="px-3 py-3">
+          <KidsLearningView onToast={onToast} />
+        </div>
+      ) : selectedCategory === 'Kids Puzzle' ? (
+        <div className="px-3 py-3">
+          <KidsPuzzleView onToast={onToast} />
+        </div>
+      ) : selectedCategory === 'Wallpapers' ? (
         <div className="px-3 py-3">
           <WallpapersView initialMode="wallpapers" onToast={onToast} />
         </div>
@@ -793,13 +826,22 @@ export function HomeFeed({
         </div>
       ) : (
         <>
-          {/* Inside Home -> All, also showcase Great Men Wallpapers & Motivational Quotes right alongside all videos! */}
+          {/* Inside Home -> All, also showcase Live Cricket, Documentary, Kids Learning, Kids Puzzle, Wallpapers & Motivational Quotes! */}
           {selectedCategory === 'All' && (
-            <AllHomeExtrasShowcase
-              onOpenWallpapers={() => onSelectCategory('Wallpapers')}
-              onOpenQuotes={() => onSelectCategory('Motivational Quotes')}
-              onToast={onToast}
-            />
+            <>
+              <AllCricketLiveShowcase onOpenSection={(cat) => onSelectCategory(cat)} />
+              <AllDocKidsShowcase
+                onOpenDocumentary={() => onSelectCategory('Documentary')}
+                onOpenKids={() => onSelectCategory('Kids Learning')}
+                onToast={onToast}
+              />
+              <AllKidsPuzzleShowcase onOpenPuzzle={() => onSelectCategory('Kids Puzzle')} />
+              <AllHomeExtrasShowcase
+                onOpenWallpapers={() => onSelectCategory('Wallpapers')}
+                onOpenQuotes={() => onSelectCategory('Motivational Quotes')}
+                onToast={onToast}
+              />
+            </>
           )}
 
           {/* Main Layout: Full Edge-to-Edge Videos Feed + Right Companion Panel (Desktop xl+) */}

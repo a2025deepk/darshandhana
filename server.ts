@@ -11,6 +11,7 @@ import {
   StockSectionVideoItem,
   StockSongItem,
 } from './api/_stockMedia.ts';
+import { fetchLiveCricketCenter } from './api/_cricketLive.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1459,16 +1460,15 @@ async function startServer() {
     });
   });
 
-  // Disabled copyrighted broadcast cricket video proxy
-  app.get('/api/cricket/live', (_req: Request, res: Response) => {
-    res.setHeader('Cache-Control', 'no-store');
-    res.json({
-      matches: [],
-      provider: 'copyright-free-disabled',
-      filter: 'all',
-      keyConfigured: Boolean(getYoutubeApiKey()),
-      notice: 'Copyrighted broadcast cricket feeds have been removed for 100% copyright safety.',
-    });
+  // 100% Copyright-Free & Keyless Live Cricket Score, Pitch Report, Player Predictions & Date Schedule
+  app.get('/api/cricket/live', async (_req: Request, res: Response) => {
+    try {
+      const data = await fetchLiveCricketCenter();
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(data);
+    } catch {
+      res.status(500).json({ error: 'Unable to load cricket scores right now' });
+    }
   });
 
   function collectYtVideoRenderers(
