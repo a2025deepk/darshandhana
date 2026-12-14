@@ -35,6 +35,7 @@ import {
   FestivalPresetId,
   GiveawayRecord,
   ModerationStatus,
+  ShopAdItem,
   VideoItem,
   WeatherState,
 } from '../types';
@@ -736,3 +737,110 @@ export async function saveAppSettingsToCloud(uid: string, settings: AppSettings)
     logFirestoreError(error, OperationType.WRITE, path);
   }
 }
+
+export function subscribeShopAds(
+  onData: (ads: ShopAdItem[]) => void,
+  onError?: (err: unknown) => void
+) {
+  const path = 'shopAds';
+  const q = query(collection(db, path), limit(100));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list: ShopAdItem[] = snap.docs
+        .map((d) => {
+          const data = d.data();
+          const stateVal = String(data.state ?? 'Jharkhand').trim();
+          return {
+            id: d.id,
+            uniqueShopId: String(data.uniqueShopId ?? `JH-SHOP-${d.id.slice(-4).toUpperCase()}`),
+            shopName: String(data.shopName ?? 'Jharkhand Shop'),
+            ownerName: String(data.ownerName ?? 'Shop Owner'),
+            ownerEmail: String(data.ownerEmail ?? ''),
+            ownerUid: String(data.ownerUid ?? ''),
+            ownerUniqueId: String(data.ownerUniqueId ?? ''),
+            category: String(data.category ?? 'Other Local Shop'),
+            state: 'Jharkhand' as const,
+            district: String(data.district ?? 'Ranchi'),
+            address: String(data.address ?? ''),
+            offerTitle: String(data.offerTitle ?? ''),
+            offerDetails: String(data.offerDetails ?? ''),
+            priceText: String(data.priceText ?? 'Best Local Price'),
+            shopPhone: String(data.shopPhone ?? ''),
+            imageUrl: String(data.imageUrl ?? ''),
+            monthlyFeeInr: Number(data.monthlyFeeInr ?? 300),
+            planStatus:
+              data.planStatus === 'active'
+                ? ('active' as const)
+                : ('pending_payment' as const),
+            createdAt: String(data.createdAtLabel ?? 'Jharkhand'),
+            updatedAt: String(data.updatedAtLabel ?? 'Updated'),
+            updatedAtMs: Number(data.updatedAtMs ?? toMillis(data.updatedAt) ?? Date.now()),
+            _rawState: stateVal,
+          };
+        })
+        .filter((item) => item._rawState.toLowerCase() === 'jharkhand')
+        .sort((a, b) => b.updatedAtMs - a.updatedAtMs)
+        .map(({ _rawState: _unused, ...ad }) => ad);
+      onData(list);
+    },
+    (error) => {
+      logFirestoreError(error, OperationType.LIST, path);
+      onError?.(error);
+    }
+  );
+}
+
+export async function saveShopAdToCloud(uid: string, ad: ShopAdItem): Promise<boolean> {
+  const safeId = sanitizeId(ad.id);
+  const path = `shopAds/${safeId}`;
+  try {
+    // Keep image size safely under Firestore 1MB doc limit
+    const safeImage =
+      ad.imageUrl && ad.imageUrl.length <= 450_000 ? ad.imageUrl : '';
+    await setDoc(
+      doc(db, 'shopAds', safeId),
+      {
+        uniqueShopId: clampString(ad.uniqueShopId, 32, 'JH-SHOP-0001'),
+        shopName: clampString(ad.shopName, 100, 'Jharkhand Shop'),
+        ownerName: clampString(ad.ownerName, 80, 'Shop Owner'),
+        ownerEmail: clampString(ad.ownerEmail, 120, ''),
+        ownerUid: sanitizeId(uid || ad.ownerUid),
+        ownerUniqueId: clampString(ad.ownerUniqueId, 32, ''),
+        category: clampString(ad.category, 60, 'Other Local Shop'),
+        state: 'Jharkhand',
+        district: clampString(ad.district, 60, 'Ranchi'),
+        address: clampString(ad.address, 220, ''),
+        offerTitle: clampString(ad.offerTitle, 140, ''),
+        offerDetails: clampString(ad.offerDetails, 500, ''),
+        priceText: clampString(ad.priceText, 60, 'Best Local Price'),
+        shopPhone: clampString(ad.shopPhone, 20, ''),
+        imageUrl: safeImage,
+        monthlyFeeInr: 300,
+        planStatus: ad.planStatus === 'active' ? 'active' : 'pending_payment',
+        createdAtLabel: clampString(ad.createdAt, 40, 'Today'),
+        updatedAtLabel: clampString(ad.updatedAt, 40, 'Just now'),
+        updatedAtMs: Number(ad.updatedAtMs || Date.now()),
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+    return true;
+  } catch (error) {
+    logFirestoreError(error, OperationType.WRITE, path);
+    return false;
+  }
+}
+
+export async function deleteShopAdFromCloud(adId: string): Promise<boolean> {
+  const safeId = sanitizeId(adId);
+  const path = `shopAds/${safeId}`;
+  try {
+    await deleteDoc(doc(db, 'shopAds', safeId));
+    return true;
+  } catch (error) {
+    logFirestoreError(error, OperationType.DELETE, path);
+    return false;
+  }
+}
+

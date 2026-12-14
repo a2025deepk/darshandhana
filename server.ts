@@ -20,6 +20,7 @@ const PORT = Number(process.env.PORT || 3000);
 const DATA_DIR = path.resolve(__dirname, 'data');
 const UPLOADS_DIR = path.resolve(DATA_DIR, 'uploads');
 const VIDEOS_JSON_PATH = path.resolve(DATA_DIR, 'published-videos.json');
+const SHOP_ADS_JSON_PATH = path.resolve(DATA_DIR, 'shop-ads.json');
 
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 
@@ -88,6 +89,51 @@ function writeStoredVideos(videos: StoredVideoRecord[]): void {
   const tmpPath = `${VIDEOS_JSON_PATH}.tmp`;
   fs.writeFileSync(tmpPath, JSON.stringify(videos, null, 2), 'utf8');
   fs.renameSync(tmpPath, VIDEOS_JSON_PATH);
+}
+
+interface StoredShopAdRecord {
+  id: string;
+  uniqueShopId: string;
+  shopName: string;
+  ownerName: string;
+  ownerEmail: string;
+  ownerUid: string;
+  ownerUniqueId: string;
+  category: string;
+  state: 'Jharkhand';
+  district: string;
+  address: string;
+  offerTitle: string;
+  offerDetails: string;
+  priceText: string;
+  shopPhone: string;
+  imageUrl: string;
+  monthlyFeeInr: number;
+  planStatus: 'active' | 'pending_payment';
+  createdAt: string;
+  updatedAt: string;
+  updatedAtMs: number;
+}
+
+function readStoredShopAds(): StoredShopAdRecord[] {
+  try {
+    if (!fs.existsSync(SHOP_ADS_JSON_PATH)) return [];
+    const raw = fs.readFileSync(SHOP_ADS_JSON_PATH, 'utf8');
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return (parsed as StoredShopAdRecord[]).filter(
+      (item) => String(item.state || '').toLowerCase() === 'jharkhand'
+    );
+  } catch {
+    return [];
+  }
+}
+
+function writeStoredShopAds(ads: StoredShopAdRecord[]): void {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  const tmpPath = `${SHOP_ADS_JSON_PATH}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify(ads, null, 2), 'utf8');
+  fs.renameSync(tmpPath, SHOP_ADS_JSON_PATH);
 }
 
 function guessExtension(contentType: string, rawFileName: string): string {
@@ -333,6 +379,88 @@ async function startServer() {
       res.json({ ok: true });
     } catch {
       res.status(500).json({ error: 'Failed to delete video' });
+    }
+  });
+
+  // 4b. Jharkhand Shop Owner Ads API (Only Jharkhand State, ₹300/Month Plan, Manual Create/Update)
+  app.get('/api/shop-ads', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const ads = readStoredShopAds().sort((a, b) => (b.updatedAtMs ?? 0) - (a.updatedAtMs ?? 0));
+    res.json({ ads });
+  });
+
+  app.post('/api/shop-ads', (req: Request, res: Response) => {
+    try {
+      const incoming = req.body as Partial<StoredShopAdRecord> | null;
+      if (!incoming || typeof incoming !== 'object' || !incoming.id || !incoming.shopName) {
+        res.status(400).json({ error: 'Missing required shop ad fields' });
+        return;
+      }
+      if (String(incoming.state || 'Jharkhand').trim().toLowerCase() !== 'jharkhand') {
+        res.status(400).json({ error: 'Only Jharkhand state shops are permitted' });
+        return;
+      }
+
+      const safeId = sanitizeId(incoming.id);
+      const list = readStoredShopAds();
+      const existing = list.find((a) => a.id === safeId);
+
+      const safeImageUrl = persistBase64ThumbnailIfNeeded(
+        safeId,
+        String(incoming.imageUrl || existing?.imageUrl || '')
+      );
+
+      const record: StoredShopAdRecord = {
+        id: safeId,
+        uniqueShopId: String(incoming.uniqueShopId || existing?.uniqueShopId || `JH-SHOP-${Date.now().toString().slice(-4)}`).trim().slice(0, 32),
+        shopName: String(incoming.shopName).trim().slice(0, 100),
+        ownerName: String(incoming.ownerName || 'Shop Owner').trim().slice(0, 80),
+        ownerEmail: String(incoming.ownerEmail || '').trim().slice(0, 120),
+        ownerUid: String(incoming.ownerUid || existing?.ownerUid || '').trim().slice(0, 128),
+        ownerUniqueId: String(incoming.ownerUniqueId || existing?.ownerUniqueId || '').trim().slice(0, 32),
+        category: String(incoming.category || 'Other Local Shop').trim().slice(0, 60),
+        state: 'Jharkhand',
+        district: String(incoming.district || 'Ranchi').trim().slice(0, 60),
+        address: String(incoming.address || '').trim().slice(0, 220),
+        offerTitle: String(incoming.offerTitle || '').trim().slice(0, 140),
+        offerDetails: String(incoming.offerDetails || '').trim().slice(0, 500),
+        priceText: String(incoming.priceText || 'Best Local Price').trim().slice(0, 60),
+        shopPhone: String(incoming.shopPhone || '').replace(/[^\d+\s-]/g, '').trim().slice(0, 20),
+        imageUrl: safeImageUrl,
+        monthlyFeeInr: 300,
+        planStatus: incoming.planStatus === 'active' ? 'active' : 'pending_payment',
+        createdAt: existing?.createdAt || String(incoming.createdAt || 'Today').slice(0, 40),
+        updatedAt: String(incoming.updatedAt || 'Just now').slice(0, 40),
+        updatedAtMs: Date.now(),
+      };
+
+      const nextList = [record, ...list.filter((a) => a.id !== safeId)].slice(0, 150);
+      writeStoredShopAds(nextList);
+      res.json({ ok: true, ad: record });
+    } catch (err) {
+      console.error('Save shop ad failed:', err);
+      res.status(500).json({ error: 'Failed to save shop ad' });
+    }
+  });
+
+  app.delete('/api/shop-ads/:id', (req: Request, res: Response) => {
+    try {
+      const safeId = sanitizeId(String(req.params.id || ''));
+      const list = readStoredShopAds();
+      writeStoredShopAds(list.filter((a) => a.id !== safeId));
+      try {
+        const files = fs.readdirSync(UPLOADS_DIR);
+        for (const f of files) {
+          if (f.startsWith(`${safeId}-thumb.`)) {
+            fs.unlinkSync(path.join(UPLOADS_DIR, f));
+          }
+        }
+      } catch {
+        // Ignore cleanup errors
+      }
+      res.json({ ok: true });
+    } catch {
+      res.status(500).json({ error: 'Failed to delete shop ad' });
     }
   });
 

@@ -39,20 +39,24 @@ import {
   signOutUser,
 } from './firebase';
 import { useImmersiveTouch } from './hooks/useImmersiveTouch';
+import { DEFAULT_JHARKHAND_SHOP_ADS } from './data/jharkhandShops';
 import {
   addCommentToCloud,
   createChannelInCloud,
+  deleteShopAdFromCloud,
   deleteVideoInCloud,
   moderateVideoInCloud,
   publishVideoToCloud,
   saveAppSettingsToCloud,
   saveClaimedOfferToCloud,
   saveGiveawayInCloud,
+  saveShopAdToCloud,
   saveUserProfileToCloud,
   subscribeAppSettings,
   subscribeGiveaways,
   subscribePublicChannels,
   subscribePublicVideos,
+  subscribeShopAds,
   subscribeUserChannelContacts,
   subscribeUserClaimedOffers,
   subscribeUserProfile,
@@ -61,6 +65,11 @@ import {
   updateChannelModerationInCloud,
   updateVideoLikeInCloud,
 } from './services/firestoreService';
+import {
+  deleteShopAdFromServer,
+  fetchServerShopAds,
+  saveShopAdToServer,
+} from './services/shopAdsApi';
 import {
   deletePublishedMediaBlob,
   deletePublishedVideoRecord,
@@ -102,6 +111,7 @@ import {
   GiveawayRecord,
   LocalAd,
   ModerationStatus,
+  ShopAdItem,
   TabId,
   VideoItem,
   WeatherState,
@@ -121,6 +131,7 @@ const STORAGE_KEYS = {
   appSettings: 'darshandhana_app_settings_v1',
   uploadedVideos: 'darshandhana_uploaded_videos_v1',
   videoMusic: 'darshandhana_video_music_v1',
+  shopAds: 'darshandhana_shop_ads_v1',
 } as const;
 
 function readJson<T>(key: string, fallback: T): T {
@@ -257,6 +268,11 @@ export default function App() {
     readJson<GiveawayRecord[]>(STORAGE_KEYS.giveaways, [])
   );
   const [cloudGiveaways, setCloudGiveaways] = useState<GiveawayRecord[]>([]);
+  const [localShopAds, setLocalShopAds] = useState<ShopAdItem[]>(() =>
+    readJson<ShopAdItem[]>(STORAGE_KEYS.shopAds, [])
+  );
+  const [serverShopAds, setServerShopAds] = useState<ShopAdItem[]>([]);
+  const [cloudShopAds, setCloudShopAds] = useState<ShopAdItem[]>([]);
   const [appSettings, setAppSettings] = useState<AppSettings>(() => ({
     ...DEFAULT_APP_SETTINGS,
     ...readJson<Partial<AppSettings>>(STORAGE_KEYS.appSettings, {}),
@@ -266,9 +282,13 @@ export default function App() {
   const skipNextProfileSyncRef = useRef<boolean>(false);
   const profileHydratedRef = useRef<boolean>(false);
 
-  // Hydrate phone-uploaded videos from free built-in server (/api/published-videos) + IndexedDB on load
+  // Hydrate phone-uploaded videos & Jharkhand shop ads from free built-in server + IndexedDB on load
   useEffect(() => {
     let active = true;
+    void fetchServerShopAds().then((remoteShops) => {
+      if (!active || remoteShops.length === 0) return;
+      setServerShopAds(remoteShops);
+    });
     void fetchServerPublishedVideos().then((remoteList) => {
       if (!active || remoteList.length === 0) return;
       setServerVideos(remoteList);
@@ -783,10 +803,16 @@ export default function App() {
       () => {}
     );
 
+    const unsubShopAds = subscribeShopAds(
+      (items) => setCloudShopAds(items),
+      () => {}
+    );
+
     return () => {
       unsubChannels();
       unsubGiveaways();
       unsubAppSettings();
+      unsubShopAds();
     };
   }, [authReady, firestoreOnline, authUser?.uid, isFirebaseOwner]);
 
@@ -1299,6 +1325,90 @@ export default function App() {
       showToast('Sign out failed');
     }
   }, [showToast]);
+
+  const mergedShopAds = useMemo<ShopAdItem[]>(() => {
+    const map = new Map<string, ShopAdItem>();
+    for (const ad of DEFAULT_JHARKHAND_SHOP_ADS) map.set(ad.id, ad);
+    for (const ad of serverShopAds) map.set(ad.id, ad);
+    for (const ad of cloudShopAds) map.set(ad.id, ad);
+    for (const ad of localShopAds) {
+      const prev = map.get(ad.id);
+      if (!prev || (ad.updatedAtMs ?? 0) >= (prev.updatedAtMs ?? 0)) {
+        map.set(ad.id, ad);
+      }
+    }
+    return Array.from(map.values())
+      .filter((a) => a.state === 'Jharkhand')
+      .sort((a, b) => (b.updatedAtMs ?? 0) - (a.updatedAtMs ?? 0));
+  }, [localShopAds, serverShopAds, cloudShopAds]);
+
+  const handleSaveShopAd = useCallback(
+    async (ad: ShopAdItem, isEdit: boolean) => {
+      setLocalShopAds((prev) => {
+        const next = [ad, ...prev.filter((item) => item.id !== ad.id)];
+        try {
+          window.localStorage.setItem(STORAGE_KEYS.shopAds, JSON.stringify(next.slice(0, 60)));
+        } catch {
+          // Ignore storage quota errors
+        }
+        return next;
+      });
+      setServerShopAds((prev) => [ad, ...prev.filter((item) => item.id !== ad.id)]);
+
+      showToast(
+        isEdit
+          ? `Shop Ad manually update ho gaya! (${ad.uniqueShopId})`
+          : `Shop Ad live ho gaya! Unique ID: ${ad.uniqueShopId}`
+      );
+
+      const savedRemote = await saveShopAdToServer(ad);
+      const finalAd = savedRemote ?? ad;
+      if (savedRemote) {
+        setServerShopAds((prev) => [savedRemote, ...prev.filter((item) => item.id !== savedRemote.id)]);
+      }
+      if (authUser?.uid) {
+        void saveShopAdToCloud(authUser.uid, finalAd);
+      }
+    },
+    [authUser?.uid, showToast]
+  );
+
+  const handleDeleteShopAd = useCallback(
+    async (adId: string) => {
+      setLocalShopAds((prev) => {
+        const next = prev.filter((item) => item.id !== adId);
+        try {
+          window.localStorage.setItem(STORAGE_KEYS.shopAds, JSON.stringify(next));
+        } catch {
+          // Ignore
+        }
+        return next;
+      });
+      setServerShopAds((prev) => prev.filter((item) => item.id !== adId));
+      setCloudShopAds((prev) => prev.filter((item) => item.id !== adId));
+      showToast('Shop Ad delete kar diya gaya.');
+      void deleteShopAdFromServer(adId);
+      if (authUser?.uid) {
+        void deleteShopAdFromCloud(adId);
+      }
+    },
+    [authUser?.uid, showToast]
+  );
+
+  const handleToggleShopPlanStatus = useCallback(
+    async (ad: ShopAdItem) => {
+      const nextStatus: ShopAdItem['planStatus'] =
+        ad.planStatus === 'active' ? 'pending_payment' : 'active';
+      const updated: ShopAdItem = {
+        ...ad,
+        planStatus: nextStatus,
+        updatedAt: nextStatus === 'active' ? 'Active Plan' : 'Pending Payment',
+        updatedAtMs: Date.now(),
+      };
+      await handleSaveShopAd(updated, true);
+    },
+    [handleSaveShopAd]
+  );
 
   const handleToggleLike = useCallback(
     (videoId: string) => {
@@ -2419,7 +2529,13 @@ export default function App() {
             ads={LOCAL_ADS}
             city={weather.city}
             selectedCategory={selectedCategory}
-            onSelectCategory={handleSelectCategory}
+            onSelectCategory={(cat) => {
+              if (cat === 'Jharkhand Shops') {
+                handleSelectTab('shop');
+              } else {
+                handleSelectCategory(cat);
+              }
+            }}
             likedIds={likedIds}
             subscribedHandles={subscribedHandles}
             savedIds={savedIds}
@@ -2449,6 +2565,8 @@ export default function App() {
             onOpenChannel={handleOpenChannel}
             onOpenGiveaway={() => handleSelectTab('shop')}
             onDeleteVideo={handleDeleteVideo}
+            shopAds={mergedShopAds}
+            onOpenShopSection={() => handleSelectTab('shop')}
           />
         ) : activeTab === 'shorts' ? (
           <ShortsFeed
@@ -2493,14 +2611,32 @@ export default function App() {
         ) : activeTab === 'shop' ? (
           <ShopView
             ads={LOCAL_ADS}
+            shopAds={mergedShopAds}
             city={weather.city}
             coins={coins}
             videos={approvedVideos}
             claimedOffers={claimedOffers}
             giveawayHistory={giveawayHistory}
+            authUser={
+              authUser
+                ? {
+                    uid: authUser.uid,
+                    displayName: authUser.displayName,
+                    email: authUser.email,
+                    photoURL: authUser.photoURL,
+                  }
+                : null
+            }
+            isOwnerAuthenticated={isOwnerAuthenticated}
+            onSignIn={handleSignIn}
+            onSignOut={handleSignOut}
+            onSaveShopAd={handleSaveShopAd}
+            onDeleteShopAd={handleDeleteShopAd}
+            onToggleShopPlanStatus={handleToggleShopPlanStatus}
             onClaimOffer={handleClaimOffer}
             onOpenWeather={() => setWeatherModalOpen(true)}
             onOpenChannel={handleOpenChannel}
+            onToast={showToast}
           />
         ) : activeTab === 'owner' && isOwnerAuthenticated ? (
           <OwnerPanel

@@ -14,7 +14,13 @@ import {
   VolumeX,
   XCircle,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  KIDS_50_LESSONS,
+  KIDS_SUBJECT_TABS,
+  KidsLesson50,
+  KidsSubjectId,
+} from '../data/kidsLessons50';
 
 type DualLang = 'hi' | 'en';
 
@@ -33,26 +39,6 @@ interface DocumentaryItem {
   factsEn: string[];
 }
 
-interface KidsQuizLesson {
-  id: string;
-  badge: string;
-  titleHi: string;
-  titleEn: string;
-  thumbnail: string;
-  videoUrl: string;
-  learnFactHi: string;
-  learnFactEn: string;
-  questionHi: string;
-  questionEn: string;
-  options: Array<{
-    key: 'A' | 'B' | 'C' | 'D';
-    textHi: string;
-    textEn: string;
-    isCorrect: boolean;
-  }>;
-  explainHi: string;
-  explainEn: string;
-}
 
 const DUAL_LANGUAGE_DOCUMENTARIES: DocumentaryItem[] = [
   {
@@ -189,7 +175,7 @@ const DUAL_LANGUAGE_DOCUMENTARIES: DocumentaryItem[] = [
     duration: 'HD Free',
     sourceLabel: 'Pixabay Free Video',
     thumbnail: 'https://cdn.pixabay.com/photo/2015/06/19/21/24/avenue-815297_640.jpg',
-    videoUrl: 'https://cdn.pixabay.com/video/2020/05/25/40130-424930032_small.mp4',
+    videoUrl: 'https://cdn.pixabay.com/video/2020/01/18/31377-386628887_small.mp4',
     narrationHi:
       'जंगल हमारी धरती के फेफड़े हैं। पेड़ कार्बन डाइऑक्साइड सोखते हैं और शुद्ध ऑक्सीजन छोड़ते हैं। एक बड़ा पेड़ साल भर में कई लोगों के लिए पर्याप्त ऑक्सीजन बनाता है और बारिश के पानी को ज़मीन के भीतर सहेज कर नदियों को जीवित रखता है।',
     narrationEn:
@@ -207,134 +193,6 @@ const DUAL_LANGUAGE_DOCUMENTARIES: DocumentaryItem[] = [
   },
 ];
 
-const KIDS_QUIZ_LESSONS: KidsQuizLesson[] = [
-  {
-    id: 'kids-elephant',
-    badge: 'Animals · जानवर',
-    titleHi: 'हाथी के बारे में सीखें (Elephant Lesson)',
-    titleEn: 'Learn About Elephants (Wild Animals)',
-    thumbnail: 'https://cdn.pixabay.com/photo/2016/11/14/04/45/elephant-1822636_640.jpg',
-    videoUrl: 'https://cdn.pixabay.com/video/2019/05/06/23355-334950213_small.mp4',
-    learnFactHi: 'हाथी ज़मीन पर रहने वाला सबसे बड़ा जानवर है। यह अपनी लंबी सूंड से पानी पीता है और खाना खाता है।',
-    learnFactEn: 'The Elephant is the largest animal living on land. It uses its long trunk to drink water and pick food.',
-    questionHi: 'ज़मीन (Land) पर रहने वाला सबसे बड़ा जानवर कौन सा है?',
-    questionEn: 'Which is the largest animal living on land?',
-    options: [
-      { key: 'A', textHi: 'शेर (Lion)', textEn: 'Lion', isCorrect: false },
-      { key: 'B', textHi: 'हाथी (Elephant)', textEn: 'Elephant', isCorrect: true },
-      { key: 'C', textHi: 'हिरण (Deer)', textEn: 'Deer', isCorrect: false },
-      { key: 'D', textHi: 'खरगोश (Rabbit)', textEn: 'Rabbit', isCorrect: false },
-    ],
-    explainHi: 'शाबाश! हाथी (Elephant) ज़मीन पर रहने वाला सबसे बड़ा जानवर है।',
-    explainEn: 'Great job! The Elephant is the largest land animal on Earth.',
-  },
-  {
-    id: 'kids-earth',
-    badge: 'Space · अंतरिक्ष',
-    titleHi: 'हमारी नीली पृथ्वी (Blue Planet Earth)',
-    titleEn: 'Our Blue Planet Earth (Space Lesson)',
-    thumbnail:
-      'https://images-assets.nasa.gov/video/NHQ_2019_0626_Earth%20Views%20from%20the%20ISS/NHQ_2019_0626_Earth%20Views%20from%20the%20ISS~large.jpg',
-    videoUrl:
-      'https://images-assets.nasa.gov/video/NHQ_2019_0626_Earth%20Views%20from%20the%20ISS/NHQ_2019_0626_Earth%20Views%20from%20the%20ISS~medium.mp4',
-    learnFactHi: 'पृथ्वी पर बहुत ज़्यादा पानी (महासागर) होने के कारण यह अंतरिक्ष से नीली दिखाई देती है।',
-    learnFactEn: 'Earth looks blue from space because most of its surface is covered with oceans and water.',
-    questionHi: 'किस ग्रह को "नीला ग्रह" (Blue Planet) कहा जाता है?',
-    questionEn: 'Which planet is called the "Blue Planet"?',
-    options: [
-      { key: 'A', textHi: 'मंगल ग्रह (Mars)', textEn: 'Mars', isCorrect: false },
-      { key: 'B', textHi: 'शनि ग्रह (Saturn)', textEn: 'Saturn', isCorrect: false },
-      { key: 'C', textHi: 'पृथ्वी (Earth)', textEn: 'Earth', isCorrect: true },
-      { key: 'D', textHi: 'बुध ग्रह (Mercury)', textEn: 'Mercury', isCorrect: false },
-    ],
-    explainHi: 'बिल्कुल सही! पृथ्वी (Earth) को पानी के कारण "नीला ग्रह" कहते हैं।',
-    explainEn: 'Correct! Earth is called the Blue Planet because of its vast blue oceans.',
-  },
-  {
-    id: 'kids-saturn',
-    badge: 'Planets · ग्रह',
-    titleHi: 'छल्लों वाला ग्रह शनि (Rings of Saturn)',
-    titleEn: 'Saturn & Its Beautiful Rings',
-    thumbnail:
-      'https://images-assets.nasa.gov/video/GSFC_20170912_Cassini_m12709_CIRS_Long/GSFC_20170912_Cassini_m12709_CIRS_Long~large.jpg',
-    videoUrl:
-      'https://images-assets.nasa.gov/video/GSFC_20170912_Cassini_m12709_CIRS_Long/GSFC_20170912_Cassini_m12709_CIRS_Long~medium.mp4',
-    learnFactHi: 'शनि ग्रह (Saturn) के चारों ओर बर्फ और चट्टानों के सुंदर चमकदार छल्ले (Rings) होते हैं।',
-    learnFactEn: 'Saturn is famous for its bright, giant rings made of ice and rock particles.',
-    questionHi: 'किस ग्रह के चारों ओर सबसे सुंदर और बड़े छल्ले (Rings) होते हैं?',
-    questionEn: 'Which planet is famous for its big bright rings?',
-    options: [
-      { key: 'A', textHi: 'शनि ग्रह (Saturn)', textEn: 'Saturn', isCorrect: true },
-      { key: 'B', textHi: 'शुक्र ग्रह (Venus)', textEn: 'Venus', isCorrect: false },
-      { key: 'C', textHi: 'मंगल ग्रह (Mars)', textEn: 'Mars', isCorrect: false },
-      { key: 'D', textHi: 'पृथ्वी (Earth)', textEn: 'Earth', isCorrect: false },
-    ],
-    explainHi: 'वाह! शनि ग्रह (Saturn) अपने सुंदर छल्लों के लिए जाना जाता है।',
-    explainEn: 'Awesome! Saturn is famous for its dazzling rings of ice and rock.',
-  },
-  {
-    id: 'kids-trees',
-    badge: 'Nature · प्रकृति',
-    titleHi: 'पेड़ हमें क्या देते हैं? (Trees & Oxygen)',
-    titleEn: 'What Do Green Trees Give Us?',
-    thumbnail: 'https://cdn.pixabay.com/photo/2015/06/19/21/24/avenue-815297_640.jpg',
-    videoUrl: 'https://cdn.pixabay.com/video/2020/05/25/40130-424930032_small.mp4',
-    learnFactHi: 'हरे पेड़ धूप और पानी की मदद से हमें साँस लेने के लिए शुद्ध ऑक्सीजन (Oxygen) देते हैं।',
-    learnFactEn: 'Green trees use sunlight and water to give us fresh Oxygen to breathe.',
-    questionHi: 'पेड़ हमें साँस लेने के लिए कौन सी गैस देते हैं?',
-    questionEn: 'Which gas do green trees give us to breathe?',
-    options: [
-      { key: 'A', textHi: 'धुआँ (Smoke)', textEn: 'Smoke', isCorrect: false },
-      { key: 'B', textHi: 'हीलियम (Helium)', textEn: 'Helium', isCorrect: false },
-      { key: 'C', textHi: 'पेट्रोल (Petrol)', textEn: 'Petrol', isCorrect: false },
-      { key: 'D', textHi: 'ऑक्सीजन (Oxygen)', textEn: 'Oxygen', isCorrect: true },
-    ],
-    explainHi: 'सही जवाब! पेड़ हमें शुद्ध ऑक्सीजन (Oxygen) देते हैं। हमें पेड़ लगाने चाहिए!',
-    explainEn: 'Correct! Trees give us fresh Oxygen to breathe. Always plant more trees!',
-  },
-  {
-    id: 'kids-sun',
-    badge: 'Solar System · सूर्य',
-    titleHi: 'सूरज क्या है? (Our Bright Sun)',
-    titleEn: 'What Is The Sun? (Stars Lesson)',
-    thumbnail:
-      'https://images-assets.nasa.gov/video/GSFC_20160426_SDO_m12224_SolarFlare_4K/GSFC_20160426_SDO_m12224_SolarFlare_4K~large.jpg',
-    videoUrl:
-      'https://images-assets.nasa.gov/video/GSFC_20160426_SDO_m12224_SolarFlare_4K/GSFC_20160426_SDO_m12224_SolarFlare_4K~medium.mp4',
-    learnFactHi: 'सूरज एक बहुत बड़ा और गर्म तारा (Star) है जो हमें रोज़ रोशनी और गर्मी देता है।',
-    learnFactEn: 'The Sun is actually a giant glowing Star that gives us light and warmth every day.',
-    questionHi: 'सूरज (Sun) असल में क्या है?',
-    questionEn: 'What is the Sun actually?',
-    options: [
-      { key: 'A', textHi: 'एक तारा (A Star)', textEn: 'A Star', isCorrect: true },
-      { key: 'B', textHi: 'एक चाँद (A Moon)', textEn: 'A Moon', isCorrect: false },
-      { key: 'C', textHi: 'एक बादल (A Cloud)', textEn: 'A Cloud', isCorrect: false },
-      { key: 'D', textHi: 'एक पहाड़ (A Mountain)', textEn: 'A Mountain', isCorrect: false },
-    ],
-    explainHi: 'बहुत बढ़िया! सूरज (Sun) पृथ्वी के सबसे पास वाला एक तारा (Star) है।',
-    explainEn: 'Super! The Sun is the closest Star to our planet Earth.',
-  },
-  {
-    id: 'kids-water',
-    badge: 'Water · जल चक्र',
-    titleHi: 'झरना और पानी का महत्व (Water Lesson)',
-    titleEn: 'Waterfalls & Saving Water',
-    thumbnail: 'https://cdn.pixabay.com/photo/2017/05/09/03/46/alberta-2297204_640.jpg',
-    videoUrl: 'https://cdn.pixabay.com/video/2020/01/18/31377-386628887_small.mp4',
-    learnFactHi: 'पानी का रासायनिक सूत्र H2O होता है। बादलों से बारिश होकर नदियाँ और झरने भरते हैं।',
-    learnFactEn: 'Water is written as H2O in science. Rain from clouds fills our rivers and waterfalls.',
-    questionHi: 'विज्ञान में पानी (Water) का सूत्र क्या होता है?',
-    questionEn: 'What is the science formula for Water?',
-    options: [
-      { key: 'A', textHi: 'CO2', textEn: 'CO2', isCorrect: false },
-      { key: 'B', textHi: 'H2O', textEn: 'H2O', isCorrect: true },
-      { key: 'C', textHi: 'O2', textEn: 'O2', isCorrect: false },
-      { key: 'D', textHi: 'NaCl', textEn: 'NaCl', isCorrect: false },
-    ],
-    explainHi: 'शाबाश! पानी का विज्ञान सूत्र H2O (हाइड्रोजन और ऑक्सीजन) होता है।',
-    explainEn: 'Yay! Water is H2O — made of Hydrogen and Oxygen.',
-  },
-];
 
 function playQuizChime(correct: boolean) {
   try {
@@ -624,9 +482,28 @@ export function DocumentaryView({ onToast }: { onToast?: (msg: string) => void }
   );
 }
 
+function speakTextAloud(
+  text: string,
+  lang: DualLang,
+  onStart?: () => void,
+  onEnd?: () => void
+) {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  window.speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = lang === 'hi' ? 'hi-IN' : 'en-US';
+  u.rate = 0.92;
+  u.onstart = () => onStart?.();
+  u.onend = () => onEnd?.();
+  u.onerror = () => onEnd?.();
+  window.speechSynthesis.speak(u);
+}
+
 export function KidsLearningView({ onToast }: { onToast?: (msg: string) => void }) {
   const [lang, setLang] = useState<DualLang>('hi');
-  const [lessonIndex, setLessonIndex] = useState(0);
+  const [subject, setSubject] = useState<KidsSubjectId>('all');
+  const [voiceEnabled, setVoiceEnabled] = useState(true);
+  const [activeLessonId, setActiveLessonId] = useState<string>(KIDS_50_LESSONS[0].id);
   const [selectedAnswers, setSelectedAnswers] = useState<Record<string, 'A' | 'B' | 'C' | 'D'>>({});
   const [speaking, setSpeaking] = useState(false);
 
@@ -638,73 +515,132 @@ export function KidsLearningView({ onToast }: { onToast?: (msg: string) => void 
     };
   }, []);
 
-  const currentLesson = KIDS_QUIZ_LESSONS[lessonIndex % KIDS_QUIZ_LESSONS.length];
+  const subjectLessons = useMemo(
+    () =>
+      subject === 'all'
+        ? KIDS_50_LESSONS
+        : KIDS_50_LESSONS.filter((lesson) => lesson.subject === subject),
+    [subject]
+  );
+
+  const currentIdx = Math.max(
+    0,
+    subjectLessons.findIndex((l) => l.id === activeLessonId)
+  );
+  const currentLesson: KidsLesson50 = subjectLessons[currentIdx] ?? subjectLessons[0];
   const chosenKey = selectedAnswers[currentLesson.id] ?? null;
   const chosenOpt = currentLesson.options.find((o) => o.key === chosenKey) ?? null;
+  const correctOpt = currentLesson.options.find((o) => o.isCorrect) ?? currentLesson.options[0];
 
-  const totalScore = KIDS_QUIZ_LESSONS.reduce((acc, lesson) => {
+  const totalScore = KIDS_50_LESSONS.reduce((acc, lesson) => {
     const ans = selectedAnswers[lesson.id];
     const ok = lesson.options.find((o) => o.key === ans)?.isCorrect;
     return acc + (ok ? 1 : 0);
   }, 0);
 
-  const handleSelectOption = (key: 'A' | 'B' | 'C' | 'D', isCorrect: boolean) => {
-    if (chosenKey) return; // Lock answer once picked so 1 option tick stays clear
-    setSelectedAnswers((prev) => ({ ...prev, [currentLesson.id]: key }));
-    playQuizChime(isCorrect);
-    onToast?.(
-      isCorrect
-        ? lang === 'hi'
-          ? 'शाबाश! बिल्कुल सही जवाब ✓ (+1 Star)'
-          : 'Great job! Correct answer ✓ (+1 Star)'
-        : lang === 'hi'
-          ? 'सही उत्तर हरे Tick (✓) में दिखाया गया है!'
-          : 'The right answer is marked with a Green Tick (✓)!'
+  const speakLessonFull = (lesson: KidsLesson50) => {
+    const optionsSpoken = lesson.options
+      .map((o) => `${o.key}: ${lang === 'hi' ? o.textHi : o.textEn}`)
+      .join('. ');
+    const text =
+      lang === 'hi'
+        ? `पाठ ${lesson.lessonNumber}. ${lesson.learnFactHi} सवाल है: ${lesson.questionHi} आपके विकल्प हैं: ${optionsSpoken}`
+        : `Lesson ${lesson.lessonNumber}. ${lesson.learnFactEn} Question: ${lesson.questionEn} Options are: ${optionsSpoken}`;
+    speakTextAloud(
+      text,
+      lang,
+      () => setSpeaking(true),
+      () => setSpeaking(false)
     );
   };
 
-  const handleSpeakLesson = () => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  const handleToggleSpeakLesson = () => {
     if (speaking) {
-      window.speechSynthesis.cancel();
+      window.speechSynthesis?.cancel();
       setSpeaking(false);
       return;
     }
-    window.speechSynthesis.cancel();
-    const text =
-      lang === 'hi'
-        ? `${currentLesson.learnFactHi} सवाल है: ${currentLesson.questionHi}`
-        : `${currentLesson.learnFactEn} Question: ${currentLesson.questionEn}`;
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = lang === 'hi' ? 'hi-IN' : 'en-US';
-    u.rate = 0.9;
-    u.onend = () => setSpeaking(false);
-    u.onerror = () => setSpeaking(false);
-    setSpeaking(true);
-    window.speechSynthesis.speak(u);
+    speakLessonFull(currentLesson);
+  };
+
+  const handleSelectOption = (key: 'A' | 'B' | 'C' | 'D', isCorrect: boolean) => {
+    if (chosenKey) return;
+    setSelectedAnswers((prev) => ({ ...prev, [currentLesson.id]: key }));
+    playQuizChime(isCorrect);
+
+    if (voiceEnabled) {
+      const verdictText = isCorrect
+        ? lang === 'hi'
+          ? `शाबाश! बिल्कुल सही जवाब, राइट आंसर! ${currentLesson.explainHi}`
+          : `Awesome! Right Answer! ${currentLesson.explainEn}`
+        : lang === 'hi'
+          ? `ओह! यह गलत जवाब है, रॉन्ग आंसर! सही जवाब है विकल्प ${correctOpt.key}, ${correctOpt.textHi}। ${currentLesson.explainHi}`
+          : `Oops! Wrong Answer! The right answer is option ${correctOpt.key}, ${correctOpt.textEn}. ${currentLesson.explainEn}`;
+
+      window.setTimeout(() => {
+        speakTextAloud(
+          verdictText,
+          lang,
+          () => setSpeaking(true),
+          () => setSpeaking(false)
+        );
+      }, 220);
+    }
+
+    onToast?.(
+      isCorrect
+        ? lang === 'hi'
+          ? 'शाबाश! सही जवाब (Right Answer) ✓ (+1 Star)'
+          : 'Awesome! Right Answer ✓ (+1 Star)'
+        : lang === 'hi'
+          ? `गलत जवाब (Wrong Answer) ✗ — सही जवाब: ${correctOpt.key}. ${correctOpt.textHi}`
+          : `Wrong Answer ✗ — Right Answer: ${correctOpt.key}. ${correctOpt.textEn}`
+    );
+  };
+
+  const handleRetryCurrent = () => {
+    window.speechSynthesis?.cancel();
+    setSpeaking(false);
+    setSelectedAnswers((prev) => {
+      const next = { ...prev };
+      delete next[currentLesson.id];
+      return next;
+    });
+  };
+
+  const handleGoLesson = (lesson: KidsLesson50) => {
+    window.speechSynthesis?.cancel();
+    setSpeaking(false);
+    setActiveLessonId(lesson.id);
+    if (voiceEnabled) {
+      window.setTimeout(() => speakLessonFull(lesson), 180);
+    }
   };
 
   const handleResetQuiz = () => {
+    window.speechSynthesis?.cancel();
+    setSpeaking(false);
     setSelectedAnswers({});
-    setLessonIndex(0);
-    onToast?.('Kids Learning Quiz reset ho gaya — fir se kheliye!');
+    setSubject('all');
+    setActiveLessonId(KIDS_50_LESSONS[0].id);
+    onToast?.('Saare 50 Kids Learning Lessons reset ho gaye — fir se kheliye!');
   };
 
   return (
     <div className="space-y-4 pb-8">
-      {/* Fun Kids Header */}
+      {/* Fun Kids 50-Lesson Header */}
       <div className="rounded-3xl bg-gradient-to-br from-[#2E1065] via-[#4C1D95] to-[#1E1B4B] border border-fuchsia-400/35 p-4 sm:p-5 shadow-lg">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2 text-amber-300 text-[11px] font-extrabold uppercase tracking-wider">
               <GraduationCap className="w-4 h-4" />
-              <span>Kids Learning · 4 Option · 1 Tick (✓) Quiz · Free &amp; No Copyright</span>
+              <span>50 Learning Lessons · All Subjects · बोलने वाला (Right / Wrong Voice)</span>
             </div>
             <h1 className="text-xl sm:text-2xl font-display font-extrabold text-white mt-1">
-              बच्चों के लिए Learning Video + 4 Option Quiz
+              बच्चों के 50 बोलने वाले Learning Lessons (हर Subject से)
             </h1>
             <p className="text-xs text-purple-100/80 mt-1">
-              Video dekhein, fact sunein aur 4 options mein se 1 sahi jawab par Tick (✓) lagayein!
+              Image देखें, Sunien से सवाल सुनें और 4 Options में से सही चुनें — ऐप खुद बोलकर बताएगा Right या Wrong!
             </p>
           </div>
 
@@ -712,15 +648,27 @@ export function KidsLearningView({ onToast }: { onToast?: (msg: string) => void 
             <div className="px-3.5 py-1.5 rounded-xl bg-amber-400/20 border border-amber-300/50 text-amber-200 text-xs font-extrabold flex items-center gap-1.5">
               <Star className="w-4 h-4 fill-amber-300 text-amber-300" />
               <span>
-                Score: {totalScore} / {KIDS_QUIZ_LESSONS.length}
+                Score: {totalScore} / {KIDS_50_LESSONS.length}
               </span>
             </div>
+            <button
+              type="button"
+              onClick={() => setVoiceEnabled((v) => !v)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer border ${
+                voiceEnabled
+                  ? 'bg-emerald-500/25 border-emerald-400/50 text-emerald-200'
+                  : 'bg-white/10 border-white/15 text-white/75'
+              }`}
+            >
+              {voiceEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+              <span>बोलना: {voiceEnabled ? 'ON' : 'OFF'}</span>
+            </button>
             <button
               type="button"
               onClick={() => setLang((p) => (p === 'hi' ? 'en' : 'hi'))}
               className="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-extrabold cursor-pointer"
             >
-              {lang === 'hi' ? 'हिंदी + Eng' : 'English'}
+              {lang === 'hi' ? 'हिंदी' : 'English'}
             </button>
             <button
               type="button"
@@ -732,27 +680,49 @@ export function KidsLearningView({ onToast }: { onToast?: (msg: string) => void 
             </button>
           </div>
         </div>
+
+        {/* Subject Category Tabs */}
+        <div className="mt-3.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+          {KIDS_SUBJECT_TABS.map((s) => {
+            const active = subject === s.id;
+            return (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => {
+                  setSubject(s.id);
+                  const first =
+                    s.id === 'all'
+                      ? KIDS_50_LESSONS[0]
+                      : KIDS_50_LESSONS.find((l) => l.subject === s.id) ?? KIDS_50_LESSONS[0];
+                  setActiveLessonId(first.id);
+                }}
+                className={`px-3 py-1.5 rounded-xl text-xs font-extrabold whitespace-nowrap cursor-pointer transition-all ${
+                  active
+                    ? 'bg-amber-400 text-slate-950 shadow'
+                    : 'bg-black/30 text-purple-100 hover:bg-black/45 border border-white/10'
+                }`}
+              >
+                {s.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      {/* Lesson Number Switcher */}
+      {/* Horizontal Scrollable Lesson Number Strip (Exact Screenshot Pill Style!) */}
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
-        {KIDS_QUIZ_LESSONS.map((lesson, idx) => {
+        {subjectLessons.map((lesson) => {
           const ans = selectedAnswers[lesson.id];
           const isSolved = Boolean(ans);
           const isRight = lesson.options.find((o) => o.key === ans)?.isCorrect;
-          const active = idx === lessonIndex;
+          const active = lesson.id === currentLesson.id;
           return (
             <button
               key={lesson.id}
               type="button"
-              onClick={() => {
-                if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-                  window.speechSynthesis.cancel();
-                }
-                setSpeaking(false);
-                setLessonIndex(idx);
-              }}
-              className={`px-3.5 py-2 rounded-xl text-xs font-extrabold whitespace-nowrap flex items-center gap-1.5 cursor-pointer transition-all ${
+              onClick={() => handleGoLesson(lesson)}
+              className={`px-3.5 py-2 rounded-xl text-xs font-extrabold whitespace-nowrap flex items-center gap-1.5 cursor-pointer transition-all shrink-0 ${
                 active
                   ? 'bg-amber-400 text-slate-950 shadow'
                   : isSolved
@@ -762,7 +732,7 @@ export function KidsLearningView({ onToast }: { onToast?: (msg: string) => void 
                     : 'bg-white/10 text-white/80 hover:bg-white/15'
               }`}
             >
-              <span>Lesson {idx + 1}</span>
+              <span>Lesson {lesson.lessonNumber}</span>
               {isSolved &&
                 (isRight ? (
                   <Check className="w-3.5 h-3.5" />
@@ -774,36 +744,48 @@ export function KidsLearningView({ onToast }: { onToast?: (msg: string) => void 
         })}
       </div>
 
-      {/* Active Kids Learning Video + 4-Option 1-Tick Quiz Card */}
+      {/* Main 2-Panel Kids Learning Image Card + 4-Option Bolne Wala Quiz (Matching User Screenshot!) */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
-        {/* Video Learning Panel */}
+        {/* Crisp Image Learning Card */}
         <div className="rounded-3xl overflow-hidden bg-[#171226] border border-purple-400/30 shadow-xl">
-          <div className="relative aspect-video bg-black">
-            <video
+          <div className="relative aspect-video bg-black overflow-hidden">
+            <img
               key={currentLesson.id}
-              src={currentLesson.videoUrl}
-              poster={currentLesson.thumbnail}
-              controls
-              playsInline
-              loop
+              src={currentLesson.imageUrl}
+              alt={currentLesson.titleEn}
+              referrerPolicy="no-referrer"
               className="w-full h-full object-cover"
             />
+            <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-black/25 pointer-events-none" />
+
             <span className="absolute top-3 left-3 px-2.5 py-1 rounded-lg bg-purple-950/85 border border-amber-400/40 text-[11px] font-extrabold text-amber-200">
               {currentLesson.badge}
             </span>
+
+            <span className="absolute top-3 right-3 px-2.5 py-1 rounded-lg bg-black/70 border border-white/15 text-[10px] font-extrabold text-white">
+              #{currentLesson.lessonNumber} / 50
+            </span>
+
+            {currentLesson.visualBanner && (
+              <div className="absolute inset-0 flex items-center justify-center pointer-events-none px-4">
+                <div className="px-5 py-2.5 rounded-2xl bg-black/75 backdrop-blur-sm border-2 border-amber-400/70 text-2xl sm:text-3xl font-display font-black text-amber-300 shadow-2xl">
+                  {currentLesson.visualBanner}
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="p-4 space-y-3">
             <div className="flex items-start justify-between gap-2">
-              <h2 className="text-base sm:text-lg font-display font-extrabold text-white">
+              <h2 className="text-base sm:text-lg font-display font-extrabold text-white leading-snug">
                 {lang === 'hi' ? currentLesson.titleHi : currentLesson.titleEn}
               </h2>
               <button
                 type="button"
-                onClick={handleSpeakLesson}
-                className="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold flex items-center gap-1.5 cursor-pointer shrink-0"
+                onClick={handleToggleSpeakLesson}
+                className="px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold flex items-center gap-1.5 cursor-pointer shrink-0 shadow"
               >
-                {speaking ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+                {speaking ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
                 <span>{speaking ? 'Stop' : 'Sunien'}</span>
               </button>
             </div>
@@ -818,20 +800,30 @@ export function KidsLearningView({ onToast }: { onToast?: (msg: string) => void 
           </div>
         </div>
 
-        {/* 4-Option 1-Tick Interactive Quiz Panel */}
+        {/* 4-Option 1-Tick Interactive Talking Quiz Card */}
         <div className="rounded-3xl bg-[#19132B] border border-amber-400/35 p-4 sm:p-5 shadow-xl space-y-4">
           <div className="flex items-center justify-between gap-2">
             <span className="px-2.5 py-1 rounded-lg bg-amber-400/20 text-amber-300 text-[11px] font-extrabold">
-              Question {lessonIndex + 1} of {KIDS_QUIZ_LESSONS.length}
+              Question {currentLesson.lessonNumber} of {KIDS_50_LESSONS.length}
             </span>
             <span className="text-[11px] font-bold text-purple-200/80">
               4 Options · 1 Correct Tick (✓)
             </span>
           </div>
 
-          <h3 className="text-base sm:text-lg font-display font-extrabold text-white leading-snug">
-            {lang === 'hi' ? currentLesson.questionHi : currentLesson.questionEn}
-          </h3>
+          <div className="flex items-start justify-between gap-2">
+            <h3 className="text-base sm:text-lg font-display font-extrabold text-white leading-snug">
+              {lang === 'hi' ? currentLesson.questionHi : currentLesson.questionEn}
+            </h3>
+            <button
+              type="button"
+              onClick={handleToggleSpeakLesson}
+              title="सवाल और ऑप्शन सुनें"
+              className="w-9 h-9 rounded-xl bg-white/10 hover:bg-amber-400 hover:text-slate-950 text-amber-300 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+            >
+              {speaking ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+            </button>
+          </div>
 
           <div className="space-y-2.5">
             {currentLesson.options.map((opt) => {
@@ -873,7 +865,6 @@ export function KidsLearningView({ onToast }: { onToast?: (msg: string) => void 
                     </span>
                   </div>
 
-                  {/* Tick box: turns into bold Green Tick ✓ for the 1 correct option! */}
                   <span
                     className={`w-7 h-7 rounded-full border-2 flex items-center justify-center shrink-0 ${
                       showGreenTick
@@ -898,25 +889,51 @@ export function KidsLearningView({ onToast }: { onToast?: (msg: string) => void 
 
           {chosenOpt && (
             <div
-              className={`rounded-2xl p-3.5 border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+              className={`rounded-2xl p-3.5 border space-y-2.5 ${
                 chosenOpt.isCorrect
-                  ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-100'
-                  : 'bg-amber-500/15 border-amber-400/50 text-amber-100'
+                  ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-100'
+                  : 'bg-rose-500/15 border-rose-400/50 text-rose-100'
               }`}
             >
               <div className="flex items-start gap-2.5">
                 <Award className="w-5 h-5 text-amber-300 shrink-0 mt-0.5" />
-                <p className="text-xs sm:text-sm font-bold leading-snug">
-                  {lang === 'hi' ? currentLesson.explainHi : currentLesson.explainEn}
-                </p>
+                <div className="space-y-0.5">
+                  <p className="text-xs font-extrabold uppercase tracking-wider text-amber-300">
+                    {chosenOpt.isCorrect
+                      ? lang === 'hi'
+                        ? '✓ सही जवाब (Right Answer!)'
+                        : '✓ Right Answer!'
+                      : lang === 'hi'
+                        ? '✗ गलत जवाब (Wrong Answer!)'
+                        : '✗ Wrong Answer!'}
+                  </p>
+                  <p className="text-xs sm:text-sm font-bold leading-snug text-white">
+                    {lang === 'hi' ? currentLesson.explainHi : currentLesson.explainEn}
+                  </p>
+                </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setLessonIndex((i) => (i + 1) % KIDS_QUIZ_LESSONS.length)}
-                className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold cursor-pointer shrink-0"
-              >
-                Next Lesson →
-              </button>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                {!chosenOpt.isCorrect && (
+                  <button
+                    type="button"
+                    onClick={handleRetryCurrent}
+                    className="px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-extrabold cursor-pointer"
+                  >
+                    Try Again
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextLesson = subjectLessons[(currentIdx + 1) % subjectLessons.length];
+                    handleGoLesson(nextLesson);
+                  }}
+                  className="ml-auto px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold cursor-pointer"
+                >
+                  Next Lesson →
+                </button>
+              </div>
             </div>
           )}
         </div>
@@ -927,7 +944,7 @@ export function KidsLearningView({ onToast }: { onToast?: (msg: string) => void 
 
 /**
  * Compact preview rendered inside Home -> 'All' so Dual-Language Documentaries
- * AND Kids Learning 4-Option 1-Tick Quiz also appear inside the unified All view!
+ * AND 50 Kids Learning Bolne Wala Quiz also appear inside the unified All view!
  */
 export function AllDocKidsShowcase({
   onOpenDocumentary,
@@ -939,7 +956,8 @@ export function AllDocKidsShowcase({
   onToast?: (msg: string) => void;
 }) {
   const [quickAnswer, setQuickAnswer] = useState<'A' | 'B' | 'C' | 'D' | null>(null);
-  const sampleLesson = KIDS_QUIZ_LESSONS[0];
+  const sampleLesson = KIDS_50_LESSONS[0];
+  const sampleCorrect = sampleLesson.options.find((o) => o.isCorrect) ?? sampleLesson.options[0];
 
   return (
     <div className="space-y-3 px-3 py-3 bg-[#0E1320] border-b border-white/10">
@@ -989,13 +1007,13 @@ export function AllDocKidsShowcase({
         </div>
       </section>
 
-      {/* Strip 2: Kids Learning 4-Option 1-Tick Quick Quiz */}
+      {/* Strip 2: Kids Learning 50 Lessons Bolne Wala Quick Quiz */}
       <section className="rounded-2xl bg-gradient-to-r from-[#26124A] via-[#341663] to-[#1E1B4B] border border-amber-400/30 p-3 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-amber-300" />
             <h2 className="text-sm font-display font-extrabold text-white">
-              Kids Learning Video + 4 Option (1 Tick ✓) Quiz
+              Kids Learning · 50 बोलने वाले Lessons (4 Option · Right/Wrong)
             </h2>
           </div>
           <button
@@ -1003,7 +1021,7 @@ export function AllDocKidsShowcase({
             onClick={onOpenKids}
             className="text-xs font-extrabold text-amber-300 hover:text-amber-200 cursor-pointer shrink-0"
           >
-            All 6 Lessons →
+            All 50 Lessons →
           </button>
         </div>
 
@@ -1025,10 +1043,16 @@ export function AllDocKidsShowcase({
                 onClick={() => {
                   setQuickAnswer(opt.key);
                   playQuizChime(opt.isCorrect);
+                  speakTextAloud(
+                    opt.isCorrect
+                      ? `शाबाश! सही जवाब, राइट आंसर! ${sampleLesson.explainHi}`
+                      : `ओह! गलत जवाब, रॉन्ग आंसर! सही जवाब है ${sampleCorrect.textHi}`,
+                    'hi'
+                  );
                   onToast?.(
                     opt.isCorrect
-                      ? 'शाबाश! बिल्कुल सही जवाब ✓ — Aur lessons ke liye Kids Learning kholein!'
-                      : 'Sahi jawab Green Tick (✓) mein hai — Kids Learning mein aur kheliye!'
+                      ? 'शाबाश! Right Answer ✓ — Aur 50 lessons ke liye Kids Learning kholein!'
+                      : `Wrong Answer ✗ — Sahi jawab: ${sampleCorrect.textHi}`
                   );
                 }}
                 className={`px-2.5 py-2 rounded-xl border text-left text-xs font-bold flex items-center justify-between gap-1.5 transition-all ${

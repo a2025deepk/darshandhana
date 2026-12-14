@@ -268,3 +268,27 @@ export interface AppSettings {
   festivalSubtitle: string;
 }
 
+export interface ShopAdItem {
+  id: string;
+  uniqueShopId: string;
+  shopName: string;
+  ownerName: string;
+  ownerEmail: string;
+  ownerUid: string;
+  ownerUniqueId: string;
+  category: string;
+  state: 'Jharkhand';
+  district: string;
+  address: string;
+  offerTitle: string;
+  offerDetails: string;
+  priceText: string;
+  shopPhone: string;
+  imageUrl: string;
+  monthlyFeeInr: number;
+  planStatus: 'active' | 'pending_payment';
+  createdAt: string;
+  updatedAt: string;
+  updatedAtMs: number;
+}
+

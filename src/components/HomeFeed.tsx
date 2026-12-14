@@ -20,6 +20,7 @@ import {
 } from '../data/initialData';
 import {
   LocalAd,
+  ShopAdItem,
   VideoItem,
   YouTubeSectionId,
   YouTubeSectionItem,
@@ -32,6 +33,7 @@ import { AllHomeExtrasShowcase, WallpapersView } from './WallpapersView';
 import { AllDocKidsShowcase, DocumentaryView, KidsLearningView } from './DocumentaryKidsView';
 import { AllKidsPuzzleShowcase, KidsPuzzleView } from './KidsPuzzleView';
 import { AllCricketLiveShowcase, CricketCenterView } from './CricketCenterView';
+import { AllJharkhandShopsShowcase } from './ShopView';
 
 interface HomeFeedProps {
   videos: VideoItem[];
@@ -69,6 +71,8 @@ interface HomeFeedProps {
   onOpenChannel: (handle: string) => void;
   onOpenGiveaway: () => void;
   onDeleteVideo?: (videoId: string) => void;
+  shopAds?: ShopAdItem[];
+  onOpenShopSection?: () => void;
 }
 
 export function HomeFeed({
@@ -107,6 +111,8 @@ export function HomeFeed({
   onOpenChannel,
   onOpenGiveaway,
   onDeleteVideo,
+  shopAds = [],
+  onOpenShopSection,
 }: HomeFeedProps) {
   const [sortMode, setSortMode] = useState<'top' | 'latest'>('top');
   const [inlinePlayingId, setInlinePlayingId] = useState<string | null>(null);
@@ -826,9 +832,13 @@ export function HomeFeed({
         </div>
       ) : (
         <>
-          {/* Inside Home -> All, also showcase Live Cricket, Documentary, Kids Learning, Kids Puzzle, Wallpapers & Motivational Quotes! */}
+          {/* Inside Home -> All, also showcase Jharkhand Shop Ads, Live Cricket, Documentary, Kids Learning, Kids Puzzle, Wallpapers & Motivational Quotes! */}
           {selectedCategory === 'All' && (
             <>
+              <AllJharkhandShopsShowcase
+                shopAds={shopAds}
+                onOpenShopSection={() => (onOpenShopSection ? onOpenShopSection() : onOpenGiveaway())}
+              />
               <AllCricketLiveShowcase onOpenSection={(cat) => onSelectCategory(cat)} />
               <AllDocKidsShowcase
                 onOpenDocumentary={() => onSelectCategory('Documentary')}

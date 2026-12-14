@@ -310,5 +310,23 @@ service cloud.firestore {
         && incoming().createdAt == request.time;
       allow delete: if isAdmin() && isValidId(giveawayId);
     }
+
+    // Jharkhand Shop Owner Ads (Public Read, Google Signed-In Shop Owner Manual Update, Admin Full Control)
+    match /shopAds/{shopAdId} {
+      allow read: if true;
+      allow create: if isSignedIn() && isValidId(shopAdId)
+        && incoming().state == 'Jharkhand'
+        && incoming().monthlyFeeInr == 300
+        && incoming().ownerUid == request.auth.uid
+        && incoming().shopName is string && incoming().shopName.size() >= 2 && incoming().shopName.size() <= 100
+        && incoming().district is string && incoming().district.size() >= 2 && incoming().district.size() <= 60;
+      allow update: if isSignedIn() && isValidId(shopAdId)
+        && incoming().state == 'Jharkhand'
+        && incoming().monthlyFeeInr == 300
+        && (isAdmin() || (existing().ownerUid == request.auth.uid && incoming().ownerUid == existing().ownerUid));
+      allow delete: if isSignedIn() && isValidId(shopAdId)
+        && (isAdmin() || existing().ownerUid == request.auth.uid);
+    }
   }
 }
+
