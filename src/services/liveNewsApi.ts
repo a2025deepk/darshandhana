@@ -17,17 +17,6 @@ export interface LiveNewsVideosResponse {
   keyConfigured: boolean;
 }
 
-const FALLBACK_PIXABAY_NEWS_PHOTOS: string[] = [
-  'https://cdn.pixabay.com/photo/2015/06/19/21/24/avenue-815297_640.jpg',
-  'https://cdn.pixabay.com/photo/2016/05/05/02/37/sunset-1373171_640.jpg',
-  'https://cdn.pixabay.com/photo/2013/10/02/23/03/mountains-190055_640.jpg',
-  'https://cdn.pixabay.com/photo/2018/01/14/23/12/nature-3082832_640.jpg',
-  'https://cdn.pixabay.com/photo/2017/05/09/03/46/alberta-2297204_640.jpg',
-  'https://cdn.pixabay.com/photo/2015/12/01/20/28/road-1072823_640.jpg',
-  'https://cdn.pixabay.com/photo/2016/11/29/05/45/astronomy-1867616_640.jpg',
-  'https://cdn.pixabay.com/photo/2016/11/29/04/19/ocean-1867285_640.jpg',
-];
-
 function sanitizeHttpUrl(raw: unknown): string | undefined {
   if (typeof raw !== 'string') return undefined;
   try {
@@ -75,10 +64,26 @@ function formatRelative(dateStr: string): string {
   if (!Number.isFinite(ms)) return 'Live';
   const diffMin = Math.max(0, Math.floor((Date.now() - ms) / 60000));
   if (diffMin < 2) return 'Just now';
-  if (diffMin < 60) return `${diffMin}m ago`;
+  if (diffMin < 60) return `${diffMin}m`;
   const diffHr = Math.floor(diffMin / 60);
-  if (diffHr < 24) return `${diffHr}h ago`;
-  return `${Math.floor(diffHr / 24)}d ago`;
+  if (diffHr < 24) return `${diffHr}h`;
+  return `${Math.floor(diffHr / 24)}d`;
+}
+
+function formatFactLine(lang: 'hi' | 'en', source: string, pubDate: string): string {
+  const ms = Date.parse(pubDate);
+  const stamp = Number.isFinite(ms)
+    ? new Date(ms).toLocaleString('en-IN', {
+        day: 'numeric',
+        month: 'short',
+        hour: 'numeric',
+        minute: '2-digit',
+        hour12: true,
+      })
+    : 'Today';
+  return lang === 'hi'
+    ? `रिपोर्ट: ${source} (${stamp}) · पूरी खबर मूल स्रोत पर पढ़ें।`
+    : `Reported by ${source} (${stamp}) · Read full story at original source.`;
 }
 
 async function fetchRss2JsonFallbackArticles(
@@ -91,14 +96,15 @@ async function fetchRss2JsonFallbackArticles(
   const ceid = lang === 'hi' ? 'IN:hi' : 'IN:en';
   const topicMap: Record<NewsCategory, { hi: string; en: string }> = {
     top: { hi: '', en: '' },
-    india: { hi: 'भारत समाचार', en: 'India news' },
-    world: { hi: 'विश्व समाचार', en: 'World news' },
-    sports: { hi: 'खेल समाचार', en: 'India sports news' },
-    entertainment: { hi: 'मनोरंजन कला समाचार', en: 'India culture news' },
-    business: { hi: 'बिजनेस बाजार समाचार', en: 'India business market' },
-    technology: { hi: 'टेक्नोलॉजी मोबाइल समाचार', en: 'Technology AI mobile' },
-    health: { hi: 'स्वास्थ्य समाचार', en: 'Health wellness India' },
-    science: { hi: 'विज्ञान इसरो समाचार', en: 'Science ISRO space' },
+    jharkhand: { hi: 'झारखंड रांची बिहार उत्तर प्रदेश समाचार', en: 'Jharkhand Ranchi Bihar UP news' },
+    india: { hi: 'भारत समाचार ताजा खबर', en: 'India news latest' },
+    world: { hi: 'विश्व समाचार अंतरराष्ट्रीय', en: 'World news latest' },
+    sports: { hi: 'क्रिकेट खेल समाचार भारत', en: 'India cricket sports news' },
+    entertainment: { hi: 'मनोरंजन कला संस्कृति समाचार', en: 'India culture arts news' },
+    business: { hi: 'बिजनेस बाजार योजना समाचार', en: 'India business market economy' },
+    technology: { hi: 'टेक्नोलॉजी डिजिटल मोबाइल एआई समाचार', en: 'Technology AI mobile digital India' },
+    health: { hi: 'स्वास्थ्य मेडिकल समाचार भारत', en: 'Health wellness medical India' },
+    science: { hi: 'विज्ञान इसरो अंतरिक्ष समाचार', en: 'Science ISRO space India' },
   };
   const rssUrl =
     customRssUrl && isValidGoogleNewsRssUrl(customRssUrl)
@@ -132,19 +138,17 @@ async function fetchRss2JsonFallbackArticles(
         if (!source && suffix) source = suffix.slice(0, 60);
         cleanTitle = fullTitle.slice(0, sepIdx).trim();
       }
-      if (!source) source = 'Google News';
+      if (!source) source = 'News Desk';
 
       const pubDate = typeof item?.pubDate === 'string' ? item.pubDate : new Date().toISOString();
       const timeAgo = formatRelative(pubDate);
+      // Strictly headline + factual metadata only — ZERO copied articles or photos!
       out.push({
         id: `fb-rss-${category}-${i}-${cleanTitle.slice(0, 12)}`,
         title: cleanTitle,
-        description: `${source} · ${timeAgo}`,
+        description: formatFactLine(lang, source, pubDate),
         source,
         url: safeUrl,
-        imageUrl:
-          sanitizeHttpUrl(item?.thumbnail) ||
-          FALLBACK_PIXABAY_NEWS_PHOTOS[i % FALLBACK_PIXABAY_NEWS_PHOTOS.length],
         publishedAt: pubDate,
         timeAgo,
         category,

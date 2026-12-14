@@ -20,6 +20,7 @@ import {
 } from '../data/initialData';
 import {
   LocalAd,
+  NewsArticle,
   ShopAdItem,
   SmartReminderItem,
   VideoItem,
@@ -36,6 +37,7 @@ import { AllKidsPuzzleShowcase, KidsPuzzleView } from './KidsPuzzleView';
 import { AllCricketLiveShowcase, CricketCenterView } from './CricketCenterView';
 import { AllJharkhandShopsShowcase } from './ShopView';
 import { AllSmartRemindersShowcase } from './SmartReminderView';
+import { AllDiscoverNewsShowcase } from './NewsView';
 
 interface HomeFeedProps {
   videos: VideoItem[];
@@ -77,6 +79,9 @@ interface HomeFeedProps {
   onOpenShopSection?: () => void;
   reminders?: SmartReminderItem[];
   onOpenReminders?: () => void;
+  discoverNews?: NewsArticle[];
+  discoverNewsUpdatedAt?: string;
+  onOpenNewsTab?: () => void;
 }
 
 export function HomeFeed({
@@ -119,6 +124,9 @@ export function HomeFeed({
   onOpenShopSection,
   reminders = [],
   onOpenReminders,
+  discoverNews = [],
+  discoverNewsUpdatedAt = 'Live',
+  onOpenNewsTab,
 }: HomeFeedProps) {
   const [sortMode, setSortMode] = useState<'top' | 'latest'>('top');
   const [inlinePlayingId, setInlinePlayingId] = useState<string | null>(null);
@@ -838,9 +846,15 @@ export function HomeFeed({
         </div>
       ) : (
         <>
-          {/* Inside Home -> All, also showcase Smart Reminders, Jharkhand Shop Ads, Live Cricket, Documentary, Kids Learning, Kids Puzzle, Wallpapers & Motivational Quotes! */}
+          {/* Inside Home -> All, also showcase Live Discover News, Smart Reminders, Jharkhand Shop Ads, Live Cricket, Documentary, Kids Learning, Kids Puzzle, Wallpapers & Motivational Quotes! */}
           {selectedCategory === 'All' && (
             <>
+              <AllDiscoverNewsShowcase
+                articles={discoverNews}
+                updatedAt={discoverNewsUpdatedAt}
+                onOpenNewsTab={() => (onOpenNewsTab ? onOpenNewsTab() : onSelectCategory('All'))}
+                onToast={onToast}
+              />
               <AllSmartRemindersShowcase
                 reminders={reminders}
                 onOpenReminders={() =>

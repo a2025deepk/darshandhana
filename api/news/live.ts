@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 
 type NewsCategory =
   | 'top'
+  | 'jharkhand'
   | 'india'
   | 'world'
   | 'sports'
@@ -17,7 +18,6 @@ interface NewsArticle {
   description: string;
   source: string;
   url: string;
-  imageUrl?: string;
   publishedAt: string;
   timeAgo: string;
   category: NewsCategory;
@@ -34,6 +34,7 @@ type VercelRes = ServerResponse & {
 
 const ALLOWED_CATEGORIES = new Set<NewsCategory>([
   'top',
+  'jharkhand',
   'india',
   'world',
   'sports',
@@ -43,59 +44,6 @@ const ALLOWED_CATEGORIES = new Set<NewsCategory>([
   'health',
   'science',
 ]);
-
-const VERIFIED_NEWS_PHOTOS: Record<NewsCategory, string[]> = {
-  top: [
-    'https://cdn.pixabay.com/photo/2015/06/19/21/24/avenue-815297_640.jpg',
-    'https://cdn.pixabay.com/photo/2016/05/05/02/37/sunset-1373171_640.jpg',
-    'https://cdn.pixabay.com/photo/2013/10/02/23/03/mountains-190055_640.jpg',
-    'https://cdn.pixabay.com/photo/2018/01/14/23/12/nature-3082832_640.jpg',
-    'https://cdn.pixabay.com/photo/2017/05/09/03/46/alberta-2297204_640.jpg',
-    'https://cdn.pixabay.com/photo/2015/12/01/20/28/road-1072823_640.jpg',
-  ],
-  india: [
-    'https://cdn.pixabay.com/photo/2016/05/05/02/37/sunset-1373171_640.jpg',
-    'https://cdn.pixabay.com/photo/2015/07/09/22/45/tree-838667_640.jpg',
-    'https://cdn.pixabay.com/photo/2016/11/14/04/45/elephant-1822636_640.jpg',
-    'https://cdn.pixabay.com/photo/2014/02/27/16/10/flowers-276014_640.jpg',
-  ],
-  world: [
-    'https://cdn.pixabay.com/photo/2017/05/09/03/46/alberta-2297204_640.jpg',
-    'https://cdn.pixabay.com/photo/2016/11/29/04/19/ocean-1867285_640.jpg',
-    'https://cdn.pixabay.com/photo/2016/10/22/17/46/mountains-1761292_640.jpg',
-    'https://cdn.pixabay.com/photo/2017/01/20/00/30/maldives-1993704_640.jpg',
-  ],
-  sports: [
-    'https://cdn.pixabay.com/photo/2015/12/01/20/28/road-1072823_640.jpg',
-    'https://cdn.pixabay.com/photo/2018/08/14/13/23/ocean-3605547_640.jpg',
-    'https://cdn.pixabay.com/photo/2013/10/02/23/03/mountains-190055_640.jpg',
-  ],
-  entertainment: [
-    'https://cdn.pixabay.com/photo/2017/02/08/17/24/fantasy-2049567_640.jpg',
-    'https://cdn.pixabay.com/photo/2017/09/03/17/26/woman-2711279_640.jpg',
-    'https://cdn.pixabay.com/photo/2016/05/05/02/37/sunset-1373171_640.jpg',
-  ],
-  business: [
-    'https://cdn.pixabay.com/photo/2015/06/19/21/24/avenue-815297_640.jpg',
-    'https://cdn.pixabay.com/photo/2016/11/23/13/48/beach-1852945_640.jpg',
-    'https://cdn.pixabay.com/photo/2015/12/01/20/28/road-1072823_640.jpg',
-  ],
-  technology: [
-    'https://cdn.pixabay.com/photo/2016/11/29/05/45/astronomy-1867616_640.jpg',
-    'https://cdn.pixabay.com/photo/2017/08/30/01/05/milky-way-2695569_640.jpg',
-    'https://cdn.pixabay.com/photo/2017/02/08/17/24/fantasy-2049567_640.jpg',
-  ],
-  health: [
-    'https://cdn.pixabay.com/photo/2014/09/14/18/04/dandelion-445228_640.jpg',
-    'https://cdn.pixabay.com/photo/2018/01/14/23/12/nature-3082832_640.jpg',
-    'https://cdn.pixabay.com/photo/2014/02/27/16/10/flowers-276014_640.jpg',
-  ],
-  science: [
-    'https://cdn.pixabay.com/photo/2017/08/30/01/05/milky-way-2695569_640.jpg',
-    'https://cdn.pixabay.com/photo/2016/11/29/05/45/astronomy-1867616_640.jpg',
-    'https://cdn.pixabay.com/photo/2016/11/29/04/19/ocean-1867285_640.jpg',
-  ],
-};
 
 function sendJson(res: VercelRes, statusCode: number, body: unknown): void {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -180,10 +128,10 @@ function formatRelativeTime(isoOrRfc: string): string {
   if (!Number.isFinite(ms)) return 'Live';
   const diffMin = Math.max(0, Math.floor((Date.now() - ms) / 60000));
   if (diffMin < 2) return 'Just now';
-  if (diffMin < 60) return `${diffMin}m ago`;
+  if (diffMin < 60) return `${diffMin}m`;
   const diffHr = Math.floor(diffMin / 60);
-  if (diffHr < 24) return `${diffHr}h ago`;
-  return `${Math.floor(diffHr / 24)}d ago`;
+  if (diffHr < 24) return `${diffHr}h`;
+  return `${Math.floor(diffHr / 24)}d`;
 }
 
 function formatUpdatedLabel(): string {
@@ -198,6 +146,40 @@ function formatUpdatedLabel(): string {
   }
 }
 
+function formatOriginalFactBrief(
+  category: NewsCategory,
+  lang: 'hi' | 'en',
+  source: string,
+  publishedAt: string
+): string {
+  const catLabels: Record<NewsCategory, { hi: string; en: string }> = {
+    top: { hi: 'प्रमुख खबर', en: 'Top Update' },
+    jharkhand: { hi: 'झारखंड व क्षेत्रीय', en: 'Jharkhand & Regional' },
+    india: { hi: 'भारत समाचार', en: 'India Desk' },
+    world: { hi: 'अंतरराष्ट्रीय', en: 'World Desk' },
+    sports: { hi: 'खेल समाचार', en: 'Sports Desk' },
+    entertainment: { hi: 'कला व संस्कृति', en: 'Culture & Arts' },
+    business: { hi: 'व्यापार व अर्थव्यवस्था', en: 'Business & Economy' },
+    technology: { hi: 'टेक्नोलॉजी व डिजिटल', en: 'Tech & Digital' },
+    health: { hi: 'स्वास्थ्य अपडेट', en: 'Health Update' },
+    science: { hi: 'विज्ञान व अंतरिक्ष', en: 'Science & Space' },
+  };
+  const ms = Date.parse(publishedAt);
+  const dateStamp = Number.isFinite(ms)
+    ? new Date(ms).toLocaleString('en-IN', {
+        day: 'numeric',
+        month: 'short',
+        hour: 'numeric',
+        minute: '2-digit',
+        hour12: true,
+      })
+    : 'Today';
+  const label = catLabels[category]?.[lang] || (lang === 'hi' ? 'ताजा अपडेट' : 'Live Update');
+  return lang === 'hi'
+    ? `${label} · रिपोर्ट: ${source} (${dateStamp}) · पूरी खबर मूल स्रोत पर पढ़ें।`
+    : `${label} · Reported by ${source} (${dateStamp}) · Read full story at original source.`;
+}
+
 async function fetchFromLiveRss(
   category: NewsCategory,
   lang: 'hi' | 'en',
@@ -209,14 +191,15 @@ async function fetchFromLiveRss(
 
   const topicMap: Record<NewsCategory, { hi: string; en: string }> = {
     top: { hi: '', en: '' },
-    india: { hi: 'भारत समाचार', en: 'India news' },
-    world: { hi: 'विश्व समाचार', en: 'World news' },
-    sports: { hi: 'क्रिकेट खेल समाचार', en: 'India cricket sports' },
-    entertainment: { hi: 'मनोरंजन कला समाचार', en: 'India culture entertainment' },
-    business: { hi: 'बिजनेस बाजार समाचार', en: 'India business market' },
-    technology: { hi: 'टेक्नोलॉजी मोबाइल समाचार', en: 'Technology AI mobile' },
-    health: { hi: 'स्वास्थ्य समाचार', en: 'Health wellness India' },
-    science: { hi: 'विज्ञान इसरो समाचार', en: 'Science ISRO space' },
+    jharkhand: { hi: 'झारखंड रांची बिहार उत्तर प्रदेश समाचार', en: 'Jharkhand Ranchi Bihar UP news' },
+    india: { hi: 'भारत समाचार ताजा खबर', en: 'India news latest' },
+    world: { hi: 'विश्व समाचार अंतरराष्ट्रीय', en: 'World news latest' },
+    sports: { hi: 'क्रिकेट खेल समाचार भारत', en: 'India cricket sports news' },
+    entertainment: { hi: 'मनोरंजन कला संस्कृति समाचार', en: 'India culture arts news' },
+    business: { hi: 'बिजनेस बाजार योजना समाचार', en: 'India business market economy' },
+    technology: { hi: 'टेक्नोलॉजी डिजिटल मोबाइल एआई समाचार', en: 'Technology AI mobile digital India' },
+    health: { hi: 'स्वास्थ्य मेडिकल समाचार भारत', en: 'Health wellness medical India' },
+    science: { hi: 'विज्ञान इसरो अंतरिक्ष समाचार', en: 'Science ISRO space India' },
   };
 
   const feedUrl =
@@ -244,11 +227,9 @@ async function fetchFromLiveRss(
     let match: RegExpExecArray | null = null;
     let idx = 0;
 
-    const photoPool = VERIFIED_NEWS_PHOTOS[category] || VERIFIED_NEWS_PHOTOS.top;
-
     while ((match = itemRegex.exec(xml)) !== null && articles.length < 24) {
       const block = match[1];
-      // Extract ONLY title, link, pubDate, and source — zero raw HTML/XML code
+      // Strictly extract ONLY headline, link, pubDate, and source — ZERO article body & ZERO website photos!
       const rawTitle = (block.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || '';
       const rawLink = (block.match(/<link\b[^>]*>([\s\S]*?)<\/link>/i) || [])[1] || '';
       const rawPubDate = (block.match(/<pubDate\b[^>]*>([\s\S]*?)<\/pubDate>/i) || [])[1] || '';
@@ -266,7 +247,7 @@ async function fetchFromLiveRss(
         if (!source && suffix) source = suffix.slice(0, 60);
         cleanTitle = fullTitle.slice(0, sepIdx).trim();
       }
-      if (!source) source = 'Google News';
+      if (!source) source = 'News Desk';
 
       const publishedAt = decodeXmlEntitiesDeep(rawPubDate).slice(0, 60) || new Date().toISOString();
       const timeAgo = formatRelativeTime(publishedAt);
@@ -274,10 +255,9 @@ async function fetchFromLiveRss(
       articles.push({
         id: `rss-${category}-${idx}-${Buffer.from(safeUrl).toString('base64url').slice(0, 12)}`,
         title: cleanTitle,
-        description: `${source} · ${timeAgo}`,
+        description: formatOriginalFactBrief(category, lang, source, publishedAt),
         source,
         url: safeUrl,
-        imageUrl: photoPool[idx % photoPool.length],
         publishedAt,
         timeAgo,
         category,
@@ -322,7 +302,7 @@ export default async function handler(req: VercelReq, res: VercelRes): Promise<v
 
     const articles = await fetchFromLiveRss(category, lang, query, customRssUrl);
 
-    res.setHeader('Cache-Control', 's-maxage=300, stale-while-revalidate=600');
+    res.setHeader('Cache-Control', 's-maxage=180, stale-while-revalidate=360');
     sendJson(res, 200, {
       articles,
       provider: 'live-rss',

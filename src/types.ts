@@ -64,6 +64,7 @@ export interface YouTubeSectionItem {
 
 export type NewsCategory =
   | 'top'
+  | 'jharkhand'
   | 'india'
   | 'world'
   | 'sports'

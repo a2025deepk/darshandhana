@@ -1091,6 +1091,7 @@ async function startServer() {
   // ============================================================================
   type ServerNewsCategory =
     | 'top'
+    | 'jharkhand'
     | 'india'
     | 'world'
     | 'sports'
@@ -1121,6 +1122,7 @@ async function startServer() {
 
   const ALLOWED_NEWS_CATEGORIES = new Set<ServerNewsCategory>([
     'top',
+    'jharkhand',
     'india',
     'world',
     'sports',
@@ -1130,12 +1132,8 @@ async function startServer() {
     'health',
     'science',
   ]);
-  const NEWS_CACHE_TTL_MS = 10 * 60 * 1000;
+  const NEWS_CACHE_TTL_MS = 3 * 60 * 1000;
   const newsCache = new Map<string, CachedNewsEntry>();
-
-  function getNewsApiKey(): string {
-    return (process.env.NEWS_API_KEY || '').trim();
-  }
 
   function sanitizeHttpUrl(raw: unknown): string | undefined {
     if (typeof raw !== 'string') return undefined;
@@ -1186,162 +1184,46 @@ async function startServer() {
     if (!Number.isFinite(ms)) return 'Live';
     const diffMin = Math.max(0, Math.floor((Date.now() - ms) / 60000));
     if (diffMin < 2) return 'Just now';
-    if (diffMin < 60) return `${diffMin}m ago`;
+    if (diffMin < 60) return `${diffMin}m`;
     const diffHr = Math.floor(diffMin / 60);
-    if (diffHr < 24) return `${diffHr}h ago`;
+    if (diffHr < 24) return `${diffHr}h`;
     const diffDay = Math.floor(diffHr / 24);
-    return `${diffDay}d ago`;
+    return `${diffDay}d`;
   }
 
-  async function fetchNewsFromNewsApi(
+  function formatOriginalFactBrief(
     category: ServerNewsCategory,
     lang: 'hi' | 'en',
-    query: string,
-    apiKey: string
-  ): Promise<ServerNewsArticle[]> {
-    const useSearch = Boolean(query) || lang === 'hi' || category === 'india' || category === 'world';
-    const newsApiCategoryMap: Record<ServerNewsCategory, string> = {
-      top: 'general',
-      india: 'general',
-      world: 'general',
-      sports: 'sports',
-      entertainment: 'entertainment',
-      business: 'business',
-      technology: 'technology',
-      health: 'health',
-      science: 'science',
+    source: string,
+    publishedAt: string
+  ): string {
+    const catLabels: Record<ServerNewsCategory, { hi: string; en: string }> = {
+      top: { hi: 'प्रमुख खबर', en: 'Top Update' },
+      jharkhand: { hi: 'झारखंड व क्षेत्रीय', en: 'Jharkhand & Regional' },
+      india: { hi: 'भारत समाचार', en: 'India Desk' },
+      world: { hi: 'अंतरराष्ट्रीय', en: 'World Desk' },
+      sports: { hi: 'खेल समाचार', en: 'Sports Desk' },
+      entertainment: { hi: 'कला व संस्कृति', en: 'Culture & Arts' },
+      business: { hi: 'व्यापार व अर्थव्यवस्था', en: 'Business & Economy' },
+      technology: { hi: 'टेक्नोलॉजी व डिजिटल', en: 'Tech & Digital' },
+      health: { hi: 'स्वास्थ्य अपडेट', en: 'Health Update' },
+      science: { hi: 'विज्ञान व अंतरिक्ष', en: 'Science & Space' },
     };
-
-    const topicKeywords: Record<ServerNewsCategory, string> = {
-      top: 'India breaking news',
-      india: 'India OR Bharat OR Jharkhand OR Bihar OR Delhi',
-      world: 'World international news',
-      sports: 'India cricket OR sports',
-      entertainment: 'Bollywood OR Indian cinema OR entertainment',
-      business: 'India economy OR business OR market',
-      technology: 'Technology OR AI OR mobile India',
-      health: 'Health wellness India',
-      science: 'Science ISRO space India',
-    };
-
-    const callNewsApi = async (endpointUrl: string): Promise<ServerNewsArticle[]> => {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 7000);
-      try {
-        const resp = await fetch(endpointUrl, {
-          headers: {
-            'X-Api-Key': apiKey,
-            Accept: 'application/json',
-            'User-Agent': 'DarshanDhanaNews/1.0',
-          },
-          signal: controller.signal,
-        });
-        if (!resp.ok) return [];
-        const data = await resp.json();
-        if (data?.status !== 'ok' || !Array.isArray(data.articles)) return [];
-
-        const out: ServerNewsArticle[] = [];
-        for (let i = 0; i < data.articles.length && out.length < 24; i += 1) {
-          const item = data.articles[i];
-          const title = stripHtmlToPlainText(item?.title, 200);
-          const safeUrl = sanitizeHttpUrl(item?.url);
-          if (!title || title === '[Removed]' || !safeUrl) continue;
-          const desc = stripHtmlToPlainText(item?.description || item?.content || '', 260);
-          const source = stripHtmlToPlainText(item?.source?.name || 'News Desk', 60) || 'News Desk';
-          const publishedAt = typeof item?.publishedAt === 'string' ? item.publishedAt : new Date().toISOString();
-          const imageUrl = sanitizeHttpUrl(item?.urlToImage);
-
-          out.push({
-            id: `na-${category}-${i}-${Buffer.from(safeUrl).toString('base64url').slice(0, 12)}`,
-            title,
-            description: desc || `${source} — Tap to read full news report.`,
-            source,
-            url: safeUrl,
-            imageUrl,
-            publishedAt,
-            timeAgo: formatRelativeNewsTime(publishedAt),
-            category,
-          });
-        }
-        return out;
-      } catch {
-        return [];
-      } finally {
-        clearTimeout(timeout);
-      }
-    };
-
-    if (!useSearch) {
-      const topUrl = new URL('https://newsapi.org/v2/top-headlines');
-      topUrl.searchParams.set('country', 'in');
-      topUrl.searchParams.set('category', newsApiCategoryMap[category]);
-      topUrl.searchParams.set('pageSize', '24');
-      const topArticles = await callNewsApi(topUrl.toString());
-      if (topArticles.length > 0) return topArticles;
-    }
-
-    const evUrl = new URL('https://newsapi.org/v2/everything');
-    evUrl.searchParams.set('q', query || topicKeywords[category]);
-    evUrl.searchParams.set('sortBy', 'publishedAt');
-    evUrl.searchParams.set('pageSize', '24');
-    if (lang === 'en') {
-      evUrl.searchParams.set('language', 'en');
-    }
-    return callNewsApi(evUrl.toString());
+    const ms = Date.parse(publishedAt);
+    const dateStamp = Number.isFinite(ms)
+      ? new Date(ms).toLocaleString('en-IN', {
+          day: 'numeric',
+          month: 'short',
+          hour: 'numeric',
+          minute: '2-digit',
+          hour12: true,
+        })
+      : 'Today';
+    const label = catLabels[category]?.[lang] || (lang === 'hi' ? 'ताजा अपडेट' : 'Live Update');
+    return lang === 'hi'
+      ? `${label} · रिपोर्ट: ${source} (${dateStamp}) · पूरी खबर मूल स्रोत पर पढ़ें।`
+      : `${label} · Reported by ${source} (${dateStamp}) · Read full story at original source.`;
   }
-
-  const VERIFIED_NEWS_PHOTOS: Record<ServerNewsCategory, string[]> = {
-    top: [
-      'https://cdn.pixabay.com/photo/2015/06/19/21/24/avenue-815297_640.jpg',
-      'https://cdn.pixabay.com/photo/2016/05/05/02/37/sunset-1373171_640.jpg',
-      'https://cdn.pixabay.com/photo/2013/10/02/23/03/mountains-190055_640.jpg',
-      'https://cdn.pixabay.com/photo/2018/01/14/23/12/nature-3082832_640.jpg',
-      'https://cdn.pixabay.com/photo/2017/05/09/03/46/alberta-2297204_640.jpg',
-      'https://cdn.pixabay.com/photo/2015/12/01/20/28/road-1072823_640.jpg',
-    ],
-    india: [
-      'https://cdn.pixabay.com/photo/2016/05/05/02/37/sunset-1373171_640.jpg',
-      'https://cdn.pixabay.com/photo/2015/07/09/22/45/tree-838667_640.jpg',
-      'https://cdn.pixabay.com/photo/2016/11/14/04/45/elephant-1822636_640.jpg',
-      'https://cdn.pixabay.com/photo/2014/02/27/16/10/flowers-276014_640.jpg',
-    ],
-    world: [
-      'https://cdn.pixabay.com/photo/2017/05/09/03/46/alberta-2297204_640.jpg',
-      'https://cdn.pixabay.com/photo/2016/11/29/04/19/ocean-1867285_640.jpg',
-      'https://cdn.pixabay.com/photo/2016/10/22/17/46/mountains-1761292_640.jpg',
-      'https://cdn.pixabay.com/photo/2017/01/20/00/30/maldives-1993704_640.jpg',
-    ],
-    sports: [
-      'https://cdn.pixabay.com/photo/2015/12/01/20/28/road-1072823_640.jpg',
-      'https://cdn.pixabay.com/photo/2018/08/14/13/23/ocean-3605547_640.jpg',
-      'https://cdn.pixabay.com/photo/2013/10/02/23/03/mountains-190055_640.jpg',
-    ],
-    entertainment: [
-      'https://cdn.pixabay.com/photo/2017/02/08/17/24/fantasy-2049567_640.jpg',
-      'https://cdn.pixabay.com/photo/2017/09/03/17/26/woman-2711279_640.jpg',
-      'https://cdn.pixabay.com/photo/2016/05/05/02/37/sunset-1373171_640.jpg',
-    ],
-    business: [
-      'https://cdn.pixabay.com/photo/2015/06/19/21/24/avenue-815297_640.jpg',
-      'https://cdn.pixabay.com/photo/2016/11/23/13/48/beach-1852945_640.jpg',
-      'https://cdn.pixabay.com/photo/2015/12/01/20/28/road-1072823_640.jpg',
-    ],
-    technology: [
-      'https://cdn.pixabay.com/photo/2016/11/29/05/45/astronomy-1867616_640.jpg',
-      'https://cdn.pixabay.com/photo/2017/08/30/01/05/milky-way-2695569_640.jpg',
-      'https://cdn.pixabay.com/photo/2017/02/08/17/24/fantasy-2049567_640.jpg',
-    ],
-    health: [
-      'https://cdn.pixabay.com/photo/2014/09/14/18/04/dandelion-445228_640.jpg',
-      'https://cdn.pixabay.com/photo/2018/01/14/23/12/nature-3082832_640.jpg',
-      'https://cdn.pixabay.com/photo/2014/02/27/16/10/flowers-276014_640.jpg',
-    ],
-    science: [
-      'https://cdn.pixabay.com/photo/2017/08/30/01/05/milky-way-2695569_640.jpg',
-      'https://cdn.pixabay.com/photo/2016/11/29/05/45/astronomy-1867616_640.jpg',
-      'https://cdn.pixabay.com/photo/2016/11/29/04/19/ocean-1867285_640.jpg',
-    ],
-  };
 
   function sanitizeGoogleNewsRssUrl(raw: unknown): string | null {
     if (typeof raw !== 'string') return null;
@@ -1384,11 +1266,6 @@ async function startServer() {
     return text.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
   }
 
-  function pickCategoryNewsPhoto(category: ServerNewsCategory, idx: number): string {
-    const pool = VERIFIED_NEWS_PHOTOS[category] || VERIFIED_NEWS_PHOTOS.top;
-    return pool[idx % pool.length];
-  }
-
   async function fetchNewsFromLiveRss(
     category: ServerNewsCategory,
     lang: 'hi' | 'en',
@@ -1400,14 +1277,15 @@ async function startServer() {
 
     const topicQueryMap: Record<ServerNewsCategory, { hi: string; en: string }> = {
       top: { hi: '', en: '' },
-      india: { hi: 'भारत समाचार', en: 'India news' },
-      world: { hi: 'विश्व समाचार', en: 'World news' },
-      sports: { hi: 'क्रिकेट खेल समाचार', en: 'India cricket sports' },
-      entertainment: { hi: 'मनोरंजन कला समाचार', en: 'India culture entertainment' },
-      business: { hi: 'बिजनेस बाजार समाचार', en: 'India business market' },
-      technology: { hi: 'टेक्नोलॉजी मोबाइल समाचार', en: 'Technology AI mobile' },
-      health: { hi: 'स्वास्थ्य समाचार', en: 'Health wellness India' },
-      science: { hi: 'विज्ञान इसरो समाचार', en: 'Science ISRO space' },
+      jharkhand: { hi: 'झारखंड रांची बिहार उत्तर प्रदेश समाचार', en: 'Jharkhand Ranchi Bihar UP news' },
+      india: { hi: 'भारत समाचार ताजा खबर', en: 'India news latest' },
+      world: { hi: 'विश्व समाचार अंतरराष्ट्रीय', en: 'World news latest' },
+      sports: { hi: 'क्रिकेट खेल समाचार भारत', en: 'India cricket sports news' },
+      entertainment: { hi: 'मनोरंजन कला संस्कृति समाचार', en: 'India culture arts news' },
+      business: { hi: 'बिजनेस बाजार योजना समाचार', en: 'India business market economy' },
+      technology: { hi: 'टेक्नोलॉजी डिजिटल मोबाइल एआई समाचार', en: 'Technology AI mobile digital India' },
+      health: { hi: 'स्वास्थ्य मेडिकल समाचार भारत', en: 'Health wellness medical India' },
+      science: { hi: 'विज्ञान इसरो अंतरिक्ष समाचार', en: 'Science ISRO space India' },
     };
 
     const feedUrl =
@@ -1437,7 +1315,7 @@ async function startServer() {
 
       while ((match = itemRegex.exec(xml)) !== null && articles.length < 24) {
         const block = match[1];
-        // Strictly extract ONLY title, link, pubDate, and source (never expose raw XML/HTML description code!)
+        // Strictly extract ONLY headline, link, pubDate, and source — ZERO article body & ZERO website photos!
         const rawTitle = (block.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || '';
         const rawLink = (block.match(/<link\b[^>]*>([\s\S]*?)<\/link>/i) || [])[1] || '';
         const rawPubDate = (block.match(/<pubDate\b[^>]*>([\s\S]*?)<\/pubDate>/i) || [])[1] || '';
@@ -1455,7 +1333,7 @@ async function startServer() {
           if (!source && suffix) source = suffix.slice(0, 60);
           cleanTitle = fullTitle.slice(0, sepIdx).trim();
         }
-        if (!source) source = 'Google News';
+        if (!source) source = 'News Desk';
 
         const publishedAt = decodeXmlEntitiesDeep(rawPubDate).slice(0, 60) || new Date().toISOString();
         const timeAgo = formatRelativeNewsTime(publishedAt);
@@ -1463,10 +1341,9 @@ async function startServer() {
         articles.push({
           id: `rss-${category}-${idx}-${Buffer.from(safeUrl).toString('base64url').slice(0, 12)}`,
           title: cleanTitle,
-          description: `${source} · ${timeAgo}`,
+          description: formatOriginalFactBrief(category, lang, source, publishedAt),
           source,
           url: safeUrl,
-          imageUrl: pickCategoryNewsPhoto(category, idx),
           publishedAt,
           timeAgo,
           category,
@@ -1523,7 +1400,7 @@ async function startServer() {
         return;
       }
 
-      // Always parse Google News RSS XML directly (free, keyless, clean title/link/pubDate/source)
+      // Always parse Google News RSS XML directly (free, keyless, clean headline/link/pubDate/source)
       const articles = await fetchNewsFromLiveRss(category, lang, query, customRssUrl);
       const provider: 'newsapi' | 'live-rss' = 'live-rss';
 

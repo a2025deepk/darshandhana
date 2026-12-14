@@ -91,6 +91,7 @@ import {
   fetchLiveWeatherByCity,
   fetchLiveWeatherByCoords,
 } from './services/liveWeatherApi';
+import { fetchLiveNews } from './services/liveNewsApi';
 import { searchLiveSongs } from './services/liveSongsApi';
 import { fetchYouTubeSection } from './services/youtubeSectionsApi';
 import {
@@ -130,6 +131,7 @@ import {
   GiveawayRecord,
   LocalAd,
   ModerationStatus,
+  NewsArticle,
   ShopAdItem,
   SmartReminderItem,
   TabId,
@@ -241,6 +243,8 @@ export default function App() {
   const [serverVideos, setServerVideos] = useState<VideoItem[]>([]);
   const [cloudVideos, setCloudVideos] = useState<VideoItem[]>([]);
   const [liveSongVideos, setLiveSongVideos] = useState<VideoItem[]>([]);
+  const [homeDiscoverNews, setHomeDiscoverNews] = useState<NewsArticle[]>([]);
+  const [homeDiscoverNewsUpdatedAt, setHomeDiscoverNewsUpdatedAt] = useState<string>('Live');
   const [ytSectionsMap, setYtSectionsMap] = useState<
     Partial<Record<YouTubeSectionId, YouTubeSectionItem[]>>
   >({});
@@ -453,6 +457,41 @@ export default function App() {
     return () => {
       window.removeEventListener('focus', syncPerm);
       document.removeEventListener('visibilitychange', syncPerm);
+    };
+  }, []);
+
+  // Auto-updating 100% Copyright-Free Discover News for Home -> All (refreshes every 3 min + on focus!)
+  useEffect(() => {
+    let active = true;
+    const loadHomeDiscoverNews = async (force = false) => {
+      try {
+        const res = await fetchLiveNews({ category: 'top', lang: 'hi', force });
+        if (!active || res.articles.length === 0) return;
+        setHomeDiscoverNews(res.articles);
+        setHomeDiscoverNewsUpdatedAt(res.updatedAt || 'Live');
+      } catch {
+        // Silently retry on next interval
+      }
+    };
+
+    void loadHomeDiscoverNews(false);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void loadHomeDiscoverNews(true);
+      }
+    }, 3 * 60 * 1000);
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void loadHomeDiscoverNews(false);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
   }, []);
 
@@ -2917,6 +2956,9 @@ export default function App() {
             onOpenShopSection={() => handleSelectTab('shop')}
             reminders={smartReminders}
             onOpenReminders={() => handleSelectTab('reminders')}
+            discoverNews={homeDiscoverNews}
+            discoverNewsUpdatedAt={homeDiscoverNewsUpdatedAt}
+            onOpenNewsTab={() => handleSelectTab('news')}
           />
         ) : activeTab === 'shorts' ? (
           <ShortsFeed
