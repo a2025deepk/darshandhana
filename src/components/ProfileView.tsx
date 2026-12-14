@@ -22,6 +22,7 @@ import {
   VIDEO_CATEGORIES,
 } from '../data/initialData';
 import { CreatorChannel, VideoItem, WeatherState } from '../types';
+import { ChannelUpdatesSection } from './ChannelUpdatesSection';
 import { WeatherIcon } from './WeatherIcon';
 
 interface ProfileAuthUser {
@@ -52,6 +53,7 @@ interface ProfileViewProps {
   onWatchVideo: (video: VideoItem) => void;
   onOpenWeather: () => void;
   onOpenOwner: () => void;
+  onToast?: (msg: string) => void;
 }
 
 const AVATAR_COLORS = ['#E11D48', '#BE123C', '#9F1239', '#C2410C', '#15803D', '#7C3AED'];
@@ -87,6 +89,7 @@ export function ProfileView({
   onWatchVideo,
   onOpenWeather,
   onOpenOwner,
+  onToast,
 }: ProfileViewProps) {
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [newName, setNewName] = useState('');
@@ -549,6 +552,19 @@ export function ProfileView({
             </p>
           </div>
         </section>
+      )}
+
+      {/* Channel Updates — Auto Copyright Protection + Admin Approve/Reject Queue */}
+      {currentChannel && (
+        <ChannelUpdatesSection
+          channelHandle={currentChannel.handle}
+          channelName={currentChannel.name}
+          channelAvatarBg={currentChannel.avatarBg}
+          channelAvatarInitials={currentChannel.avatarInitials}
+          authUser={authUser}
+          isOwnerAuthenticated={isOwnerAuthenticated}
+          onToast={onToast}
+        />
       )}
 
       {/* Channel Videos */}

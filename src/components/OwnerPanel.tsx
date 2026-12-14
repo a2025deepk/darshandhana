@@ -34,6 +34,7 @@ import {
   ModerationStatus,
   VideoItem,
 } from '../types';
+import { AdminChannelUpdatesModerationCard } from './ChannelUpdatesSection';
 
 interface OwnerPanelProps {
   videos: VideoItem[];
@@ -55,9 +56,11 @@ interface OwnerPanelProps {
   onWarnChannel: (handle: string) => void;
   onToggleSuspendChannel: (handle: string) => void;
   onDeclareMonthlyGiveaway: () => void;
+  onToast?: (msg: string) => void;
 }
 
 const REJECT_REASONS = [
+  'Copyright Content - Upload Not Allowed',
   'Adult / 18+ Content',
   'Misleading / Bharamak Info',
   'Fake Claim / Scam',
@@ -80,13 +83,15 @@ export function OwnerPanel({
   onWarnChannel,
   onToggleSuspendChannel,
   onDeclareMonthlyGiveaway,
+  onToast,
 }: OwnerPanelProps) {
   const [statusFilter, setStatusFilter] = useState<'all' | ModerationStatus>('all');
   const [search, setSearch] = useState('');
   const [rejectReason, setRejectReason] = useState(REJECT_REASONS[0]);
-  const [activeSubTab, setActiveSubTab] = useState<'all' | 'videos' | 'creators' | 'giveaway' | 'controls'>('all');
+  const [activeSubTab, setActiveSubTab] = useState<'all' | 'updates' | 'videos' | 'creators' | 'giveaway' | 'controls'>('all');
   const [newPinInput, setNewPinInput] = useState('');
 
+  const pendingVideosCount = videos.filter((v) => v.moderationStatus === 'pending').length;
   const liveCount = videos.filter((v) => v.moderationStatus === 'approved').length;
   const warnedCount = videos.filter((v) => v.moderationStatus === 'warning').length;
   const rejectedCount = videos.filter((v) => v.moderationStatus === 'rejected').length;
@@ -209,6 +214,18 @@ export function OwnerPanel({
           </button>
           <button
             type="button"
+            onClick={() => setActiveSubTab('updates')}
+            className={`px-3 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+              activeSubTab === 'updates'
+                ? 'bg-[#E11D48] text-white shadow-sm'
+                : 'bg-white/70 text-[#881337] hover:bg-[#FECDD3]/60'
+            }`}
+          >
+            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+            <span>Channel Updates Approval</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setActiveSubTab('controls')}
             className={`px-3 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
               activeSubTab === 'controls'
@@ -270,6 +287,11 @@ export function OwnerPanel({
           </div>
         )}
       </div>
+
+      {/* Sub-Tab 00: Channel Updates Auto Copyright & Admin Approval Queue */}
+      {(activeSubTab === 'all' || activeSubTab === 'updates') && (
+        <AdminChannelUpdatesModerationCard onToast={onToast} />
+      )}
 
       {/* Sub-Tab 0: Owner App ON/OFF Switch, Hindu Festival Mode & Custom Theme Colours */}
       {(activeSubTab === 'all' || activeSubTab === 'controls') && (
@@ -628,7 +650,7 @@ export function OwnerPanel({
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#FFF5F7]/95 border border-[#FECDD3] p-3.5">
             <div className="flex flex-wrap items-center gap-1.5">
-              {(['all', 'approved', 'warning', 'rejected'] as const).map((st) => (
+              {(['all', 'pending', 'approved', 'warning', 'rejected'] as const).map((st) => (
                 <button
                   key={st}
                   type="button"
@@ -639,7 +661,7 @@ export function OwnerPanel({
                       : 'bg-white border border-[#FECDD3] text-[#881337]'
                   }`}
                 >
-                  {st}
+                  {st === 'pending' ? `Pending (${pendingVideosCount})` : st}
                 </button>
               ))}
             </div>
@@ -679,16 +701,20 @@ export function OwnerPanel({
                         className={
                           v.moderationStatus === 'approved'
                             ? 'text-emerald-700'
-                            : v.moderationStatus === 'warning'
+                            : v.moderationStatus === 'pending'
                               ? 'text-amber-700'
-                              : 'text-red-700'
+                              : v.moderationStatus === 'warning'
+                                ? 'text-amber-700'
+                                : 'text-red-700'
                         }
                       >
                         {v.moderationStatus === 'approved'
                           ? 'Approved · Live'
-                          : v.moderationStatus === 'warning'
-                            ? 'Policy Warning'
-                            : 'Rejected / Cancelled'}
+                          : v.moderationStatus === 'pending'
+                            ? 'Pending Admin Approval'
+                            : v.moderationStatus === 'warning'
+                              ? 'Policy Warning'
+                              : 'Rejected / Cancelled'}
                       </span>
                       <span aria-hidden="true">·</span>
                       <span className="text-[#881337]">{v.format === 'short' ? '9:16 Short' : '16:9 Full'}</span>

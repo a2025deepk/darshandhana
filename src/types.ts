@@ -104,7 +104,7 @@ export type VideoFormat = 'full' | 'short';
 
 export type VideoQuality = 'Auto' | '480p' | '720p' | '1080p';
 
-export type ModerationStatus = 'approved' | 'warning' | 'rejected';
+export type ModerationStatus = 'pending' | 'approved' | 'warning' | 'rejected';
 
 export type WeatherCondition =
   | 'Rain'

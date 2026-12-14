@@ -38,6 +38,13 @@ import {
   SHOP_MONTHLY_FEE_INR,
 } from '../data/jharkhandShops';
 import { ClaimedOffer, GiveawayRecord, LocalAd, ShopAdItem, VideoItem } from '../types';
+import {
+  auditUploadForCopyright,
+  COPYRIGHT_REJECT_BANNER,
+  inspectFileForCopyright,
+  ORIGINAL_UPLOAD_WARNING,
+  recordBlockedCopyrightAttempt,
+} from '../utils/copyrightGuard';
 
 export interface ShopAuthUser {
   uid: string;
@@ -221,9 +228,22 @@ export function ShopView({
     setFormError(null);
     setIsUploadingImg(true);
     try {
+      const audit = await inspectFileForCopyright(file);
+      if (!audit.allowed) {
+        recordBlockedCopyrightAttempt({
+          source: 'shop_ad',
+          channelHandle: shopName.trim() || 'shop_owner',
+          fileName: file.name,
+          snippet: file.name,
+          reason: audit.reason,
+        });
+        setFormError(`${COPYRIGHT_REJECT_BANNER} — ${audit.reason}`);
+        onToast?.(COPYRIGHT_REJECT_BANNER);
+        return;
+      }
       const compressed = await compressUploadedShopImage(file);
       setImageUrl(compressed);
-      onToast?.('Shop image upload aur optimize ho gayi!');
+      onToast?.('Original Shop image upload aur optimize ho gayi!');
     } catch {
       setFormError('Image read nahi ho payi. Koi dusri photo try karein.');
     } finally {
@@ -275,6 +295,21 @@ export function ShopView({
     }
     if (address.trim().length < 4) {
       setFormError('Jharkhand shop ka address / market naam likhein.');
+      return;
+    }
+
+    const textAudit = auditUploadForCopyright({
+      textParts: [shopName, offerTitle, offerDetails],
+    });
+    if (!textAudit.allowed) {
+      recordBlockedCopyrightAttempt({
+        source: 'shop_ad',
+        channelHandle: shopName.trim() || 'shop_owner',
+        snippet: `${shopName} ${offerTitle}`.slice(0, 100),
+        reason: textAudit.reason,
+      });
+      setFormError(`${COPYRIGHT_REJECT_BANNER} — ${textAudit.reason}`);
+      onToast?.(COPYRIGHT_REJECT_BANNER);
       return;
     }
 
@@ -660,6 +695,9 @@ export function ShopView({
                   </h3>
                   <p className="text-xs text-slate-400 mt-0.5">
                     Phone gallery se apni shop ki photo chunein, ya 1-click mein Shop Image create karein.
+                  </p>
+                  <p className="text-xs font-extrabold text-amber-300 mt-1">
+                    {ORIGINAL_UPLOAD_WARNING}
                   </p>
                 </div>
 

@@ -1616,7 +1616,10 @@ export default function App() {
   }, [cloudGiveaways, localGiveaways]);
 
   const approvedVideos = useMemo(
-    () => videos.filter((v) => v.moderationStatus !== 'rejected'),
+    () =>
+      videos.filter(
+        (v) => v.moderationStatus !== 'rejected' && v.moderationStatus !== 'pending'
+      ),
     [videos]
   );
 
@@ -2032,10 +2035,13 @@ export default function App() {
       });
       setServerVideos((prev) => [enriched, ...prev.filter((v) => v.id !== enriched.id)]);
 
-      setLatestPublishedId(enriched.id);
+      const isPendingApproval = enriched.moderationStatus === 'pending';
+      if (!isPendingApproval) {
+        setLatestPublishedId(enriched.id);
+      }
       setWatchingVideoId(null);
       setViewingChannelHandle(null);
-      setActiveTab('home');
+      setActiveTab(isPendingApproval ? 'profile' : 'home');
       setSelectedCategory('All');
       setSearchQuery('');
       setUiVisible(true);
@@ -2045,15 +2051,20 @@ export default function App() {
       window.setTimeout(() => window.scrollTo(0, 0), 80);
 
       knownCloudVideoIdsRef.current.add(enriched.id);
-      void sendSystemNotification({
-        title: `🎬 New Video · ${enriched.channelName}`,
-        body: enriched.title,
-        tag: `video-${enriched.id}`,
-        image: enriched.thumbnail,
-        url: '/',
-      });
-
-      showToast('Phone Gallery se Video upload ho raha hai... Home par live dikh gaya!');
+      if (!isPendingApproval) {
+        void sendSystemNotification({
+          title: `🎬 New Video · ${enriched.channelName}`,
+          body: enriched.title,
+          tag: `video-${enriched.id}`,
+          image: enriched.thumbnail,
+          url: '/',
+        });
+        showToast('Original Video upload ho gaya — Home par live dikh gaya!');
+      } else {
+        showToast(
+          'Aapka Original Video Admin Approval ke liye bhej diya gaya hai — Admin Approve karega tabhi Public ko dikhega!'
+        );
+      }
 
       // 2. Save offline copy in IndexedDB
       void savePublishedVideoRecord(enriched, mediaBlob ?? null);
@@ -3139,6 +3150,7 @@ export default function App() {
             userChannels={userChannels}
             activeChannelId={activeChannelId}
             preselectedFreeSound={pendingCreateSound}
+            isOwnerAuthenticated={isOwnerAuthenticated}
             onSelectChannel={setActiveChannelId}
             onGoCreateChannel={() => handleSelectTab('profile')}
             onPublish={handlePublishVideo}
@@ -3191,6 +3203,7 @@ export default function App() {
             onWarnChannel={handleWarnChannel}
             onToggleSuspendChannel={handleToggleSuspendChannel}
             onDeclareMonthlyGiveaway={handleDeclareMonthlyGiveaway}
+            onToast={showToast}
           />
         ) : (
           <ProfileView
@@ -3223,6 +3236,7 @@ export default function App() {
             onWatchVideo={handleWatchVideo}
             onOpenWeather={() => setWeatherModalOpen(true)}
             onOpenOwner={() => handleSelectTab('owner')}
+            onToast={showToast}
           />
         )}
       </main>

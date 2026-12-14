@@ -50,12 +50,20 @@ import {
 } from '../services/draftStorage';
 import { FreeSoundTrack, getFreeSoundAudioAsset } from '../services/royaltyFreeAudio';
 import { CreatorChannel, VideoFormat, VideoItem } from '../types';
+import {
+  auditUploadForCopyright,
+  COPYRIGHT_REJECT_BANNER,
+  inspectFileForCopyright,
+  ORIGINAL_UPLOAD_WARNING,
+  recordBlockedCopyrightAttempt,
+} from '../utils/copyrightGuard';
 import { FreeSoundLibraryModal } from './FreeSoundLibraryModal';
 
 interface CreateViewProps {
   userChannels: CreatorChannel[];
   activeChannelId: string;
   preselectedFreeSound?: FreeSoundTrack | null;
+  isOwnerAuthenticated?: boolean;
   onSelectChannel: (id: string) => void;
   onGoCreateChannel: () => void;
   onPublish: (video: VideoItem, mediaBlob?: Blob | null) => void;
@@ -203,6 +211,7 @@ export function CreateView({
   userChannels,
   activeChannelId,
   preselectedFreeSound = null,
+  isOwnerAuthenticated = false,
   onSelectChannel,
   onGoCreateChannel,
   onPublish,
@@ -260,6 +269,10 @@ export function CreateView({
 
   const [error, setError] = useState<string | null>(null);
   const [policyWarning, setPolicyWarning] = useState<string | null>(null);
+  const [copyrightError, setCopyrightError] = useState<{ banner: string; reason: string } | null>(
+    null
+  );
+  const [originalConfirmed, setOriginalConfirmed] = useState(false);
 
   // Live Camera & Full-Screen Camera State
   const [cameraActive, setCameraActive] = useState(false);
@@ -606,7 +619,24 @@ export function CreateView({
       return;
     }
     setError(null);
+    setCopyrightError(null);
     stopCameraStream();
+
+    // Auto Copyright Protection: inspect file name & embedded metadata bytes
+    const fileAudit = await inspectFileForCopyright(file);
+    if (!fileAudit.allowed) {
+      recordBlockedCopyrightAttempt({
+        source: 'video_upload',
+        channelHandle: activeChannel?.handle ?? '@darshandhana_you',
+        fileName: file.name,
+        snippet: file.name,
+        reason: fileAudit.reason,
+      });
+      setCopyrightError({ banner: fileAudit.banner, reason: fileAudit.reason });
+      setError(`${fileAudit.banner} — ${fileAudit.reason}`);
+      inputEl.value = '';
+      return;
+    }
 
     // Clone Android content:// File bytes into a rock-solid in-memory Blob BEFORE clearing input!
     let stableBlob: Blob = file;
@@ -640,12 +670,13 @@ export function CreateView({
     void capturePosterFromVideoUrl(url).then((poster) => {
       if (poster) setCustomThumbnail(poster);
     });
-    flashNotice('Video load ho gaya! Ab seedha Publish karein.');
+    flashNotice('Original Video scan pass ho gaya! Ab Admin Approval ke liye submit karein.');
     inputEl.value = '';
   };
 
-  const handleAudioFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const handleAudioFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const inputEl = e.currentTarget;
+    const file = inputEl.files?.[0];
     if (!file) return;
     const isAudioMime =
       file.type.startsWith('audio/') ||
@@ -654,9 +685,27 @@ export function CreateView({
       /\.(mp3|wav|m4a|ogg|aac|flac|webm)$/i.test(file.name);
     if (!isAudioMime) {
       setError('Please select a valid audio file (MP3, WAV, M4A, OGG).');
+      inputEl.value = '';
       return;
     }
     setError(null);
+    setCopyrightError(null);
+
+    const audioAudit = await inspectFileForCopyright(file);
+    if (!audioAudit.allowed) {
+      recordBlockedCopyrightAttempt({
+        source: 'video_upload',
+        channelHandle: activeChannel?.handle ?? '@darshandhana_you',
+        fileName: file.name,
+        snippet: file.name,
+        reason: audioAudit.reason,
+      });
+      setCopyrightError({ banner: audioAudit.banner, reason: audioAudit.reason });
+      setError(`${audioAudit.banner} — ${audioAudit.reason}`);
+      inputEl.value = '';
+      return;
+    }
+
     const url = URL.createObjectURL(file);
     setAudioBlob(file);
     setAudioFileUrl(url);
@@ -666,8 +715,8 @@ export function CreateView({
       const cleanName = (file.name || '').replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim();
       setTitle(cleanName || `My Audio (${new Date().toLocaleDateString('en-IN')})`);
     }
-    flashNotice(`Audio "${file.name}" add ho gaya!`);
-    e.target.value = '';
+    flashNotice(`Original Audio "${file.name}" add ho gaya!`);
+    inputEl.value = '';
   };
 
   const handleToggleVoiceoverRecord = async () => {
@@ -972,6 +1021,36 @@ export function CreateView({
       return;
     }
 
+    // Strict Auto Copyright Protection Check (WhatsApp, YouTube, Movies, Songs, Cartoons, Watermarks)
+    const copyrightAudit = auditUploadForCopyright({
+      textParts: [finalTitle, finalCaption, finalCategory],
+      fileName: [fileName, audioFileName].filter(Boolean).join(' '),
+      mediaUrl: videoFileUrl && !videoFileUrl.startsWith('blob:') ? videoFileUrl : '',
+    });
+    if (!copyrightAudit.allowed) {
+      recordBlockedCopyrightAttempt({
+        source: 'video_upload',
+        channelHandle: activeChannel?.handle ?? '@darshandhana_you',
+        fileName: fileName || audioFileName || undefined,
+        snippet: finalTitle.slice(0, 100),
+        reason: copyrightAudit.reason,
+      });
+      setCopyrightError({ banner: copyrightAudit.banner, reason: copyrightAudit.reason });
+      setPolicyWarning(`${COPYRIGHT_REJECT_BANNER}: ${copyrightAudit.reason}`);
+      setError(`${COPYRIGHT_REJECT_BANNER} — ${copyrightAudit.reason}`);
+      if (activeChannel) {
+        onPolicyViolation(activeChannel.handle, COPYRIGHT_REJECT_BANNER);
+      }
+      return;
+    }
+
+    if (!originalConfirmed) {
+      setError(
+        `Pehle neeche tick karein ki yeh aapka apna Original content hai. ${ORIGINAL_UPLOAD_WARNING}`
+      );
+      return;
+    }
+
     stopCameraStream();
     stopVoiceoverRecorder();
 
@@ -1000,7 +1079,7 @@ export function CreateView({
       publishedAt: 'Just now',
       sceneTone: cover.tone,
       coinReward: isShort ? 10 : 20,
-      moderationStatus: 'approved',
+      moderationStatus: isOwnerAuthenticated ? 'approved' : 'pending',
       creatorAge: parsedAge,
       city: finalCity,
       state: finalState,
@@ -1658,15 +1737,32 @@ export function CreateView({
         )}
 
         <form onSubmit={handleSubmit} noValidate className="p-4 sm:p-5 space-y-5 bg-[#FFF5F7] text-[#4C0519]">
-          {/* Policy Reminder */}
-          <div className="rounded-2xl bg-[#FFF1F2] border border-[#FDA4AF] p-3 flex items-start gap-2.5 text-xs text-[#881337]">
-            <AlertTriangle className="w-4 h-4 text-[#E11D48] shrink-0 mt-0.5" />
-            <p>
-              <strong>Safety Rule:</strong> Adult (18+) ya bharamak (misleading/fake) video post karna mana hai.
-            </p>
+          {/* Mandatory Auto Copyright Protection Warning on Every Upload */}
+          <div className="rounded-2xl bg-amber-50 border-2 border-amber-400 p-3.5 flex items-start gap-2.5 text-xs text-amber-950 shadow-sm">
+            <ShieldCheck className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+            <div>
+              <div className="font-display text-xs sm:text-sm font-extrabold text-amber-950">
+                {ORIGINAL_UPLOAD_WARNING}
+              </div>
+              <p className="text-[11px] text-amber-900 mt-0.5">
+                Auto Copyright Shield active hai: WhatsApp, YouTube, Movie, Song ya kisi aur ka copy kiya content automatically reject ho jayega. Har user upload pehle Admin Approval ke liye jata hai.
+              </p>
+            </div>
           </div>
 
-          {policyWarning && (
+          {copyrightError && (
+            <div className="rounded-2xl bg-red-700 border-2 border-red-900 text-white p-4 text-xs sm:text-sm font-bold flex items-start gap-2.5 shadow-md">
+              <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
+              <div>
+                <div className="font-display text-sm sm:text-base font-extrabold">
+                  {copyrightError.banner}
+                </div>
+                <div className="font-normal text-rose-100 mt-0.5">{copyrightError.reason}</div>
+              </div>
+            </div>
+          )}
+
+          {policyWarning && !copyrightError && (
             <div className="rounded-2xl bg-red-600 text-white p-4 text-xs sm:text-sm font-bold flex items-start gap-2.5 shadow-md">
               <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
               <div>
@@ -2609,8 +2705,21 @@ export function CreateView({
             </div>
           </div>
 
+          {/* Mandatory Original Content Checkbox */}
+          <label className="flex items-start gap-2.5 p-3 rounded-2xl bg-white border border-[#FDA4AF] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={originalConfirmed}
+              onChange={(e) => setOriginalConfirmed(e.target.checked)}
+              className="mt-0.5 w-4 h-4 accent-[#E11D48] shrink-0"
+            />
+            <span className="text-xs font-semibold text-[#4C0519]">
+              <strong>{ORIGINAL_UPLOAD_WARNING}</strong> — Main confirm karta/karti hoon ki yeh mera apna 100% Original video/audio hai (WhatsApp, YouTube, Movie ya Song se copy nahi hai).
+            </span>
+          </label>
+
           {error && (
-            <div className="rounded-xl bg-red-600 text-white px-3.5 py-2.5 text-xs sm:text-sm font-extrabold flex items-center gap-2 shadow-md">
+            <div className="rounded-xl bg-red-700 text-white px-3.5 py-2.5 text-xs sm:text-sm font-extrabold flex items-center gap-2 shadow-md">
               <AlertTriangle className="w-4 h-4 shrink-0" />
               <span>{error}</span>
             </div>
@@ -2632,7 +2741,11 @@ export function CreateView({
               className="w-full h-12 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] text-white font-display font-extrabold text-sm flex items-center justify-center gap-2 shadow-md transition-colors cursor-pointer"
             >
               <Upload className="w-4 h-4" />
-              <span>Publish {format === 'short' ? '9:16 Short' : '16:9 Video'}</span>
+              <span>
+                {isOwnerAuthenticated
+                  ? `Publish ${format === 'short' ? '9:16 Short' : '16:9 Video'}`
+                  : `Send ${format === 'short' ? 'Short' : 'Video'} for Admin Approval`}
+              </span>
             </button>
           </div>
         </form>

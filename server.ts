@@ -20,8 +20,19 @@ const DATA_DIR = path.resolve(__dirname, 'data');
 const UPLOADS_DIR = path.resolve(DATA_DIR, 'uploads');
 const VIDEOS_JSON_PATH = path.resolve(DATA_DIR, 'published-videos.json');
 const SHOP_ADS_JSON_PATH = path.resolve(DATA_DIR, 'shop-ads.json');
+const CHANNEL_UPDATES_JSON_PATH = path.resolve(DATA_DIR, 'channel-updates.json');
 
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+
+// Server-side Auto Copyright Protection Guard (mirrors client copyrightGuard.ts)
+const SERVER_COPYRIGHT_RE =
+  /(?:youtube\.com|youtu\.be|ytimg\.com|instagram\.com|tiktok\.com|facebook\.com|fb\.watch|sharechat|whatsapp|vidmate|snaptube|y2mate|savefrom|screen[\s_-]?record|(?:vid|img|aud|ptt)[-_]\d{6,8}[-_]wa\d{3,}|wa00\d+|status[\s_-]?video|t-?series|zee\s*music|sony\s*music|saregama|tips\s*music|yrf|dharma\s*productions|netflix|hotstar|jiocinema|star\s*sports|aaj\s*tak|abp\s*news|ndtv|zee\s*news|bollywood|bhojpuri|full\s*movie|hindi\s*dubbed|hdrip|webrip|camrip|720p|1080p|dj\s*remix|lofi\s*remix|arijit\s*singh|pawan\s*singh|khesari\s*lal|chhota\s*bheem|motu\s*patlu|doraemon|shinchan|shutterstock|getty\s*images|istock|adobe\s*stock|pexels|watermark|©|®|™)/i;
+
+function checkServerCopyright(parts: Array<string | undefined | null>): string | null {
+  const combined = parts.filter(Boolean).join(' ');
+  const m = combined.match(SERVER_COPYRIGHT_RE);
+  return m ? m[0] : null;
+}
 
 interface StoredVideoRecord {
   id: string;
@@ -45,7 +56,7 @@ interface StoredVideoRecord {
   publishedAt: string;
   sceneTone: 'sunset' | 'monsoon' | 'hearth' | 'river' | 'courtyard';
   coinReward: number;
-  moderationStatus?: 'approved' | 'warning' | 'rejected';
+  moderationStatus?: 'pending' | 'approved' | 'warning' | 'rejected';
   moderationReason?: string;
   pinnedTop?: boolean;
   creatorAge?: number;
@@ -133,6 +144,43 @@ function writeStoredShopAds(ads: StoredShopAdRecord[]): void {
   const tmpPath = `${SHOP_ADS_JSON_PATH}.tmp`;
   fs.writeFileSync(tmpPath, JSON.stringify(ads, null, 2), 'utf8');
   fs.renameSync(tmpPath, SHOP_ADS_JSON_PATH);
+}
+
+interface StoredChannelUpdateRecord {
+  id: string;
+  channelHandle: string;
+  channelName: string;
+  authorName: string;
+  authorUid: string;
+  authorEmail: string;
+  message: string;
+  mediaType: 'text' | 'photo' | 'video';
+  mediaUrl: string;
+  originalFileName: string;
+  status: 'pending' | 'approved' | 'rejected';
+  rejectionReason?: string;
+  reactions: { heart: number; like: number; fire: number; namaste: number };
+  createdAt: string;
+  createdAtMs: number;
+  moderatedAt?: string;
+}
+
+function readStoredChannelUpdates(): StoredChannelUpdateRecord[] {
+  try {
+    if (!fs.existsSync(CHANNEL_UPDATES_JSON_PATH)) return [];
+    const raw = fs.readFileSync(CHANNEL_UPDATES_JSON_PATH, 'utf8');
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as StoredChannelUpdateRecord[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeStoredChannelUpdates(items: StoredChannelUpdateRecord[]): void {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  const tmpPath = `${CHANNEL_UPDATES_JSON_PATH}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify(items, null, 2), 'utf8');
+  fs.renameSync(tmpPath, CHANNEL_UPDATES_JSON_PATH);
 }
 
 function guessExtension(contentType: string, rawFileName: string): string {
@@ -297,6 +345,20 @@ async function startServer() {
         return;
       }
 
+      const copyrightHit = checkServerCopyright([
+        incoming.title,
+        incoming.caption,
+        incoming.videoUrl,
+        Array.isArray(incoming.hashtags) ? incoming.hashtags.join(' ') : '',
+      ]);
+      if (copyrightHit) {
+        res.status(400).json({
+          error: 'Copyright Content - Upload Not Allowed',
+          reason: `Detected blocked/copyrighted content ("${copyrightHit}"). Sirf apna Original content upload kare, copy kiya to Reject ho jayega.`,
+        });
+        return;
+      }
+
       const safeId = sanitizeId(incoming.id);
       const list = readStoredVideos();
       const existing = list.find((v) => v.id === safeId);
@@ -439,6 +501,172 @@ async function startServer() {
     } catch (err) {
       console.error('Save shop ad failed:', err);
       res.status(500).json({ error: 'Failed to save shop ad' });
+    }
+  });
+
+  // ============================================================================
+  // CHANNEL UPDATES — AUTO COPYRIGHT PROTECTION + ADMIN APPROVE/REJECT QUEUE
+  // ============================================================================
+  app.get('/api/channel-updates', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const channelHandle = String(req.query.channelHandle || '').trim();
+    const all = readStoredChannelUpdates().sort((a, b) => (b.createdAtMs ?? 0) - (a.createdAtMs ?? 0));
+    const updates = channelHandle
+      ? all.filter((u) => u.channelHandle.toLowerCase() === channelHandle.toLowerCase())
+      : all;
+    res.json({ updates });
+  });
+
+  app.post('/api/channel-updates', (req: Request, res: Response) => {
+    try {
+      const incoming = req.body as Partial<StoredChannelUpdateRecord> | null;
+      if (!incoming || typeof incoming !== 'object') {
+        res.status(400).json({ error: 'Invalid channel update payload' });
+        return;
+      }
+
+      const message = String(incoming.message || '').trim().slice(0, 1200);
+      const originalFileName = String(incoming.originalFileName || '').trim().slice(0, 160);
+      const rawMediaUrl = String(incoming.mediaUrl || '').trim();
+      const mediaType: 'text' | 'photo' | 'video' =
+        incoming.mediaType === 'photo' || incoming.mediaType === 'video' ? incoming.mediaType : 'text';
+
+      if (!message && !rawMediaUrl) {
+        res.status(400).json({ error: 'Message ya Original Photo/Video daalein.' });
+        return;
+      }
+
+      // Server-side Auto Copyright Rejection!
+      const hit = checkServerCopyright([
+        message,
+        originalFileName,
+        rawMediaUrl.startsWith('data:') ? '' : rawMediaUrl,
+      ]);
+      if (hit) {
+        res.status(400).json({
+          error: 'Copyright Content - Upload Not Allowed',
+          reason: `Copied/Copyrighted source ("${hit}") detect hua. Sirf apna Original content upload kare, copy kiya to Reject ho jayega.`,
+        });
+        return;
+      }
+
+      const safeId = sanitizeId(incoming.id || `upd-${Date.now()}`);
+      const safeMediaUrl =
+        mediaType === 'photo'
+          ? persistBase64ThumbnailIfNeeded(safeId, rawMediaUrl)
+          : rawMediaUrl.startsWith('/uploads/') || rawMediaUrl.startsWith('blob:')
+            ? rawMediaUrl
+            : '';
+
+      const record: StoredChannelUpdateRecord = {
+        id: safeId,
+        channelHandle: String(incoming.channelHandle || '@darshandhana').trim().slice(0, 48),
+        channelName: String(incoming.channelName || 'DarshanDhana Channel').trim().slice(0, 80),
+        authorName: String(incoming.authorName || 'Creator').trim().slice(0, 80),
+        authorUid: String(incoming.authorUid || '').trim().slice(0, 128),
+        authorEmail: String(incoming.authorEmail || '').trim().slice(0, 120),
+        message,
+        mediaType,
+        mediaUrl: safeMediaUrl,
+        originalFileName,
+        // ALWAYS pending first so Admin approves before public sees it!
+        status: 'pending',
+        reactions: { heart: 0, like: 0, fire: 0, namaste: 0 },
+        createdAt: new Date().toLocaleString('en-IN', {
+          day: '2-digit',
+          month: 'short',
+          hour: '2-digit',
+          minute: '2-digit',
+        }),
+        createdAtMs: Date.now(),
+      };
+
+      const nextList = [record, ...readStoredChannelUpdates().filter((u) => u.id !== safeId)].slice(0, 200);
+      writeStoredChannelUpdates(nextList);
+      res.json({ ok: true, update: record });
+    } catch (err) {
+      console.error('Save channel update failed:', err);
+      res.status(500).json({ error: 'Failed to submit channel update' });
+    }
+  });
+
+  app.patch('/api/channel-updates/:id/moderate', (req: Request, res: Response) => {
+    try {
+      const safeId = sanitizeId(String(req.params.id || ''));
+      const status = req.body?.status === 'approved' ? 'approved' : req.body?.status === 'rejected' ? 'rejected' : null;
+      const rejectionReason = String(req.body?.rejectionReason || '').trim().slice(0, 200);
+      if (!status) {
+        res.status(400).json({ error: 'Invalid moderation status' });
+        return;
+      }
+
+      const list = readStoredChannelUpdates();
+      const idx = list.findIndex((u) => u.id === safeId);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Channel update not found' });
+        return;
+      }
+
+      const updated: StoredChannelUpdateRecord = {
+        ...list[idx],
+        status,
+        rejectionReason: status === 'rejected' ? rejectionReason || 'Rejected by Admin' : undefined,
+        moderatedAt: new Date().toLocaleString('en-IN', {
+          day: '2-digit',
+          month: 'short',
+          hour: '2-digit',
+          minute: '2-digit',
+        }),
+      };
+      list[idx] = updated;
+      writeStoredChannelUpdates(list);
+      res.json({ ok: true, update: updated });
+    } catch (err) {
+      console.error('Moderate channel update failed:', err);
+      res.status(500).json({ error: 'Failed to update moderation status' });
+    }
+  });
+
+  app.post('/api/channel-updates/:id/react', (req: Request, res: Response) => {
+    try {
+      const safeId = sanitizeId(String(req.params.id || ''));
+      const key = String(req.body?.reaction || '');
+      if (!['heart', 'like', 'fire', 'namaste'].includes(key)) {
+        res.status(400).json({ error: 'Invalid reaction' });
+        return;
+      }
+      const list = readStoredChannelUpdates();
+      const idx = list.findIndex((u) => u.id === safeId);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Channel update not found' });
+        return;
+      }
+      const rKey = key as keyof StoredChannelUpdateRecord['reactions'];
+      list[idx] = {
+        ...list[idx],
+        reactions: {
+          ...list[idx].reactions,
+          [rKey]: (list[idx].reactions?.[rKey] ?? 0) + 1,
+        },
+      };
+      writeStoredChannelUpdates(list);
+      res.json({ ok: true, update: list[idx] });
+    } catch (err) {
+      console.error('React channel update failed:', err);
+      res.status(500).json({ error: 'Failed to react' });
+    }
+  });
+
+  app.delete('/api/channel-updates/:id', (req: Request, res: Response) => {
+    try {
+      const safeId = sanitizeId(String(req.params.id || ''));
+      const list = readStoredChannelUpdates();
+      const next = list.filter((u) => u.id !== safeId);
+      writeStoredChannelUpdates(next);
+      res.json({ ok: true });
+    } catch (err) {
+      console.error('Delete channel update failed:', err);
+      res.status(500).json({ error: 'Failed to delete channel update' });
     }
   });
 
