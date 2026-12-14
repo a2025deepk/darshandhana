@@ -1,4 +1,4 @@
-import { BellRing, Bot, Clapperboard, Home, Image as ImageIcon, Music, Newspaper, Plus, ShoppingBag, User } from 'lucide-react';
+import { Baby, BellRing, Bot, Clapperboard, Home, Image as ImageIcon, Music, Newspaper, Plus, ShoppingBag, User } from 'lucide-react';
 import { TabId } from '../types';
 
 interface NavigationChromeProps {
@@ -16,6 +16,7 @@ const MOBILE_NAV_ITEMS: Array<{
   icon: typeof Home;
 }> = [
   { id: 'home', label: 'Home', icon: Home },
+  { id: 'kids', label: 'Kids', icon: Baby },
   { id: 'shorts', label: 'Shorts', icon: Clapperboard },
   { id: 'songs', label: 'Songs', icon: Music },
   { id: 'news', label: 'News', icon: Newspaper },

@@ -1,4 +1,4 @@
-export type TabId = 'home' | 'shorts' | 'songs' | 'news' | 'wallpapers' | 'reminders' | 'create' | 'shop' | 'profile' | 'owner';
+export type TabId = 'home' | 'shorts' | 'songs' | 'news' | 'kids' | 'wallpapers' | 'reminders' | 'create' | 'shop' | 'profile' | 'owner';
 
 export type SongMood =
   | 'trending'

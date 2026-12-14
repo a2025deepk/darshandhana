@@ -47,14 +47,13 @@ export const CITY_PRESETS: Array<{
 
 export const VIDEO_CATEGORIES = [
   'All',
+  'Kids Zone (4-12)',
   'Jharkhand Shops',
   'Smart Reminder',
   'Score Update',
   'Pitch & Predictions',
   'Match Schedule',
   'Documentary',
-  'Kids Learning',
-  'Kids Puzzle',
   'Space Knowledge',
   'Space History',
   'Gautam Buddha',

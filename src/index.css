@@ -173,9 +173,35 @@
   transition: background-color 280ms ease, color 240ms ease;
 }
 
+@keyframes ddAdvantageMarquee {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.animate-dd-marquee {
+  display: flex;
+  width: max-content;
+  animation: ddAdvantageMarquee 32s linear infinite;
+  will-change: transform;
+}
+
+.dd-marquee-wrap:hover .animate-dd-marquee,
+.dd-marquee-wrap:active .animate-dd-marquee {
+  animation-play-state: paused;
+}
+
+.animate-dd-marquee-paused {
+  animation-play-state: paused !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-ken-burns,
-  .animate-spark {
+  .animate-spark,
+  .animate-dd-marquee {
     animation: none;
   }
 }

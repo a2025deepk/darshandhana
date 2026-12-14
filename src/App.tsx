@@ -1,6 +1,7 @@
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { Lock, LogIn, Power, ShieldCheck, Sparkles, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AppAdvantageHeader, AdvantageActionTarget } from './components/AppAdvantageHeader';
 import { CommentsDrawer } from './components/CommentsDrawer';
 import { CreateView } from './components/CreateView';
 import { FloatingMiniPlayer } from './components/FloatingMiniPlayer';
@@ -9,6 +10,13 @@ import { HomeFeed } from './components/HomeFeed';
 import { youtubeSectionItemToVideoItem } from './components/HomeYouTubeHub';
 import { NavigationChrome } from './components/NavigationChrome';
 import { NewsView } from './components/NewsView';
+import {
+  KidsLockState,
+  KidsSubSection,
+  KidsZoneView,
+  loadKidsLockState,
+  saveKidsLockState,
+} from './components/KidsZoneView';
 import { WallpapersView } from './components/WallpapersView';
 import { OwnerPanel } from './components/OwnerPanel';
 import { ProfileView } from './components/ProfileView';
@@ -406,6 +414,27 @@ export default function App() {
   useEffect(() => {
     reminderPrefsRef.current = reminderPrefs;
   }, [reminderPrefs]);
+
+  // Strict Age-Locked Kids Mode (1–12 Years unlock; locks ALL other sections!)
+  const [kidsLockState, setKidsLockState] = useState<KidsLockState>(() => loadKidsLockState());
+  const [kidsSubSection, setKidsSubSection] = useState<KidsSubSection>('cartoon');
+  const [kidsEpisodeId, setKidsEpisodeId] = useState<string | null>(null);
+
+  const handleUnlockKidsWithAge = useCallback((age: number) => {
+    const next: KidsLockState = { locked: true, childAge: age };
+    setKidsLockState(next);
+    saveKidsLockState(next);
+    setWatchingVideoId(null);
+    setMiniPlayerVideo(null);
+  }, []);
+
+  const handleParentExitKidsLock = useCallback(() => {
+    const next: KidsLockState = { locked: false, childAge: null };
+    setKidsLockState(next);
+    saveKidsLockState(next);
+    setActiveTab('home');
+    setSelectedCategory('All');
+  }, []);
 
   const modalOpen =
     weatherModalOpen ||
@@ -2707,6 +2736,28 @@ export default function App() {
     );
   }
 
+  // STRICT KIDS SAFE LOCK SHELL: When child age (1–12) is entered, ONLY Kids sections open!
+  // Home/All, Shorts, Songs, News, Shop, Reminders, Create, Search & Channel are 100% locked.
+  if (kidsLockState.locked) {
+    return (
+      <div className="min-h-screen w-full relative overflow-x-clip bg-[#FFFBEB]">
+        <KidsZoneView
+          lockState={kidsLockState}
+          initialSubSection={kidsSubSection}
+          initialEpisodeId={kidsEpisodeId}
+          onUnlockKidsWithAge={handleUnlockKidsWithAge}
+          onParentExitKidsLock={handleParentExitKidsLock}
+          onToast={showToast}
+        />
+        {toastMessage && (
+          <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl bg-[#1E1B4B] text-white text-xs sm:text-sm font-bold shadow-xl border border-yellow-300/40 max-w-[92vw] text-center">
+            {toastMessage}
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div
       {...screenTouchProps}
@@ -2853,6 +2904,24 @@ export default function App() {
           </div>
         )}
 
+        {/* Colorful Auto-Sliding & Auto-Scrolling App Advantage Heading at the Head of Home */}
+        {!watchingVideo && activeTab === 'home' && (
+          <AppAdvantageHeader
+            uiVisible={uiVisible}
+            onTriggerAction={(target: AdvantageActionTarget) => {
+              if (target.type === 'kids') {
+                setKidsSubSection(target.sub);
+                setKidsEpisodeId(null);
+                handleSelectTab('kids');
+              } else if (target.type === 'tab') {
+                handleSelectTab(target.tab);
+              } else {
+                handleSelectCategory(target.category);
+              }
+            }}
+          />
+        )}
+
         {watchingVideo ? (
           <WatchView
             video={watchingVideo}
@@ -2919,6 +2988,20 @@ export default function App() {
                 handleSelectTab('shop');
               } else if (cat === 'Smart Reminder') {
                 handleSelectTab('reminders');
+              } else if (
+                cat === 'Kids Zone (4-12)' ||
+                cat === 'Kids Learning' ||
+                cat === 'Kids Puzzle' ||
+                cat === 'Kids Cartoon'
+              ) {
+                setKidsSubSection(
+                  cat === 'Kids Learning'
+                    ? 'learning'
+                    : cat === 'Kids Puzzle'
+                      ? 'puzzle'
+                      : 'cartoon'
+                );
+                handleSelectTab('kids');
               } else {
                 handleSelectCategory(cat);
               }
@@ -2959,6 +3042,11 @@ export default function App() {
             discoverNews={homeDiscoverNews}
             discoverNewsUpdatedAt={homeDiscoverNewsUpdatedAt}
             onOpenNewsTab={() => handleSelectTab('news')}
+            onOpenKidsZone={(sub, epId) => {
+              setKidsSubSection(sub || 'cartoon');
+              setKidsEpisodeId(epId || null);
+              handleSelectTab('kids');
+            }}
           />
         ) : activeTab === 'shorts' ? (
           <ShortsFeed
@@ -2988,6 +3076,16 @@ export default function App() {
           <SongsView externalSearchQuery={searchQuery} onToast={showToast} />
         ) : activeTab === 'news' ? (
           <NewsView externalSearchQuery={searchQuery} onToast={showToast} />
+        ) : activeTab === 'kids' ? (
+          <KidsZoneView
+            lockState={kidsLockState}
+            initialSubSection={kidsSubSection}
+            initialEpisodeId={kidsEpisodeId}
+            onUnlockKidsWithAge={handleUnlockKidsWithAge}
+            onParentExitKidsLock={handleParentExitKidsLock}
+            onBackBeforeLock={() => handleSelectTab('home')}
+            onToast={showToast}
+          />
         ) : activeTab === 'reminders' ? (
           <SmartReminderView
             reminders={smartReminders}

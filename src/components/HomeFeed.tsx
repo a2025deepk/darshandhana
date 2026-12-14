@@ -32,12 +32,12 @@ import { LocalAdBanner } from './LocalAdBanner';
 import { VideoEngagementPanel } from './VideoEngagementPanel';
 import { VideoPlayerSurface } from './VideoPlayerSurface';
 import { AllHomeExtrasShowcase, WallpapersView } from './WallpapersView';
-import { AllDocKidsShowcase, DocumentaryView, KidsLearningView } from './DocumentaryKidsView';
-import { AllKidsPuzzleShowcase, KidsPuzzleView } from './KidsPuzzleView';
+import { AllDocKidsShowcase, DocumentaryView } from './DocumentaryKidsView';
 import { AllCricketLiveShowcase, CricketCenterView } from './CricketCenterView';
 import { AllJharkhandShopsShowcase } from './ShopView';
 import { AllSmartRemindersShowcase } from './SmartReminderView';
 import { AllDiscoverNewsShowcase } from './NewsView';
+import { AllKidsZoneShowcase, KidsSubSection } from './KidsZoneView';
 
 interface HomeFeedProps {
   videos: VideoItem[];
@@ -82,6 +82,7 @@ interface HomeFeedProps {
   discoverNews?: NewsArticle[];
   discoverNewsUpdatedAt?: string;
   onOpenNewsTab?: () => void;
+  onOpenKidsZone?: (subSection?: KidsSubSection, episodeId?: string) => void;
 }
 
 export function HomeFeed({
@@ -127,6 +128,7 @@ export function HomeFeed({
   discoverNews = [],
   discoverNewsUpdatedAt = 'Live',
   onOpenNewsTab,
+  onOpenKidsZone,
 }: HomeFeedProps) {
   const [sortMode, setSortMode] = useState<'top' | 'latest'>('top');
   const [inlinePlayingId, setInlinePlayingId] = useState<string | null>(null);
@@ -828,14 +830,6 @@ export function HomeFeed({
         <div className="px-3 py-3">
           <DocumentaryView onToast={onToast} />
         </div>
-      ) : selectedCategory === 'Kids Learning' ? (
-        <div className="px-3 py-3">
-          <KidsLearningView onToast={onToast} />
-        </div>
-      ) : selectedCategory === 'Kids Puzzle' ? (
-        <div className="px-3 py-3">
-          <KidsPuzzleView onToast={onToast} />
-        </div>
       ) : selectedCategory === 'Wallpapers' ? (
         <div className="px-3 py-3">
           <WallpapersView initialMode="wallpapers" onToast={onToast} />
@@ -846,9 +840,14 @@ export function HomeFeed({
         </div>
       ) : (
         <>
-          {/* Inside Home -> All, also showcase Live Discover News, Smart Reminders, Jharkhand Shop Ads, Live Cricket, Documentary, Kids Learning, Kids Puzzle, Wallpapers & Motivational Quotes! */}
+          {/* Inside Home -> All, showcase Age-Locked Kids Zone (4-12 Years), Live Discover News, Smart Reminders, Jharkhand Shop Ads, Live Cricket, Documentary, Wallpapers & Motivational Quotes */}
           {selectedCategory === 'All' && (
             <>
+              <AllKidsZoneShowcase
+                onOpenKidsZone={(sub, epId) =>
+                  onOpenKidsZone ? onOpenKidsZone(sub, epId) : onSelectCategory('Kids Zone (4-12)')
+                }
+              />
               <AllDiscoverNewsShowcase
                 articles={discoverNews}
                 updatedAt={discoverNewsUpdatedAt}
@@ -868,10 +867,11 @@ export function HomeFeed({
               <AllCricketLiveShowcase onOpenSection={(cat) => onSelectCategory(cat)} />
               <AllDocKidsShowcase
                 onOpenDocumentary={() => onSelectCategory('Documentary')}
-                onOpenKids={() => onSelectCategory('Kids Learning')}
+                onOpenKids={() =>
+                  onOpenKidsZone ? onOpenKidsZone('learning') : onSelectCategory('Kids Zone (4-12)')
+                }
                 onToast={onToast}
               />
-              <AllKidsPuzzleShowcase onOpenPuzzle={() => onSelectCategory('Kids Puzzle')} />
               <AllHomeExtrasShowcase
                 onOpenWallpapers={() => onSelectCategory('Wallpapers')}
                 onOpenQuotes={() => onSelectCategory('Motivational Quotes')}
