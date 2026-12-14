@@ -21,6 +21,7 @@ const UPLOADS_DIR = path.resolve(DATA_DIR, 'uploads');
 const VIDEOS_JSON_PATH = path.resolve(DATA_DIR, 'published-videos.json');
 const SHOP_ADS_JSON_PATH = path.resolve(DATA_DIR, 'shop-ads.json');
 const CHANNEL_UPDATES_JSON_PATH = path.resolve(DATA_DIR, 'channel-updates.json');
+const SAMVAD_JSON_PATH = path.resolve(DATA_DIR, 'samvad-hub.json');
 
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 
@@ -181,6 +182,331 @@ function writeStoredChannelUpdates(items: StoredChannelUpdateRecord[]): void {
   const tmpPath = `${CHANNEL_UPDATES_JSON_PATH}.tmp`;
   fs.writeFileSync(tmpPath, JSON.stringify(items, null, 2), 'utf8');
   fs.renameSync(tmpPath, CHANNEL_UPDATES_JSON_PATH);
+}
+
+interface StoredSamvadCircle {
+  id: string;
+  name: string;
+  topic: string;
+  description: string;
+  hostName: string;
+  hostHandle: string;
+  isPrivate: boolean;
+  joinCode?: string;
+  memberCount: number;
+  accentColor: string;
+  createdAtMs: number;
+}
+
+interface StoredSamvadPollOption {
+  id: string;
+  label: string;
+  votes: number;
+}
+
+interface StoredSamvadMessage {
+  id: string;
+  circleId: string;
+  authorName: string;
+  authorHandle: string;
+  authorUid: string;
+  text: string;
+  mediaType: 'text' | 'photo' | 'audio' | 'poll';
+  mediaUrl?: string;
+  originalFileName?: string;
+  pollQuestion?: string;
+  pollOptions?: StoredSamvadPollOption[];
+  replyToId?: string;
+  replyToPreview?: string;
+  expiresInHours?: 0 | 1 | 24;
+  expiresAtMs?: number;
+  pinned?: boolean;
+  shagunCoins: number;
+  reactions: { heart: number; like: number; fire: number; namaste: number };
+  status: 'pending' | 'approved' | 'rejected';
+  rejectionReason?: string;
+  createdAt: string;
+  createdAtMs: number;
+}
+
+interface StoredSamvadMoment {
+  id: string;
+  authorName: string;
+  authorHandle: string;
+  authorUid: string;
+  caption: string;
+  mediaType: 'text_card' | 'photo';
+  mediaUrl?: string;
+  bgGradient: string;
+  originalFileName?: string;
+  views: number;
+  shagunCoins: number;
+  status: 'pending' | 'approved' | 'rejected';
+  rejectionReason?: string;
+  createdAt: string;
+  createdAtMs: number;
+  expiresAtMs: number;
+}
+
+interface StoredSamvadState {
+  circles: StoredSamvadCircle[];
+  messages: StoredSamvadMessage[];
+  moments: StoredSamvadMoment[];
+}
+
+function createDefaultSamvadState(): StoredSamvadState {
+  const now = Date.now();
+  const timeLabel = 'Official';
+  return {
+    circles: [
+      {
+        id: 'circle-jharkhand-jobs',
+        name: 'Jharkhand & Bihar Rozgar Help',
+        topic: 'Career & Jobs',
+        description:
+          'Sarkari & private naukri tips, exam form updates aur local skill training — bina phone number share kiye safe samvad.',
+        hostName: 'DarshanDhana Official',
+        hostHandle: '@darshandhana_official',
+        isPrivate: false,
+        memberCount: 1240,
+        accentColor: '#E11D48',
+        createdAtMs: now - 86400000 * 5,
+      },
+      {
+        id: 'circle-gaon-kisan',
+        name: 'Gaon, Kisan & Mausam Mitra',
+        topic: 'Farming & Village',
+        description:
+          'Kheti ke naye tarike, mausam ki jankari, beej-khad salah aur gaon ke vikas ki charcha.',
+        hostName: 'Kisan Samvad Desk',
+        hostHandle: '@kisan_mitra_dd',
+        isPrivate: false,
+        memberCount: 890,
+        accentColor: '#059669',
+        createdAtMs: now - 86400000 * 4,
+      },
+      {
+        id: 'circle-desi-rasoi',
+        name: 'Desi Rasoi & Ghar Ka Swad',
+        topic: 'Original Recipes',
+        description:
+          'Apni khud ki banayi recipes, litti-chokha, dhuska, pitha aur healthy ghar ke khane ki original photo share karein aur Shagun Coins kamayein!',
+        hostName: 'Apni Rasoi Circle',
+        hostHandle: '@desi_rasoi_dd',
+        isPrivate: false,
+        memberCount: 760,
+        accentColor: '#D97706',
+        createdAtMs: now - 86400000 * 3,
+      },
+      {
+        id: 'circle-student-study',
+        name: 'Student Padhai & Exam Notes',
+        topic: 'Education',
+        description:
+          'Board exams, SSC, Railway, Banking ke handwritten original notes, daily GK quiz aur doubt solving.',
+        hostName: 'Shiksha Samvad',
+        hostHandle: '@shiksha_circle_dd',
+        isPrivate: false,
+        memberCount: 1520,
+        accentColor: '#2563EB',
+        createdAtMs: now - 86400000 * 2,
+      },
+      {
+        id: 'circle-local-vyapar',
+        name: 'Local Vyapar & Creator Earning',
+        topic: 'Business & Earning',
+        description:
+          'Dukandaron aur creators ke liye earning ideas, original content tips aur local customer network.',
+        hostName: 'Vyapar & Creator Hub',
+        hostHandle: '@vyapar_hub_dd',
+        isPrivate: false,
+        memberCount: 640,
+        accentColor: '#7C3AED',
+        createdAtMs: now - 86400000,
+      },
+    ],
+    messages: [
+      {
+        id: 'sm-welcome-1',
+        circleId: 'circle-jharkhand-jobs',
+        authorName: 'DarshanDhana Official',
+        authorHandle: '@darshandhana_official',
+        authorUid: 'official_host',
+        text: 'DarshanSamvad me swagat hai! Yahan aap bina apna phone number dikhaye safe chat, voice note, poll aur 24-Hr Moments share kar sakte hain. Achhi original post par log aapko Shagun Coins bhejenge jisse aapki earning hogi!',
+        mediaType: 'text',
+        pinned: true,
+        shagunCoins: 45,
+        reactions: { heart: 28, like: 34, fire: 16, namaste: 42 },
+        status: 'approved',
+        createdAt: timeLabel,
+        createdAtMs: now - 3600000 * 5,
+      },
+      {
+        id: 'sm-poll-1',
+        circleId: 'circle-jharkhand-jobs',
+        authorName: 'DarshanDhana Official',
+        authorHandle: '@darshandhana_official',
+        authorUid: 'official_host',
+        text: 'Aap kis topic par roz original tips aur updates chahte hain?',
+        mediaType: 'poll',
+        pollQuestion: 'Aap kis topic par roz original tips chahte hain?',
+        pollOptions: [
+          { id: 'opt-1', label: 'Sarkari Naukri & Exam Dates', votes: 64 },
+          { id: 'opt-2', label: 'Local Business & Shop Growth', votes: 41 },
+          { id: 'opt-3', label: 'Mobile se Original Video Earning', votes: 53 },
+        ],
+        shagunCoins: 20,
+        reactions: { heart: 14, like: 22, fire: 11, namaste: 9 },
+        status: 'approved',
+        createdAt: timeLabel,
+        createdAtMs: now - 3600000 * 2,
+      },
+      {
+        id: 'sm-kisan-1',
+        circleId: 'circle-gaon-kisan',
+        authorName: 'Kisan Samvad Desk',
+        authorHandle: '@kisan_mitra_dd',
+        authorUid: 'official_host',
+        text: 'Sardi ke mausam me sabjiyon ko pale (frost) se bachane ke liye shaam ko halki sinchai karein aur kheton ke kinare dhuan karein. Apne khet ka original anubhav niche share karein!',
+        mediaType: 'text',
+        pinned: true,
+        shagunCoins: 30,
+        reactions: { heart: 19, like: 27, fire: 8, namaste: 31 },
+        status: 'approved',
+        createdAt: timeLabel,
+        createdAtMs: now - 3600000 * 4,
+      },
+      {
+        id: 'sm-rasoi-1',
+        circleId: 'circle-desi-rasoi',
+        authorName: 'Apni Rasoi Circle',
+        authorHandle: '@desi_rasoi_dd',
+        authorUid: 'official_host',
+        text: 'Jharkhand ka khas Dhuska aur Chana Ghugni banane ka sabse aasan tarika: Chawal aur Chana dal 2:1 ratio me 5 ghante bhigokar adrak-mirch ke sath pees lein. Apni original recipe share karke Shagun Coins kamayein!',
+        mediaType: 'text',
+        pinned: true,
+        shagunCoins: 55,
+        reactions: { heart: 41, like: 36, fire: 24, namaste: 18 },
+        status: 'approved',
+        createdAt: timeLabel,
+        createdAtMs: now - 3600000 * 3,
+      },
+      {
+        id: 'sm-study-1',
+        circleId: 'circle-student-study',
+        authorName: 'Shiksha Samvad',
+        authorHandle: '@shiksha_circle_dd',
+        authorUid: 'official_host',
+        text: 'Roz 45 minute bina distraction padhai + 10 minute revision karne se yaad rakhne ki shamta 2 guna badhti hai. Apne handwritten original notes ki photo yahan share karein!',
+        mediaType: 'text',
+        pinned: true,
+        shagunCoins: 35,
+        reactions: { heart: 23, like: 39, fire: 17, namaste: 26 },
+        status: 'approved',
+        createdAt: timeLabel,
+        createdAtMs: now - 3600000 * 2,
+      },
+      {
+        id: 'sm-vyapar-1',
+        circleId: 'circle-local-vyapar',
+        authorName: 'Vyapar & Creator Hub',
+        authorHandle: '@vyapar_hub_dd',
+        authorUid: 'official_host',
+        text: 'Creator Tip: DarshanSamvad me har approved original post par +25 Coins aur public ke Shagun Tips ka 80% seedha aapke Creator Wallet me judta hai. Sirf apna original content dalein!',
+        mediaType: 'text',
+        pinned: true,
+        shagunCoins: 40,
+        reactions: { heart: 31, like: 45, fire: 29, namaste: 22 },
+        status: 'approved',
+        createdAt: timeLabel,
+        createdAtMs: now - 3600000,
+      },
+    ],
+    moments: [
+      {
+        id: 'mom-welcome-1',
+        authorName: 'DarshanDhana Official',
+        authorHandle: '@darshandhana_official',
+        authorUid: 'official_host',
+        caption:
+          'DarshanSamvad 24-Hr Moments me swagat hai! Apna Original vichar ya photo dalein, Admin Approve hone par sabko dikhega aur log aapko Shagun Coins gift kar sakte hain.',
+        mediaType: 'text_card',
+        bgGradient: 'linear-gradient(135deg, #BE123C 0%, #E11D48 50%, #F59E0B 100%)',
+        views: 184,
+        shagunCoins: 60,
+        status: 'approved',
+        createdAt: 'Today',
+        createdAtMs: now - 3600000 * 2,
+        expiresAtMs: now + 86400000 * 365,
+      },
+      {
+        id: 'mom-tip-2',
+        authorName: 'Shiksha Samvad',
+        authorHandle: '@shiksha_circle_dd',
+        authorUid: 'official_host',
+        caption:
+          'Aaj ka Suvichar: "Kisi ki copy karne se pehchan nahi banti, apni original mehnat aur sachai hi asli safalta dilati hai."',
+        mediaType: 'text_card',
+        bgGradient: 'linear-gradient(135deg, #0F766E 0%, #059669 55%, #10B981 100%)',
+        views: 142,
+        shagunCoins: 40,
+        status: 'approved',
+        createdAt: 'Today',
+        createdAtMs: now - 3600000,
+        expiresAtMs: now + 86400000 * 365,
+      },
+      {
+        id: 'mom-earn-3',
+        authorName: 'Vyapar & Creator Hub',
+        authorHandle: '@vyapar_hub_dd',
+        authorUid: 'official_host',
+        caption:
+          'Private Secret Room banaye sirf 1 click me! 6-digit code apne parivar ya doston ko bhejein — 100% bina phone number leak kiye safe baatcheet.',
+        mediaType: 'text_card',
+        bgGradient: 'linear-gradient(135deg, #4C0519 0%, #7C3AED 55%, #2563EB 100%)',
+        views: 118,
+        shagunCoins: 35,
+        status: 'approved',
+        createdAt: 'Today',
+        createdAtMs: now - 1800000,
+        expiresAtMs: now + 86400000 * 365,
+      },
+    ],
+  };
+}
+
+function readSamvadState(): StoredSamvadState {
+  try {
+    if (!fs.existsSync(SAMVAD_JSON_PATH)) {
+      const seeded = createDefaultSamvadState();
+      writeSamvadState(seeded);
+      return seeded;
+    }
+    const raw = fs.readFileSync(SAMVAD_JSON_PATH, 'utf8');
+    const parsed = JSON.parse(raw) as Partial<StoredSamvadState>;
+    const defaults = createDefaultSamvadState();
+    const now = Date.now();
+    const circles =
+      Array.isArray(parsed.circles) && parsed.circles.length > 0
+        ? parsed.circles
+        : defaults.circles;
+    const messages = (Array.isArray(parsed.messages) ? parsed.messages : defaults.messages).filter(
+      (m) => !m.expiresAtMs || m.expiresAtMs > now
+    );
+    const moments = (Array.isArray(parsed.moments) ? parsed.moments : defaults.moments).filter(
+      (m) => !m.expiresAtMs || m.expiresAtMs > now
+    );
+    return { circles, messages, moments };
+  } catch {
+    return createDefaultSamvadState();
+  }
+}
+
+function writeSamvadState(state: StoredSamvadState): void {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  const tmpPath = `${SAMVAD_JSON_PATH}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify(state, null, 2), 'utf8');
+  fs.renameSync(tmpPath, SAMVAD_JSON_PATH);
 }
 
 function guessExtension(contentType: string, rawFileName: string): string {
@@ -667,6 +993,454 @@ async function startServer() {
     } catch (err) {
       console.error('Delete channel update failed:', err);
       res.status(500).json({ error: 'Failed to delete channel update' });
+    }
+  });
+
+  // ============================================================================
+  // DARSHANSAMVAD — ORIGINAL SAFE MESSAGING, 24-HR MOMENTS, POLLS & EARNING HUB
+  // ============================================================================
+  app.get('/api/samvad/state', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const state = readSamvadState();
+    res.json(state);
+  });
+
+  app.post('/api/samvad/circles', (req: Request, res: Response) => {
+    try {
+      const body = req.body as Partial<StoredSamvadCircle> | null;
+      const name = String(body?.name || '').trim().slice(0, 80);
+      const topic = String(body?.topic || 'Community').trim().slice(0, 40);
+      const description = String(body?.description || '').trim().slice(0, 260);
+      if (name.length < 3) {
+        res.status(400).json({ error: 'Circle ka naam kam se kam 3 akshar ka rakhein.' });
+        return;
+      }
+      const hit = checkServerCopyright([name, topic, description]);
+      if (hit) {
+        res.status(400).json({
+          error: 'Copyright Content - Upload Not Allowed',
+          reason: `Blocked term ("${hit}"). Sirf apna Original content upload kare, copy kiya to Reject ho jayega.`,
+        });
+        return;
+      }
+      const isPrivate = Boolean(body?.isPrivate);
+      const joinCode = isPrivate
+        ? String(Math.floor(100000 + Math.random() * 900000))
+        : undefined;
+      const circle: StoredSamvadCircle = {
+        id: `circle-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        name,
+        topic,
+        description:
+          description ||
+          (isPrivate
+            ? 'Private Secret Room — Sirf 6-digit invite code wale members ke liye.'
+            : `${name} — DarshanSamvad Original Community Circle.`),
+        hostName: String(body?.hostName || 'Creator').trim().slice(0, 60),
+        hostHandle: String(body?.hostHandle || '@samvad_user').trim().slice(0, 48),
+        isPrivate,
+        joinCode,
+        memberCount: 1,
+        accentColor: String(body?.accentColor || '#E11D48').slice(0, 20),
+        createdAtMs: Date.now(),
+      };
+      const state = readSamvadState();
+      state.circles = [circle, ...state.circles].slice(0, 60);
+      writeSamvadState(state);
+      res.json({ ok: true, circle });
+    } catch (err) {
+      console.error('Create samvad circle failed:', err);
+      res.status(500).json({ error: 'Circle create nahi ho paya.' });
+    }
+  });
+
+  app.post('/api/samvad/messages', (req: Request, res: Response) => {
+    try {
+      const body = req.body as Partial<StoredSamvadMessage> & { isAdmin?: boolean } | null;
+      if (!body || !body.circleId) {
+        res.status(400).json({ error: 'Missing circleId' });
+        return;
+      }
+      const state = readSamvadState();
+      const targetCircle = state.circles.find((c) => c.id === body.circleId);
+      if (!targetCircle) {
+        res.status(404).json({ error: 'Circle not found' });
+        return;
+      }
+
+      const text = String(body.text || '').trim().slice(0, 1200);
+      const originalFileName = String(body.originalFileName || '').trim().slice(0, 160);
+      const rawMediaUrl = String(body.mediaUrl || '').trim();
+      const pollQuestion = String(body.pollQuestion || '').trim().slice(0, 200);
+      const pollOptionsRaw = Array.isArray(body.pollOptions) ? body.pollOptions : [];
+      const pollOptions: StoredSamvadPollOption[] = pollOptionsRaw
+        .map((o, idx) => ({
+          id: `opt-${idx + 1}`,
+          label: String(o?.label || '').trim().slice(0, 80),
+          votes: 0,
+        }))
+        .filter((o) => o.label.length > 0)
+        .slice(0, 4);
+
+      const mediaType: StoredSamvadMessage['mediaType'] =
+        body.mediaType === 'photo' || body.mediaType === 'audio' || body.mediaType === 'poll'
+          ? body.mediaType
+          : 'text';
+
+      if (!text && !rawMediaUrl && !(mediaType === 'poll' && pollQuestion && pollOptions.length >= 2)) {
+        res.status(400).json({ error: 'Original message, voice note, photo ya poll daalein.' });
+        return;
+      }
+
+      const hit = checkServerCopyright([
+        text,
+        pollQuestion,
+        pollOptions.map((o) => o.label).join(' '),
+        originalFileName,
+        rawMediaUrl.startsWith('data:') ? '' : rawMediaUrl,
+      ]);
+      if (hit) {
+        res.status(400).json({
+          error: 'Copyright Content - Upload Not Allowed',
+          reason: `Copied/Copyrighted source ("${hit}") detect hua. Sirf apna Original content upload kare, copy kiya to Reject ho jayega.`,
+        });
+        return;
+      }
+
+      const safeId = sanitizeId(body.id || `sm-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`);
+      const safeMediaUrl =
+        mediaType === 'photo'
+          ? persistBase64ThumbnailIfNeeded(safeId, rawMediaUrl)
+          : mediaType === 'audio' && rawMediaUrl.startsWith('/uploads/')
+            ? rawMediaUrl
+            : '';
+
+      const expiresInHours: 0 | 1 | 24 =
+        body.expiresInHours === 1 ? 1 : body.expiresInHours === 24 ? 24 : 0;
+      const now = Date.now();
+      const expiresAtMs = expiresInHours > 0 ? now + expiresInHours * 3600000 : undefined;
+
+      // Private Secret Rooms & Admin messages publish immediately (after copyright check).
+      // Public Circle uploads go to Admin Approval first so public feed stays 100% safe!
+      const status: StoredSamvadMessage['status'] =
+        targetCircle.isPrivate || body.isAdmin ? 'approved' : 'pending';
+
+      const msg: StoredSamvadMessage = {
+        id: safeId,
+        circleId: targetCircle.id,
+        authorName: String(body.authorName || 'Samvad Member').trim().slice(0, 60),
+        authorHandle: String(body.authorHandle || '@samvad_user').trim().slice(0, 48),
+        authorUid: String(body.authorUid || 'guest_samvad').trim().slice(0, 128),
+        text: mediaType === 'poll' ? pollQuestion : text,
+        mediaType,
+        mediaUrl: safeMediaUrl || undefined,
+        originalFileName: originalFileName || undefined,
+        pollQuestion: mediaType === 'poll' ? pollQuestion : undefined,
+        pollOptions: mediaType === 'poll' ? pollOptions : undefined,
+        replyToId: body.replyToId ? String(body.replyToId).slice(0, 80) : undefined,
+        replyToPreview: body.replyToPreview ? String(body.replyToPreview).slice(0, 140) : undefined,
+        expiresInHours,
+        expiresAtMs,
+        pinned: false,
+        shagunCoins: 0,
+        reactions: { heart: 0, like: 0, fire: 0, namaste: 0 },
+        status,
+        createdAt: new Date().toLocaleString('en-IN', {
+          day: '2-digit',
+          month: 'short',
+          hour: '2-digit',
+          minute: '2-digit',
+        }),
+        createdAtMs: now,
+      };
+
+      state.messages = [...state.messages, msg].slice(-400);
+      writeSamvadState(state);
+      res.json({ ok: true, message: msg });
+    } catch (err) {
+      console.error('Post samvad message failed:', err);
+      res.status(500).json({ error: 'Message bhejne me dikkat aayi.' });
+    }
+  });
+
+  app.patch('/api/samvad/messages/:id/moderate', (req: Request, res: Response) => {
+    try {
+      const safeId = sanitizeId(String(req.params.id || ''));
+      const status =
+        req.body?.status === 'approved'
+          ? 'approved'
+          : req.body?.status === 'rejected'
+            ? 'rejected'
+            : null;
+      const rejectionReason = String(req.body?.rejectionReason || '').trim().slice(0, 200);
+      if (!status) {
+        res.status(400).json({ error: 'Invalid status' });
+        return;
+      }
+      const state = readSamvadState();
+      const idx = state.messages.findIndex((m) => m.id === safeId);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Message not found' });
+        return;
+      }
+      state.messages[idx] = {
+        ...state.messages[idx],
+        status,
+        rejectionReason: status === 'rejected' ? rejectionReason || 'Rejected by Admin' : undefined,
+      };
+      writeSamvadState(state);
+      res.json({ ok: true, message: state.messages[idx] });
+    } catch {
+      res.status(500).json({ error: 'Moderation failed' });
+    }
+  });
+
+  app.post('/api/samvad/messages/:id/vote', (req: Request, res: Response) => {
+    try {
+      const safeId = sanitizeId(String(req.params.id || ''));
+      const optionId = String(req.body?.optionId || '');
+      const state = readSamvadState();
+      const idx = state.messages.findIndex((m) => m.id === safeId);
+      if (idx === -1 || !state.messages[idx].pollOptions) {
+        res.status(404).json({ error: 'Poll not found' });
+        return;
+      }
+      state.messages[idx] = {
+        ...state.messages[idx],
+        pollOptions: state.messages[idx].pollOptions!.map((o) =>
+          o.id === optionId ? { ...o, votes: o.votes + 1 } : o
+        ),
+      };
+      writeSamvadState(state);
+      res.json({ ok: true, message: state.messages[idx] });
+    } catch {
+      res.status(500).json({ error: 'Vote failed' });
+    }
+  });
+
+  app.post('/api/samvad/messages/:id/react', (req: Request, res: Response) => {
+    try {
+      const safeId = sanitizeId(String(req.params.id || ''));
+      const key = String(req.body?.reaction || '');
+      if (!['heart', 'like', 'fire', 'namaste'].includes(key)) {
+        res.status(400).json({ error: 'Invalid reaction' });
+        return;
+      }
+      const state = readSamvadState();
+      const idx = state.messages.findIndex((m) => m.id === safeId);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Message not found' });
+        return;
+      }
+      const rKey = key as keyof StoredSamvadMessage['reactions'];
+      state.messages[idx] = {
+        ...state.messages[idx],
+        reactions: {
+          ...state.messages[idx].reactions,
+          [rKey]: (state.messages[idx].reactions?.[rKey] ?? 0) + 1,
+        },
+      };
+      writeSamvadState(state);
+      res.json({ ok: true, message: state.messages[idx] });
+    } catch {
+      res.status(500).json({ error: 'Reaction failed' });
+    }
+  });
+
+  app.post('/api/samvad/messages/:id/tip', (req: Request, res: Response) => {
+    try {
+      const safeId = sanitizeId(String(req.params.id || ''));
+      const amount = Math.min(50, Math.max(5, Math.round(Number(req.body?.amount) || 5)));
+      const state = readSamvadState();
+      const idx = state.messages.findIndex((m) => m.id === safeId);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Message not found' });
+        return;
+      }
+      state.messages[idx] = {
+        ...state.messages[idx],
+        shagunCoins: (state.messages[idx].shagunCoins || 0) + amount,
+      };
+      writeSamvadState(state);
+      res.json({ ok: true, message: state.messages[idx] });
+    } catch {
+      res.status(500).json({ error: 'Shagun tip failed' });
+    }
+  });
+
+  app.patch('/api/samvad/messages/:id/pin', (req: Request, res: Response) => {
+    try {
+      const safeId = sanitizeId(String(req.params.id || ''));
+      const state = readSamvadState();
+      const idx = state.messages.findIndex((m) => m.id === safeId);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Message not found' });
+        return;
+      }
+      state.messages[idx] = { ...state.messages[idx], pinned: !state.messages[idx].pinned };
+      writeSamvadState(state);
+      res.json({ ok: true, message: state.messages[idx] });
+    } catch {
+      res.status(500).json({ error: 'Pin toggle failed' });
+    }
+  });
+
+  app.delete('/api/samvad/messages/:id', (req: Request, res: Response) => {
+    try {
+      const safeId = sanitizeId(String(req.params.id || ''));
+      const state = readSamvadState();
+      state.messages = state.messages.filter((m) => m.id !== safeId);
+      writeSamvadState(state);
+      res.json({ ok: true });
+    } catch {
+      res.status(500).json({ error: 'Delete failed' });
+    }
+  });
+
+  app.post('/api/samvad/moments', (req: Request, res: Response) => {
+    try {
+      const body = req.body as Partial<StoredSamvadMoment> & { isAdmin?: boolean } | null;
+      const caption = String(body?.caption || '').trim().slice(0, 320);
+      const rawMediaUrl = String(body?.mediaUrl || '').trim();
+      const originalFileName = String(body?.originalFileName || '').trim().slice(0, 160);
+      const mediaType: 'text_card' | 'photo' = body?.mediaType === 'photo' ? 'photo' : 'text_card';
+
+      if (!caption && !rawMediaUrl) {
+        res.status(400).json({ error: 'Apna Original vichar ya photo dalein.' });
+        return;
+      }
+
+      const hit = checkServerCopyright([
+        caption,
+        originalFileName,
+        rawMediaUrl.startsWith('data:') ? '' : rawMediaUrl,
+      ]);
+      if (hit) {
+        res.status(400).json({
+          error: 'Copyright Content - Upload Not Allowed',
+          reason: `Copied/Copyrighted source ("${hit}") detect hua. Sirf apna Original content upload kare, copy kiya to Reject ho jayega.`,
+        });
+        return;
+      }
+
+      const safeId = sanitizeId(body?.id || `mom-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`);
+      const safeMediaUrl =
+        mediaType === 'photo' ? persistBase64ThumbnailIfNeeded(safeId, rawMediaUrl) : undefined;
+      const now = Date.now();
+      const moment: StoredSamvadMoment = {
+        id: safeId,
+        authorName: String(body?.authorName || 'Samvad Creator').trim().slice(0, 60),
+        authorHandle: String(body?.authorHandle || '@samvad_user').trim().slice(0, 48),
+        authorUid: String(body?.authorUid || 'guest_samvad').trim().slice(0, 128),
+        caption,
+        mediaType,
+        mediaUrl: safeMediaUrl,
+        bgGradient: String(
+          body?.bgGradient || 'linear-gradient(135deg, #BE123C 0%, #E11D48 55%, #F59E0B 100%)'
+        ).slice(0, 180),
+        originalFileName: originalFileName || undefined,
+        views: 1,
+        shagunCoins: 0,
+        status: body?.isAdmin ? 'approved' : 'pending',
+        createdAt: new Date().toLocaleString('en-IN', {
+          day: '2-digit',
+          month: 'short',
+          hour: '2-digit',
+          minute: '2-digit',
+        }),
+        createdAtMs: now,
+        expiresAtMs: now + 86400000, // 24 hours
+      };
+
+      const state = readSamvadState();
+      state.moments = [moment, ...state.moments].slice(0, 80);
+      writeSamvadState(state);
+      res.json({ ok: true, moment });
+    } catch (err) {
+      console.error('Create moment failed:', err);
+      res.status(500).json({ error: 'Moment post nahi ho paya.' });
+    }
+  });
+
+  app.patch('/api/samvad/moments/:id/moderate', (req: Request, res: Response) => {
+    try {
+      const safeId = sanitizeId(String(req.params.id || ''));
+      const status =
+        req.body?.status === 'approved'
+          ? 'approved'
+          : req.body?.status === 'rejected'
+            ? 'rejected'
+            : null;
+      const rejectionReason = String(req.body?.rejectionReason || '').trim().slice(0, 200);
+      if (!status) {
+        res.status(400).json({ error: 'Invalid status' });
+        return;
+      }
+      const state = readSamvadState();
+      const idx = state.moments.findIndex((m) => m.id === safeId);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Moment not found' });
+        return;
+      }
+      state.moments[idx] = {
+        ...state.moments[idx],
+        status,
+        rejectionReason: status === 'rejected' ? rejectionReason || 'Rejected by Admin' : undefined,
+      };
+      writeSamvadState(state);
+      res.json({ ok: true, moment: state.moments[idx] });
+    } catch {
+      res.status(500).json({ error: 'Moment moderation failed' });
+    }
+  });
+
+  app.post('/api/samvad/moments/:id/view', (req: Request, res: Response) => {
+    try {
+      const safeId = sanitizeId(String(req.params.id || ''));
+      const state = readSamvadState();
+      const idx = state.moments.findIndex((m) => m.id === safeId);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Moment not found' });
+        return;
+      }
+      state.moments[idx] = { ...state.moments[idx], views: (state.moments[idx].views || 0) + 1 };
+      writeSamvadState(state);
+      res.json({ ok: true, moment: state.moments[idx] });
+    } catch {
+      res.status(500).json({ error: 'View failed' });
+    }
+  });
+
+  app.post('/api/samvad/moments/:id/tip', (req: Request, res: Response) => {
+    try {
+      const safeId = sanitizeId(String(req.params.id || ''));
+      const amount = Math.min(50, Math.max(5, Math.round(Number(req.body?.amount) || 5)));
+      const state = readSamvadState();
+      const idx = state.moments.findIndex((m) => m.id === safeId);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Moment not found' });
+        return;
+      }
+      state.moments[idx] = {
+        ...state.moments[idx],
+        shagunCoins: (state.moments[idx].shagunCoins || 0) + amount,
+      };
+      writeSamvadState(state);
+      res.json({ ok: true, moment: state.moments[idx] });
+    } catch {
+      res.status(500).json({ error: 'Moment tip failed' });
+    }
+  });
+
+  app.delete('/api/samvad/moments/:id', (req: Request, res: Response) => {
+    try {
+      const safeId = sanitizeId(String(req.params.id || ''));
+      const state = readSamvadState();
+      state.moments = state.moments.filter((m) => m.id !== safeId);
+      writeSamvadState(state);
+      res.json({ ok: true });
+    } catch {
+      res.status(500).json({ error: 'Moment delete failed' });
     }
   });
 

@@ -1,4 +1,4 @@
-import { Bell, BellOff, BellRing, LogIn, RefreshCw, Search, X } from 'lucide-react';
+import { Bell, BellOff, BellRing, LogIn, MessageCircleHeart, RefreshCw, Search, X } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { SystemNotifPermission } from '../services/pushNotifications';
 import { WeatherState } from '../types';
@@ -30,6 +30,8 @@ interface TopBarProps {
   onSecretOwnerTrigger?: () => void;
   onGoBack: () => void;
   onGoHome: () => void;
+  onOpenSamvad?: () => void;
+  isSamvadActive?: boolean;
   notifPermission?: SystemNotifPermission;
   notifEnabled?: boolean;
   onToggleNotifications?: () => void;
@@ -48,6 +50,8 @@ export function TopBar({
   onOpenWeather,
   onSecretOwnerTrigger,
   onGoHome,
+  onOpenSamvad,
+  isSamvadActive = false,
   notifPermission = 'default',
   notifEnabled = false,
   onToggleNotifications,
@@ -160,9 +164,25 @@ export function TopBar({
           </button>
         </form>
 
-        {/* Right Controls: Search (mobile), Manual Weather, Google Login */}
+        {/* Right Controls: Samvad, Search (mobile), Manual Weather, Google Login */}
         {!mobileSearchOpen && (
           <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+            {onOpenSamvad && (
+              <button
+                type="button"
+                onClick={onOpenSamvad}
+                title="DarshanSamvad — Safe Chat, Secret Rooms, 24-Hr Moments & Earning"
+                className={`flex items-center justify-center gap-1 min-h-[34px] sm:min-h-[38px] px-2 sm:px-3 py-1 rounded-xl text-[11px] sm:text-xs font-extrabold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  isSamvadActive
+                    ? 'bg-[#4C0519] text-white shadow-sm'
+                    : 'bg-[#E11D48] hover:bg-[#BE123C] text-white shadow-sm'
+                }`}
+              >
+                <MessageCircleHeart className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                <span>Samvad</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => setMobileSearchOpen(true)}

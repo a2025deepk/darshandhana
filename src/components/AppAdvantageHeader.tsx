@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Image as ImageIcon,
+  MessageCircleHeart,
   Music,
   Newspaper,
   Pause,
@@ -20,7 +21,7 @@ import { KidsSubSection } from './KidsZoneView';
 
 export type AdvantageActionTarget =
   | { type: 'kids'; sub: KidsSubSection }
-  | { type: 'tab'; tab: 'news' | 'reminders' | 'shop' | 'songs' | 'wallpapers' | 'shorts' }
+  | { type: 'tab'; tab: 'samvad' | 'news' | 'reminders' | 'shop' | 'songs' | 'wallpapers' | 'shorts' }
   | { type: 'category'; category: string };
 
 interface AdvantageSlide {
@@ -36,6 +37,18 @@ interface AdvantageSlide {
 }
 
 const ADVANTAGE_SLIDES: AdvantageSlide[] = [
+  {
+    id: 'darshan-samvad',
+    tag: 'DarshanSamvad · 100% Original, Safe & Earning',
+    headlineHindi: 'बिना Phone Number Leak किए Safe Chat, Secret Rooms, 24-Hr Moments और Shagun Earning!',
+    advantageText:
+      'वॉइस नोट्स, लाइव पोल, ऑटो-डिलीट टाइमर, हिंदी सुनें और 6-अंकों वाला प्राइवेट रूम — हर ओरिजिनल पोस्ट और शगुन कॉइन्स से पब्लिक व क्रिएटर की सुरक्षित कमाई!',
+    ctaLabel: 'DarshanSamvad खोलें',
+    gradientClass: 'from-[#BE123C] via-[#E11D48] to-[#D97706]',
+    accentBg: 'bg-amber-300 text-[#4C0519]',
+    icon: MessageCircleHeart,
+    action: { type: 'tab', tab: 'samvad' },
+  },
   {
     id: 'kids-cartoon-lock',
     tag: 'DarshanDhana की खासियत · 100% Copyright-Free',
@@ -119,6 +132,13 @@ interface MarqueeFeatureItem {
 }
 
 const MARQUEE_FEATURES: MarqueeFeatureItem[] = [
+  {
+    id: 'm-samvad',
+    label: 'DarshanSamvad (Phone-Free Safe Chat, Secret Rooms, Moments & Shagun Earning)',
+    colorClass: 'bg-[#BE123C] text-white',
+    icon: MessageCircleHeart,
+    action: { type: 'tab', tab: 'samvad' },
+  },
   {
     id: 'm-cartoon',
     label: 'Kids Cartoon (चिंटू, गोलू, चुटकी · 2 Min + हिंदी सीख)',

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppAdvantageHeader, AdvantageActionTarget } from './components/AppAdvantageHeader';
 import { CommentsDrawer } from './components/CommentsDrawer';
 import { CreateView } from './components/CreateView';
+import { DarshanSamvadView } from './components/DarshanSamvadView';
 import { FloatingMiniPlayer } from './components/FloatingMiniPlayer';
 import { FreeSoundLibraryModal } from './components/FreeSoundLibraryModal';
 import { HomeFeed } from './components/HomeFeed';
@@ -2865,6 +2866,8 @@ export default function App() {
         onSecretOwnerTrigger={handleOpenSecretOwnerAccess}
         onGoBack={() => handleGoBack(false)}
         onGoHome={() => handleSelectTab('home')}
+        onOpenSamvad={() => handleSelectTab('samvad')}
+        isSamvadActive={activeTab === 'samvad'}
         notifPermission={notifPermission}
         notifEnabled={notifEnabled}
         onToggleNotifications={handleToggleNotifications}
@@ -3141,6 +3144,24 @@ export default function App() {
             onTestReminder={(item) => fireReminderWarning(item, true)}
             onUpdatePrefs={handleUpdateReminderPrefs}
             onRequestOutsideNotifPermission={() => void handleRequestOutsideNotifPermission()}
+            onToast={showToast}
+          />
+        ) : activeTab === 'samvad' ? (
+          <DarshanSamvadView
+            coins={coins}
+            onAdjustCoins={(delta) => setCoins((c) => Math.max(0, c + delta))}
+            authUser={
+              authUser
+                ? {
+                    uid: authUser.uid,
+                    displayName: authUser.displayName,
+                    email: authUser.email,
+                    photoURL: authUser.photoURL,
+                  }
+                : null
+            }
+            isOwnerAuthenticated={isOwnerAuthenticated}
+            onSignIn={handleSignIn}
             onToast={showToast}
           />
         ) : activeTab === 'wallpapers' ? (

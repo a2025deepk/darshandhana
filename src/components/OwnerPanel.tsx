@@ -35,6 +35,7 @@ import {
   VideoItem,
 } from '../types';
 import { AdminChannelUpdatesModerationCard } from './ChannelUpdatesSection';
+import { AdminSamvadModerationCard } from './DarshanSamvadView';
 
 interface OwnerPanelProps {
   videos: VideoItem[];
@@ -288,9 +289,12 @@ export function OwnerPanel({
         )}
       </div>
 
-      {/* Sub-Tab 00: Channel Updates Auto Copyright & Admin Approval Queue */}
+      {/* Sub-Tab 00: Channel Updates & DarshanSamvad Auto Copyright & Admin Approval Queue */}
       {(activeSubTab === 'all' || activeSubTab === 'updates') && (
-        <AdminChannelUpdatesModerationCard onToast={onToast} />
+        <div className="space-y-4">
+          <AdminChannelUpdatesModerationCard onToast={onToast} />
+          <AdminSamvadModerationCard onToast={onToast} />
+        </div>
       )}
 
       {/* Sub-Tab 0: Owner App ON/OFF Switch, Hindu Festival Mode & Custom Theme Colours */}
