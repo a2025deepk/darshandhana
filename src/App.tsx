@@ -198,6 +198,7 @@ export default function App() {
     return 'home';
   });
   const [watchingVideoId, setWatchingVideoId] = useState<string | null>(null);
+  const [watchingVideoFallback, setWatchingVideoFallback] = useState<VideoItem | null>(null);
   const [viewingChannelHandle, setViewingChannelHandle] = useState<string | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState('');
@@ -434,6 +435,33 @@ export default function App() {
     saveKidsLockState(next);
     setActiveTab('home');
     setSelectedCategory('All');
+  }, []);
+
+  // Global single-video guarantee: whenever any video starts playing, pause all other <video> elements
+  // and dismiss the floating mini player so two videos NEVER run at the same time!
+  useEffect(() => {
+    const handleMediaPlay = (e: Event) => {
+      const detail = (e as CustomEvent<{ source?: string }>).detail;
+      if (detail?.source && detail.source !== 'mini-player') {
+        setMiniPlayerVideo(null);
+      }
+    };
+    const handleAnyVideoPlay = (e: Event) => {
+      const playingEl = e.target as HTMLVideoElement | null;
+      if (!playingEl || playingEl.tagName !== 'VIDEO') return;
+      if (playingEl.muted && !playingEl.controls) return;
+      document.querySelectorAll('video').forEach((v) => {
+        if (v !== playingEl && !v.paused) {
+          v.pause();
+        }
+      });
+    };
+    window.addEventListener('darshandhana-media-play', handleMediaPlay);
+    document.addEventListener('play', handleAnyVideoPlay, true);
+    return () => {
+      window.removeEventListener('darshandhana-media-play', handleMediaPlay);
+      document.removeEventListener('play', handleAnyVideoPlay, true);
+    };
   }, []);
 
   const modalOpen =
@@ -1702,10 +1730,17 @@ export default function App() {
     [channels]
   );
 
-  const watchingVideo = useMemo(
-    () => approvedVideos.find((v) => v.id === watchingVideoId) ?? null,
-    [approvedVideos, watchingVideoId]
-  );
+  const watchingVideo = useMemo(() => {
+    if (!watchingVideoId) return null;
+    const base =
+      approvedVideos.find((v) => v.id === watchingVideoId) ??
+      (watchingVideoFallback?.id === watchingVideoId ? watchingVideoFallback : null);
+    if (!base) return null;
+    const musicOverride = videoAudioOverrides[base.id];
+    return musicOverride
+      ? { ...base, audioUrl: musicOverride.audioUrl, customMusicTitle: musicOverride.trackTitle }
+      : base;
+  }, [approvedVideos, watchingVideoId, watchingVideoFallback, videoAudioOverrides]);
 
   const commentVideo = useMemo(
     () => videos.find((v) => v.id === commentVideoId) ?? null,
@@ -2422,12 +2457,9 @@ export default function App() {
   const handleWatchVideo = useCallback(
     (video: VideoItem) => {
       pushNavHistory();
-      if (video.format === 'short') {
-        setWatchingVideoId(null);
-        setActiveTab('shorts');
-        return;
-      }
+      setWatchingVideoFallback(video);
       setWatchingVideoId(video.id);
+      setMiniPlayerVideo(null);
       setActiveTab('home');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     },

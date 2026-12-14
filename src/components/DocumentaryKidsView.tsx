@@ -229,7 +229,21 @@ export function DocumentaryView({ onToast }: { onToast?: (msg: string) => void }
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
   useEffect(() => {
+    const handleOtherMediaPlay = (e: Event) => {
+      const detail = (e as CustomEvent<{ source?: string }>).detail;
+      if (detail?.source && detail.source !== 'documentary') {
+        if (videoRef.current && !videoRef.current.paused) {
+          videoRef.current.pause();
+        }
+        if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+          window.speechSynthesis.cancel();
+        }
+        setSpeakingDocId(null);
+      }
+    };
+    window.addEventListener('darshandhana-media-play', handleOtherMediaPlay);
     return () => {
+      window.removeEventListener('darshandhana-media-play', handleOtherMediaPlay);
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         window.speechSynthesis.cancel();
       }
@@ -252,6 +266,9 @@ export function DocumentaryView({ onToast }: { onToast?: (msg: string) => void }
       setSpeakingDocId(null);
       return;
     }
+    window.dispatchEvent(
+      new CustomEvent('darshandhana-media-play', { detail: { source: 'documentary' } })
+    );
     window.speechSynthesis.cancel();
     setLang(targetLang);
     setActiveDocId(doc.id);
@@ -326,6 +343,11 @@ export function DocumentaryView({ onToast }: { onToast?: (msg: string) => void }
             controls
             playsInline
             loop
+            onPlay={() => {
+              window.dispatchEvent(
+                new CustomEvent('darshandhana-media-play', { detail: { source: 'documentary' } })
+              );
+            }}
             className="w-full h-full object-cover"
           />
           <span className="absolute top-3 left-3 px-2.5 py-1 rounded-lg bg-black/75 border border-sky-400/40 text-[10px] font-extrabold text-sky-200">

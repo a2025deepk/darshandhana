@@ -1,16 +1,16 @@
 import {
-  ChevronDown,
   Flame,
   Heart,
   Loader2,
   MessageCircle,
-  Minimize2,
   Music,
   Play,
   Search,
   Share2,
   Trash2,
   Trophy,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { Fragment, useEffect, useRef, useState } from 'react';
@@ -29,8 +29,6 @@ import {
 } from '../types';
 import { HomeYouTubeHub, HubSectionChoice } from './HomeYouTubeHub';
 import { LocalAdBanner } from './LocalAdBanner';
-import { VideoEngagementPanel } from './VideoEngagementPanel';
-import { VideoPlayerSurface } from './VideoPlayerSurface';
 import { AllHomeExtrasShowcase, WallpapersView } from './WallpapersView';
 import { AllDocKidsShowcase, DocumentaryView } from './DocumentaryKidsView';
 import { AllCricketLiveShowcase, CricketCenterView } from './CricketCenterView';
@@ -96,7 +94,6 @@ export function HomeFeed({
   liveSearchResults = [],
   isSearchingLive = false,
   onClearSearch,
-  onMinimizeVideo,
   onAddFreeMusic,
   onToast,
   ads,
@@ -106,18 +103,13 @@ export function HomeFeed({
   likedIds,
   subscribedHandles,
   savedIds,
-  currentUserName,
-  currentUserEmail,
   uiVisible,
   onWatchVideo,
   onToggleLike,
   onToggleSubscribe,
-  onToggleSave,
-  onAddComment,
   onOpenComments,
   onShareVideo,
   onAdAction,
-  onCoinEarned,
   onOpenChannel,
   onOpenGiveaway,
   onDeleteVideo,
@@ -131,13 +123,12 @@ export function HomeFeed({
   onOpenKidsZone,
 }: HomeFeedProps) {
   const [sortMode, setSortMode] = useState<'top' | 'latest'>('top');
-  const [inlinePlayingId, setInlinePlayingId] = useState<string | null>(null);
-  const [topPlayingId, setTopPlayingId] = useState<string | null>(latestPublishedId);
-  const [selectedHubVideo, setSelectedHubVideo] = useState<VideoItem | null>(null);
   const [activeHubSection, setActiveHubSection] = useState<HubSectionChoice>('none');
-  const pinnedHomeDockRef = useRef<HTMLDivElement | null>(null);
-  const pullStartYRef = useRef<number | null>(null);
-  const [pinnedHomeHeight, setPinnedHomeHeight] = useState<number>(330);
+  // YouTube-style Home Feed: whichever video card scrolls to the top/upper viewport auto-plays silently inline!
+  // Touching any video immediately opens Fixed Play Mode (WatchView) so scrolling never gets blocked.
+  const [autoPlayPreviewId, setAutoPlayPreviewId] = useState<string | null>(null);
+  const [previewMuted, setPreviewMuted] = useState<boolean>(true);
+  const feedContainerRef = useRef<HTMLDivElement | null>(null);
 
   // Keep Home 4-section buttons synced with Home category chips
   useEffect(() => {
@@ -164,17 +155,83 @@ export function HomeFeed({
       selectedCategory === 'Motivational Quotes'
     ) {
       setActiveHubSection('none');
+      if (selectedCategory !== 'All') {
+        setAutoPlayPreviewId(null);
+      }
     }
   }, [selectedCategory]);
 
-  // Immediately spotlight & play the freshly published video right at the top of Home!
+  // YouTube-style Scroll Auto-Play Detector: picks the video card closest to top/upper-center of screen
   useEffect(() => {
-    if (latestPublishedId) {
-      setTopPlayingId(latestPublishedId);
-      setInlinePlayingId(null);
-      setSelectedHubVideo(null);
-    }
-  }, [latestPublishedId]);
+    let rafId = 0;
+
+    const pickTopVisibleVideo = () => {
+      const container = feedContainerRef.current;
+      if (!container) return;
+      const cards = Array.from(
+        container.querySelectorAll<HTMLElement>('[data-feed-video-id]')
+      );
+      if (cards.length === 0) {
+        setAutoPlayPreviewId(null);
+        return;
+      }
+
+      const vh = window.innerHeight || 800;
+      const targetAnchorY = Math.min(260, vh * 0.34);
+      let bestId: string | null = null;
+      let bestScore = Infinity;
+
+      for (const el of cards) {
+        const rect = el.getBoundingClientRect();
+        // Must have substantial vertical presence inside viewport
+        const visibleTop = Math.max(rect.top, 64);
+        const visibleBottom = Math.min(rect.bottom, vh - 40);
+        const visibleHeight = visibleBottom - visibleTop;
+        if (visibleHeight < Math.min(150, rect.height * 0.5)) continue;
+
+        const centerY = (rect.top + rect.bottom) / 2;
+        const dist = Math.abs(centerY - targetAnchorY);
+        if (dist < bestScore) {
+          bestScore = dist;
+          bestId = el.dataset.feedVideoId || null;
+        }
+      }
+
+      setAutoPlayPreviewId((prev) => (prev === bestId ? prev : bestId));
+    };
+
+    const scheduleCheck = () => {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        pickTopVisibleVideo();
+      });
+    };
+
+    // Initial detection after layout settles
+    const initTimer = window.setTimeout(pickTopVisibleVideo, 220);
+    window.addEventListener('scroll', scheduleCheck, { passive: true });
+    window.addEventListener('resize', scheduleCheck, { passive: true });
+
+    return () => {
+      window.clearTimeout(initTimer);
+      if (rafId) window.cancelAnimationFrame(rafId);
+      window.removeEventListener('scroll', scheduleCheck);
+      window.removeEventListener('resize', scheduleCheck);
+    };
+  }, [selectedCategory, videos.length, firestoreVideos.length, sortMode]);
+
+  // Pause inline preview if Documentary or another audio player starts
+  useEffect(() => {
+    const handleOtherMediaPlay = (e: Event) => {
+      const detail = (e as CustomEvent<{ source?: string }>).detail;
+      if (detail?.source && detail.source !== 'home-preview') {
+        setAutoPlayPreviewId(null);
+      }
+    };
+    window.addEventListener('darshandhana-media-play', handleOtherMediaPlay);
+    return () => window.removeEventListener('darshandhana-media-play', handleOtherMediaPlay);
+  }, []);
 
   // All published videos shown at the VERY TOP of Home strictly from Firestore `videos` collection!
   const publishedTopVideos = [...firestoreVideos].sort((a, b) => {
@@ -230,204 +287,8 @@ export function HomeFeed({
     pairs.push(feedVideos.slice(i, i + 2));
   }
 
-  const rawActivePinnedVideo =
-    publishedTopVideos.find((v) => v.id === topPlayingId) ??
-    sortedVideos.find((v) => v.id === inlinePlayingId) ??
-    selectedHubVideo ??
-    null;
-  const activePinnedVideo = rawActivePinnedVideo
-    ? videoMusicOverrides[rawActivePinnedVideo.id]
-      ? {
-          ...rawActivePinnedVideo,
-          audioUrl: videoMusicOverrides[rawActivePinnedVideo.id].audioUrl,
-          customMusicTitle: videoMusicOverrides[rawActivePinnedVideo.id].trackTitle,
-        }
-      : rawActivePinnedVideo
-    : null;
-  const activePinnedIsPublished = Boolean(
-    activePinnedVideo && publishedTopIdSet.has(activePinnedVideo.id)
-  );
-
-  // Measure live height of the fixed pinned top video player so spacer leaves ZERO blank white gap!
-  useEffect(() => {
-    if (!activePinnedVideo) return;
-    const node = pinnedHomeDockRef.current;
-    if (!node) return;
-    const update = () => {
-      const h = Math.round(node.getBoundingClientRect().height);
-      if (h > 0) setPinnedHomeHeight(h);
-    };
-    update();
-    if (typeof ResizeObserver !== 'undefined') {
-      const ro = new ResizeObserver(update);
-      ro.observe(node);
-      return () => ro.disconnect();
-    }
-    window.addEventListener('resize', update);
-    return () => window.removeEventListener('resize', update);
-  }, [activePinnedVideo, uiVisible]);
-
   return (
-    <div className="w-full space-y-0 m-0 p-0">
-      {/* FIXED TOP PINNED PLAYER — Published OR Home Feed Playing Video NEVER Scrolls Away! */}
-      {activePinnedVideo && (
-        <>
-          <div
-            aria-hidden="true"
-            style={{ height: `${pinnedHomeHeight}px` }}
-            className="w-full m-0 p-0 bg-black"
-          />
-          <div
-            ref={pinnedHomeDockRef}
-            data-pinned-dock="true"
-            className={`fixed left-0 right-0 z-30 has-[[data-landscape-stage]]:z-[9998] w-full m-0 p-0 bg-black shadow-xl transition-[top,left] duration-200 ${
-              uiVisible ? 'top-[68px] lg:left-60' : 'top-0 lg:left-0'
-            }`}
-          >
-            {/* Pull-Down Drag Handle Bar: Khinchein niche ya Mini Float dabakar kahi bhi ghumayein! */}
-            <div
-              onTouchStart={(e) => {
-                pullStartYRef.current = e.touches[0]?.clientY ?? null;
-              }}
-              onTouchEnd={(e) => {
-                const startY = pullStartYRef.current;
-                pullStartYRef.current = null;
-                if (startY === null || !onMinimizeVideo) return;
-                const delta = (e.changedTouches[0]?.clientY ?? startY) - startY;
-                if (delta > 45) {
-                  const vid = activePinnedVideo;
-                  setTopPlayingId(null);
-                  setInlinePlayingId(null);
-                  setSelectedHubVideo(null);
-                  onMinimizeVideo(vid);
-                }
-              }}
-              className="px-3 py-1.5 bg-[#160A18] border-b border-white/10 text-white flex items-center justify-between gap-2"
-            >
-              <button
-                type="button"
-                onClick={() => {
-                  if (!onMinimizeVideo) return;
-                  const vid = activePinnedVideo;
-                  setTopPlayingId(null);
-                  setInlinePlayingId(null);
-                  setSelectedHubVideo(null);
-                  onMinimizeVideo(vid);
-                }}
-                className="flex items-center gap-1.5 text-[11px] font-bold text-rose-200 hover:text-white cursor-pointer truncate"
-              >
-                <ChevronDown className="w-4 h-4 text-[#FB7185] shrink-0" />
-                <span className="truncate">Niche khinchein ya tap karein — Chhota Mini Player</span>
-              </button>
-              <div className="flex items-center gap-1.5 shrink-0">
-                {onMinimizeVideo && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const vid = activePinnedVideo;
-                      setTopPlayingId(null);
-                      setInlinePlayingId(null);
-                      setSelectedHubVideo(null);
-                      onMinimizeVideo(vid);
-                    }}
-                    className="h-6 px-2 rounded-lg bg-[#E11D48] hover:bg-[#BE123C] text-white text-[10px] font-extrabold flex items-center gap-1 cursor-pointer"
-                  >
-                    <Minimize2 className="w-3 h-3" />
-                    <span>Mini Float</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTopPlayingId(null);
-                    setInlinePlayingId(null);
-                    setSelectedHubVideo(null);
-                  }}
-                  aria-label="Close player"
-                  className="w-6 h-6 rounded-lg bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-
-            <div className="relative w-full m-0 p-0 bg-black">
-              <VideoPlayerSurface
-                key={activePinnedVideo.id}
-                video={activePinnedVideo}
-                uiVisible={uiVisible}
-                autoPlay
-                aspectClass="min-h-[272px] sm:min-h-[400px] aspect-[4/3] sm:aspect-video"
-                allowDragResize={false}
-                enableMidRollAd={!activePinnedIsPublished}
-                midRollAdCity={city}
-                onCoinEarned={onCoinEarned}
-                onClosePlayer={() => {
-                  setTopPlayingId(null);
-                  setInlinePlayingId(null);
-                  setSelectedHubVideo(null);
-                }}
-              />
-            </div>
-
-            {onAddFreeMusic && (
-              <div className="px-3 py-2 bg-[#0B1612] border-t border-emerald-500/25 flex items-center justify-between gap-2 text-white">
-                <span className="text-[11px] font-bold text-emerald-200 truncate">
-                  {activePinnedVideo.customMusicTitle
-                    ? `🎵 Pixabay Free Music: ${activePinnedVideo.customMusicTitle}`
-                    : 'Pixabay Free Music · 100% No Copyright'}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => onAddFreeMusic(activePinnedVideo)}
-                  className="h-7 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-extrabold flex items-center gap-1.5 shrink-0 cursor-pointer shadow"
-                >
-                  <Music className="w-3.5 h-3.5" />
-                  <span>{activePinnedVideo.customMusicTitle ? 'Change Music' : 'Add Free Music'}</span>
-                </button>
-              </div>
-            )}
-          </div>
-
-          {/* YouTube-Style Title, Meta (more), Subscribe/Bell, Like/Dislike/Share/Save & Comments Card right below playing video */}
-          <VideoEngagementPanel
-            title={activePinnedVideo.title}
-            handle={activePinnedVideo.handle}
-            channelName={activePinnedVideo.channelName}
-            avatarBg={activePinnedVideo.avatarBg}
-            avatarInitials={activePinnedVideo.avatarInitials}
-            subscribers={activePinnedVideo.subscribers}
-            views={activePinnedVideo.views}
-            likes={activePinnedVideo.likes}
-            publishedAt={activePinnedVideo.publishedAt}
-            caption={activePinnedVideo.caption}
-            hashtags={activePinnedVideo.hashtags}
-            category={activePinnedVideo.category}
-            locationText={[activePinnedVideo.city, activePinnedVideo.state, activePinnedVideo.country]
-              .filter(Boolean)
-              .join(', ')}
-            isLiked={likedIds.has(activePinnedVideo.id)}
-            isSubscribed={subscribedHandles.has(activePinnedVideo.handle)}
-            isSaved={savedIds.has(activePinnedVideo.id)}
-            comments={activePinnedVideo.comments}
-            currentUserName={currentUserName}
-            currentUserEmail={currentUserEmail}
-            uiVisible={uiVisible}
-            onToggleLike={() => onToggleLike(activePinnedVideo.id)}
-            onToggleSubscribe={() => onToggleSubscribe(activePinnedVideo.handle)}
-            onToggleSave={() => onToggleSave(activePinnedVideo.id)}
-            onShare={() => onShareVideo(activePinnedVideo)}
-            onAddComment={(text, authorName, authorEmail) =>
-              onAddComment(activePinnedVideo.id, text, authorName, authorEmail)
-            }
-            onOpenChannel={() => onOpenChannel(activePinnedVideo.handle)}
-            onClosePlayer={() => {
-              setTopPlayingId(null);
-              setInlinePlayingId(null);
-            }}
-          />
-        </>
-      )}
+    <div ref={feedContainerRef} className="w-full space-y-0 m-0 p-0">
 
       {/* LIVE SEARCH RESULTS PANEL (Instant YouTube + App Search when user searches from Top Bar!) */}
       {searchQuery.trim().length > 0 && (
@@ -469,20 +330,11 @@ export function HomeFeed({
           ) : liveSearchResults.length > 0 ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {liveSearchResults.map((item) => {
-                const isPlaying = activePinnedVideo?.id === item.id;
                 return (
                   <article
                     key={item.id}
-                    onClick={() => {
-                      setTopPlayingId(null);
-                      setInlinePlayingId(null);
-                      setSelectedHubVideo(item);
-                    }}
-                    className={`rounded-2xl overflow-hidden bg-white/5 border transition-all cursor-pointer group ${
-                      isPlaying
-                        ? 'border-[#E11D48] ring-2 ring-[#E11D48]/50'
-                        : 'border-white/15 hover:border-[#FB7185]/60'
-                    }`}
+                    onClick={() => onWatchVideo(item)}
+                    className="rounded-2xl overflow-hidden bg-white/5 border border-white/15 hover:border-[#FB7185]/60 transition-all cursor-pointer group"
                   >
                     <div className="relative aspect-video bg-black overflow-hidden">
                       <img
@@ -494,11 +346,7 @@ export function HomeFeed({
                       />
                       <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent" />
                       <div className="absolute inset-0 flex items-center justify-center">
-                        <span
-                          className={`w-12 h-12 rounded-full flex items-center justify-center border-2 border-white shadow-xl ${
-                            isPlaying ? 'bg-emerald-500' : 'bg-[#E11D48]/95'
-                          }`}
-                        >
+                        <span className="w-12 h-12 rounded-full bg-[#E11D48]/95 flex items-center justify-center border-2 border-white shadow-xl">
                           <Play className="w-5 h-5 text-white fill-white ml-0.5" />
                         </span>
                       </div>
@@ -553,17 +401,34 @@ export function HomeFeed({
             <span className="text-[11px] font-bold text-emerald-300">Permanent · Live</span>
           </div>
           {publishedTopVideos.map((video) => {
-            if (activePinnedVideo?.id === video.id) return null;
             const isLiked = likedIds.has(video.id);
             const displayLikes = video.likes + (isLiked ? 1 : 0);
+            const isAutoPreview = autoPlayPreviewId === video.id && Boolean(video.videoUrl);
 
             return (
               <article
                 key={video.id}
+                data-feed-video-id={video.id}
                 className="w-full m-0 p-0 rounded-none overflow-hidden bg-black border-0"
               >
-                <div className="relative min-h-[280px] sm:min-h-[420px] aspect-[4/3] sm:aspect-video w-full m-0 p-0 rounded-none overflow-hidden bg-black group">
-                  {video.thumbnail && !video.thumbnail.includes('video_village_dance') ? (
+                <div
+                  onClick={() => onWatchVideo(video)}
+                  className="relative min-h-[280px] sm:min-h-[420px] aspect-[4/3] sm:aspect-video w-full m-0 p-0 rounded-none overflow-hidden bg-black group cursor-pointer"
+                >
+                  {isAutoPreview && video.videoUrl ? (
+                    <video
+                      src={video.videoUrl}
+                      poster={video.thumbnail || undefined}
+                      autoPlay
+                      muted={previewMuted}
+                      loop
+                      playsInline
+                      controlsList="nodownload"
+                      disablePictureInPicture
+                      onContextMenu={(e) => e.preventDefault()}
+                      className="w-full h-full object-contain bg-black"
+                    />
+                  ) : video.thumbnail && !video.thumbnail.includes('video_village_dance') ? (
                     <img
                       src={video.thumbnail}
                       alt={video.title}
@@ -579,30 +444,10 @@ export function HomeFeed({
                       }
                       muted
                       playsInline
-                      preload="auto"
+                      preload="metadata"
                       controlsList="nodownload"
                       disablePictureInPicture
                       onContextMenu={(e) => e.preventDefault()}
-                      onLoadedMetadata={(e) => {
-                        const v = e.currentTarget;
-                        if (v.duration && Number.isFinite(v.duration) && v.duration > 0.25 && v.currentTime < 0.1) {
-                          try {
-                            v.currentTime = 0.2;
-                          } catch {
-                            // Ignore seek error
-                          }
-                        }
-                      }}
-                      onLoadedData={(e) => {
-                        const v = e.currentTarget;
-                        if (v.duration && Number.isFinite(v.duration) && v.duration > 0.25 && v.currentTime < 0.1) {
-                          try {
-                            v.currentTime = 0.2;
-                          } catch {
-                            // Ignore seek error
-                          }
-                        }
-                      }}
                       className="w-full h-full object-contain bg-black"
                     />
                   ) : (
@@ -614,13 +459,26 @@ export function HomeFeed({
                   )}
                   <div
                     aria-hidden="true"
-                    className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-black/25 pointer-events-none"
+                    className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/10 to-black/25 pointer-events-none"
                   />
                   <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2">
                     <span className="px-2.5 py-1 rounded-lg bg-[#E11D48] text-white text-[11px] font-extrabold shadow-md">
-                      PUBLISHED ({video.format === 'short' ? 'Short' : 'Video'})
+                      {isAutoPreview ? 'AUTO-PLAY · TOUCH FOR PLAY MODE' : `PUBLISHED (${video.format === 'short' ? 'Short' : 'Video'})`}
                     </span>
                     <div className="flex items-center gap-1.5">
+                      {isAutoPreview && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPreviewMuted((m) => !m);
+                          }}
+                          aria-label={previewMuted ? 'Unmute preview' : 'Mute preview'}
+                          className="w-8 h-8 rounded-lg bg-black/75 hover:bg-black text-white flex items-center justify-center cursor-pointer"
+                        >
+                          {previewMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4 text-emerald-400" />}
+                        </button>
+                      )}
                       <span className="font-mono-num text-[11px] font-bold text-white bg-black/60 backdrop-blur-sm px-2.5 py-1 rounded-lg">
                         {video.durationLabel} · {formatCompactCount(video.views)} views
                       </span>
@@ -641,22 +499,18 @@ export function HomeFeed({
                     </div>
                   </div>
 
-                  <div className="absolute inset-0 flex items-center justify-center">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setInlinePlayingId(null);
-                        setSelectedHubVideo(null);
-                        setTopPlayingId(video.id);
-                      }}
-                      aria-label={`Play ${video.title}`}
-                      className="w-16 h-16 rounded-full bg-[#E11D48]/95 hover:bg-[#BE123C] text-white shadow-2xl flex items-center justify-center transition-transform hover:scale-105 active:scale-95 cursor-pointer"
-                    >
-                      <Play className="w-7 h-7 fill-white ml-1" />
-                    </button>
-                  </div>
+                  {!isAutoPreview && (
+                    <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                      <span className="w-16 h-16 rounded-full bg-[#E11D48]/95 text-white shadow-2xl flex items-center justify-center">
+                        <Play className="w-7 h-7 fill-white ml-1" />
+                      </span>
+                    </div>
+                  )}
 
-                  <div className="absolute right-2.5 bottom-3 flex flex-col items-center gap-2">
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className="absolute right-2.5 bottom-3 flex flex-col items-center gap-2"
+                  >
                     <button
                       type="button"
                       onClick={() => onToggleLike(video.id)}
@@ -727,7 +581,7 @@ export function HomeFeed({
       <HomeYouTubeHub
         uiVisible={uiVisible}
         activeSection={activeHubSection}
-        activeVideoId={activePinnedVideo?.id ?? null}
+        activeVideoId={null}
         prefetchedSections={prefetchedYouTubeSections}
         videoMusicOverrides={videoMusicOverrides}
         onAddFreeMusic={onAddFreeMusic}
@@ -750,9 +604,7 @@ export function HomeFeed({
           }
         }}
         onPlayVideo={(vid) => {
-          setTopPlayingId(null);
-          setInlinePlayingId(null);
-          setSelectedHubVideo(vid);
+          onWatchVideo(vid);
         }}
       />
 
@@ -904,27 +756,46 @@ export function HomeFeed({
               return (
                 <Fragment key={pair[0]?.id ?? pairIdx}>
                   {pair.map((video) => {
-                    if (video.id === inlinePlayingId) return null;
                     const isLiked = likedIds.has(video.id);
                     const displayLikes = video.likes + (isLiked ? 1 : 0);
+                    const isAutoPreview = autoPlayPreviewId === video.id && Boolean(video.videoUrl);
 
                     return (
                       <article
                         key={video.id}
+                        data-feed-video-id={video.id}
                         className="w-full m-0 p-0 rounded-none overflow-hidden bg-black border-0"
                       >
-                        {/* Full Edge-to-Edge Wall-to-Wall Video (0px Gap, Margin, Padding) */}
-                        <div className="relative min-h-[280px] sm:min-h-[420px] aspect-[4/3] sm:aspect-video w-full m-0 p-0 rounded-none overflow-hidden bg-black group">
-                            <img
-                              src={video.thumbnail}
-                              alt={video.title}
-                              referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
-                            />
+                        {/* Full Edge-to-Edge Wall-to-Wall Video (Auto-Plays on Scroll, Touch opens Fixed YouTube Play Mode!) */}
+                        <div
+                          onClick={() => onWatchVideo(video)}
+                          className="relative min-h-[280px] sm:min-h-[420px] aspect-[4/3] sm:aspect-video w-full m-0 p-0 rounded-none overflow-hidden bg-black group cursor-pointer"
+                        >
+                            {isAutoPreview && video.videoUrl ? (
+                              <video
+                                src={video.videoUrl}
+                                poster={video.thumbnail}
+                                autoPlay
+                                muted={previewMuted}
+                                loop
+                                playsInline
+                                controlsList="nodownload"
+                                disablePictureInPicture
+                                onContextMenu={(e) => e.preventDefault()}
+                                className="w-full h-full object-cover bg-black"
+                              />
+                            ) : (
+                              <img
+                                src={video.thumbnail}
+                                alt={video.title}
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+                              />
+                            )}
 
                             <div
                               aria-hidden="true"
-                              className={`absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-black/25 pointer-events-none transition-opacity duration-200 ${
+                              className={`absolute inset-0 bg-gradient-to-t from-black/85 via-black/10 to-black/25 pointer-events-none transition-opacity duration-200 ${
                                 uiVisible ? 'opacity-100' : 'opacity-20'
                               }`}
                             />
@@ -940,65 +811,80 @@ export function HomeFeed({
                             >
                               <span
                                 className={`font-mono-num text-[11px] font-bold text-white backdrop-blur-sm px-2.5 py-1 rounded-lg ${
-                                  video.id.startsWith('pxb-song-')
-                                    ? 'bg-purple-600/95'
+                                  isAutoPreview
+                                    ? 'bg-[#E11D48]/95'
+                                    : video.id.startsWith('pxb-song-')
+                                      ? 'bg-purple-600/95'
+                                      : video.id.startsWith('pxb-shorts-')
+                                        ? 'bg-rose-600/95'
+                                        : video.id.startsWith('pxb-movie_trailers-')
+                                          ? 'bg-fuchsia-700/95'
+                                          : video.id.startsWith('pxb-all_trailers-')
+                                            ? 'bg-blue-600/95'
+                                            : video.id.startsWith('pxb-shayari-')
+                                              ? 'bg-amber-600/95'
+                                              : 'bg-emerald-700/85'
+                                }`}
+                              >
+                                {isAutoPreview
+                                  ? 'AUTO-PLAY · TOUCH FOR PLAY MODE'
+                                  : video.id.startsWith('pxb-song-')
+                                    ? `FREE MUSIC · ${video.channelName}`
                                     : video.id.startsWith('pxb-shorts-')
-                                      ? 'bg-rose-600/95'
+                                      ? `PIXABAY FREE · ${video.channelName}`
                                       : video.id.startsWith('pxb-movie_trailers-')
-                                        ? 'bg-fuchsia-700/95'
+                                        ? `FREE CINEMA · ${video.channelName}`
                                         : video.id.startsWith('pxb-all_trailers-')
-                                          ? 'bg-blue-600/95'
+                                          ? `NATURE & TECH · ${video.channelName}`
                                           : video.id.startsWith('pxb-shayari-')
-                                            ? 'bg-amber-600/95'
-                                            : 'bg-emerald-700/85'
-                                }`}
-                              >
-                                {video.id.startsWith('pxb-song-')
-                                  ? `FREE MUSIC · ${video.channelName}`
-                                  : video.id.startsWith('pxb-shorts-')
-                                    ? `PIXABAY FREE · ${video.channelName}`
-                                    : video.id.startsWith('pxb-movie_trailers-')
-                                      ? `FREE CINEMA · ${video.channelName}`
-                                      : video.id.startsWith('pxb-all_trailers-')
-                                        ? `NATURE & TECH · ${video.channelName}`
-                                        : video.id.startsWith('pxb-shayari-')
-                                          ? `FREE SHAYARI · ${video.channelName}`
-                                          : `${video.category} · ${video.durationLabel} · Pixabay Free`}
+                                            ? `FREE SHAYARI · ${video.channelName}`
+                                            : `${video.category} · ${video.durationLabel} · Pixabay Free`}
                               </span>
 
-                              <span className="font-mono-num text-[11px] font-bold text-rose-100 bg-black/55 backdrop-blur-sm px-2.5 py-1 rounded-lg">
-                                {video.id.startsWith('pxb-')
-                                  ? video.publishedAt
-                                  : `${formatCompactCount(video.views)} views`}
-                              </span>
+                              <div className="flex items-center gap-1.5">
+                                {isAutoPreview && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setPreviewMuted((m) => !m);
+                                    }}
+                                    aria-label={previewMuted ? 'Unmute preview' : 'Mute preview'}
+                                    className="w-8 h-8 rounded-lg bg-black/75 hover:bg-black text-white flex items-center justify-center cursor-pointer"
+                                  >
+                                    {previewMuted ? (
+                                      <VolumeX className="w-4 h-4" />
+                                    ) : (
+                                      <Volume2 className="w-4 h-4 text-emerald-400" />
+                                    )}
+                                  </button>
+                                )}
+                                <span className="font-mono-num text-[11px] font-bold text-rose-100 bg-black/55 backdrop-blur-sm px-2.5 py-1 rounded-lg">
+                                  {video.id.startsWith('pxb-')
+                                    ? video.publishedAt
+                                    : `${formatCompactCount(video.views)} views`}
+                                </span>
+                              </div>
                             </div>
 
-                            {/* Center Play Inline Button (starts playing in exact same width!) */}
-                            <div
-                              aria-hidden={!uiVisible}
-                              className={`absolute inset-0 flex items-center justify-center pointer-events-none transition-all duration-200 ${
-                                uiVisible ? 'opacity-100 scale-100' : 'opacity-0 scale-90'
-                              }`}
-                            >
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setTopPlayingId(null);
-                                  setSelectedHubVideo(null);
-                                  setInlinePlayingId(video.id);
-                                }}
-                                aria-label={`Play ${video.title}`}
-                                className={`w-14 h-14 rounded-full bg-[#E11D48]/92 hover:bg-[#BE123C] text-white shadow-xl backdrop-blur-sm flex items-center justify-center transition-transform hover:scale-105 active:scale-95 cursor-pointer ${
-                                  uiVisible ? 'pointer-events-auto' : 'pointer-events-none'
+                            {/* Center Play Button (shown when paused/poster; tapping opens Fixed Play Mode!) */}
+                            {!isAutoPreview && (
+                              <div
+                                aria-hidden={!uiVisible}
+                                className={`absolute inset-0 flex items-center justify-center pointer-events-none transition-all duration-200 ${
+                                  uiVisible ? 'opacity-100 scale-100' : 'opacity-0 scale-90'
                                 }`}
                               >
-                                <Play className="w-6 h-6 fill-white ml-0.5" />
-                              </button>
-                            </div>
+                                <span className="w-14 h-14 rounded-full bg-[#E11D48]/92 text-white shadow-xl backdrop-blur-sm flex items-center justify-center">
+                                  <Play className="w-6 h-6 fill-white ml-0.5" />
+                                </span>
+                              </div>
+                            )}
 
                             {/* Right-side Like / Comment / Share Action Stack (hides on 1-tap!) */}
                             <div
                               aria-hidden={!uiVisible}
+                              onClick={(e) => e.stopPropagation()}
                               className={`absolute right-2.5 bottom-3 flex flex-col items-center gap-2 transition-all duration-200 ${
                                 uiVisible
                                   ? 'opacity-100 translate-x-0 pointer-events-auto'

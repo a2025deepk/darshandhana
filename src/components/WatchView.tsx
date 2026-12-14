@@ -1,4 +1,4 @@
-import { ArrowLeft, ChevronDown, Minimize2, Music, PlaySquare } from 'lucide-react';
+import { ArrowLeft, Minimize2, Music, PlaySquare } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { formatCompactCount } from '../data/initialData';
 import { LocalAd, VideoItem } from '../types';
@@ -93,46 +93,48 @@ export function WatchView({
       {/* Full Edge-to-Edge Watch Layout */}
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_310px] gap-0 xl:gap-5 items-start xl:items-stretch">
         <div className="w-full space-y-0 m-0 p-0">
-          {/* STICKY PINNED LONG VIDEO + PULL-DOWN MINI FLOAT BAR + STICKY PINNED AD */}
+          {/* STICKY FIXED YOUTUBE-STYLE PLAY MODE VIDEO + PULL-DOWN MINI FLOAT BAR */}
           <div
-            className={`sticky z-30 has-[[data-landscape-stage]]:z-[9998] w-full m-0 p-0 bg-black transition-[top] duration-200 ${
-              uiVisible ? 'top-[64px]' : 'top-0'
+            className={`sticky z-30 has-[[data-landscape-stage]]:z-[9998] w-full m-0 p-0 bg-black shadow-xl transition-[top] duration-200 ${
+              uiVisible ? 'top-[68px]' : 'top-0'
             }`}
           >
-            {onMinimizeVideo && (
-              <div
-                onTouchStart={(e) => {
-                  pullStartYRef.current = e.touches[0]?.clientY ?? null;
-                }}
-                onTouchEnd={(e) => {
-                  const startY = pullStartYRef.current;
-                  pullStartYRef.current = null;
-                  if (startY === null) return;
-                  const delta = (e.changedTouches[0]?.clientY ?? startY) - startY;
-                  if (delta > 45) {
-                    onMinimizeVideo(video);
-                  }
-                }}
-                className="px-3 py-1.5 bg-[#160A18] border-b border-white/10 text-white flex items-center justify-between gap-2"
+            <div
+              onTouchStart={(e) => {
+                pullStartYRef.current = e.touches[0]?.clientY ?? null;
+              }}
+              onTouchEnd={(e) => {
+                const startY = pullStartYRef.current;
+                pullStartYRef.current = null;
+                if (startY === null || !onMinimizeVideo) return;
+                const delta = (e.changedTouches[0]?.clientY ?? startY) - startY;
+                if (delta > 45) {
+                  onMinimizeVideo(video);
+                }
+              }}
+              className="px-3 py-1.5 bg-[#160A18] border-b border-white/10 text-white flex items-center justify-between gap-2"
+            >
+              <button
+                type="button"
+                onClick={onBack}
+                className="flex items-center gap-1.5 text-xs font-extrabold text-rose-100 hover:text-white cursor-pointer truncate"
               >
-                <button
-                  type="button"
-                  onClick={() => onMinimizeVideo(video)}
-                  className="flex items-center gap-1.5 text-[11px] font-bold text-rose-200 hover:text-white cursor-pointer truncate"
-                >
-                  <ChevronDown className="w-4 h-4 text-[#FB7185] shrink-0" />
-                  <span className="truncate">Niche khinchein — Chhota Mini Player (Uper/Niche Drag)</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onMinimizeVideo(video)}
-                  className="h-6 px-2.5 rounded-lg bg-[#E11D48] hover:bg-[#BE123C] text-white text-[10px] font-extrabold flex items-center gap-1 shrink-0 cursor-pointer"
-                >
-                  <Minimize2 className="w-3 h-3" />
-                  <span>Mini Float</span>
-                </button>
+                <ArrowLeft className="w-4 h-4 text-[#FB7185] shrink-0" />
+                <span className="truncate">Play Mode · Home par wapas jayein</span>
+              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {onMinimizeVideo && (
+                  <button
+                    type="button"
+                    onClick={() => onMinimizeVideo(video)}
+                    className="h-6 px-2.5 rounded-lg bg-[#E11D48] hover:bg-[#BE123C] text-white text-[10px] font-extrabold flex items-center gap-1 shrink-0 cursor-pointer"
+                  >
+                    <Minimize2 className="w-3 h-3" />
+                    <span>Mini Float</span>
+                  </button>
+                )}
               </div>
-            )}
+            </div>
             <div className="w-full m-0 p-0 rounded-none overflow-hidden bg-black">
               <VideoPlayerSurface
                 video={video}
