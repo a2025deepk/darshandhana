@@ -1,4 +1,4 @@
-export type TabId = 'home' | 'shorts' | 'songs' | 'news' | 'wallpapers' | 'create' | 'shop' | 'profile' | 'owner';
+export type TabId = 'home' | 'shorts' | 'songs' | 'news' | 'wallpapers' | 'reminders' | 'create' | 'shop' | 'profile' | 'owner';
 
 export type SongMood =
   | 'trending'
@@ -291,4 +291,25 @@ export interface ShopAdItem {
   updatedAt: string;
   updatedAtMs: number;
 }
+
+export type SmartReminderRepeat = 'once' | 'daily' | 'weekly';
+
+export interface SmartReminderItem {
+  id: string;
+  title: string;
+  category: 'Dawai' | 'Meeting' | 'Pani Peena' | 'Exercise' | 'Bill / Payment' | 'Study' | 'Custom';
+  date: string; // YYYY-MM-DD
+  time: string; // HH:MM
+  repeat: SmartReminderRepeat;
+  warningMessage: string;
+  alarmEnabled: boolean;
+  notificationEnabled: boolean;
+  voiceAlertEnabled: boolean;
+  enabled: boolean;
+  completed: boolean;
+  lastTriggeredKey?: string;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
 

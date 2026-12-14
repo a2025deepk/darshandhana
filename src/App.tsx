@@ -14,6 +14,11 @@ import { OwnerPanel } from './components/OwnerPanel';
 import { ProfileView } from './components/ProfileView';
 import { ShareModal } from './components/ShareModal';
 import { ShopView } from './components/ShopView';
+import {
+  ReminderWarningModal,
+  SmartReminderDraft,
+  SmartReminderView,
+} from './components/SmartReminderView';
 import { ShortsFeed } from './components/ShortsFeed';
 import { SongsView } from './components/SongsView';
 import { TopBar } from './components/TopBar';
@@ -101,8 +106,22 @@ import {
   requestSystemNotificationPermission,
   sendSystemNotification,
   setSystemNotificationPrefEnabled,
+  syncRemindersWithServiceWorker,
   SystemNotifPermission,
 } from './services/pushNotifications';
+import {
+  advanceReminderForRepeat,
+  buildTriggerKey,
+  getReminderTriggerMs,
+  loadReminderPrefs,
+  loadSmartReminders,
+  saveReminderPrefs,
+  saveSmartReminders,
+  SmartReminderGlobalPrefs,
+  snoozeReminderByMinutes,
+  startWarningAlarmLoop,
+  stopWarningAlarmLoop,
+} from './services/smartReminderEngine';
 import {
   AppSettings,
   ClaimedOffer,
@@ -112,6 +131,7 @@ import {
   LocalAd,
   ModerationStatus,
   ShopAdItem,
+  SmartReminderItem,
   TabId,
   VideoItem,
   WeatherState,
@@ -158,7 +178,15 @@ interface NavSnapshot {
 }
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<TabId>('home');
+  const [activeTab, setActiveTab] = useState<TabId>(() => {
+    try {
+      const tabParam = new URLSearchParams(window.location.search).get('tab');
+      if (tabParam === 'reminders') return 'reminders';
+    } catch {
+      // Ignore URL parse error
+    }
+    return 'home';
+  });
   const [watchingVideoId, setWatchingVideoId] = useState<string | null>(null);
   const [viewingChannelHandle, setViewingChannelHandle] = useState<string | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
@@ -357,12 +385,31 @@ export default function App() {
   });
   const maintenanceTapRef = useRef<{ count: number; lastTap: number }>({ count: 0, lastTap: 0 });
 
+  // Zero-Key Smart Reminder State & Global Alarm/Notification Scheduler
+  const [smartReminders, setSmartReminders] = useState<SmartReminderItem[]>(() =>
+    loadSmartReminders()
+  );
+  const [reminderPrefs, setReminderPrefs] = useState<SmartReminderGlobalPrefs>(() =>
+    loadReminderPrefs()
+  );
+  const [ringingReminder, setRingingReminder] = useState<SmartReminderItem | null>(null);
+  const [ringingSoundMuted, setRingingSoundMuted] = useState(false);
+  const smartRemindersRef = useRef<SmartReminderItem[]>(smartReminders);
+  const reminderPrefsRef = useRef<SmartReminderGlobalPrefs>(reminderPrefs);
+  useEffect(() => {
+    smartRemindersRef.current = smartReminders;
+  }, [smartReminders]);
+  useEffect(() => {
+    reminderPrefsRef.current = reminderPrefs;
+  }, [reminderPrefs]);
+
   const modalOpen =
     weatherModalOpen ||
     commentVideoId !== null ||
     shareVideo !== null ||
     ownerUnlockOpen ||
-    musicPickerVideo !== null;
+    musicPickerVideo !== null ||
+    ringingReminder !== null;
 
   // Core 1-tap hide all buttons, 2-tap restore all buttons (video stays playing!)
   const { uiVisible, setUiVisible, feedback, screenTouchProps } = useImmersiveTouch({ modalOpen });
@@ -658,6 +705,305 @@ export default function App() {
       showToast('Phone Screen Notifications Muted');
     }
   }, [notifEnabled, showToast]);
+
+  // --- Smart Reminder Core Engine: Persist, SW Outside-App Sync, Live Scheduler & Handlers ---
+  useEffect(() => {
+    saveSmartReminders(smartReminders);
+    saveReminderPrefs(reminderPrefs);
+    void syncRemindersWithServiceWorker(
+      smartReminders
+        .filter((r) => r.enabled && !r.completed)
+        .map((r) => ({
+          id: r.id,
+          title: r.title,
+          warningMessage: r.warningMessage,
+          enabled: r.enabled,
+          notifyOutside: reminderPrefs.masterNotificationOn && r.notificationEnabled,
+          triggerAtMs: getReminderTriggerMs(r.date, r.time),
+        }))
+    );
+  }, [smartReminders, reminderPrefs]);
+
+  const fireReminderWarning = useCallback(
+    (item: SmartReminderItem, isTest = false) => {
+      const prefs = reminderPrefsRef.current;
+      setRingingReminder(item);
+      setRingingSoundMuted(false);
+
+      const shouldAlarm = isTest || (prefs.masterAlarmOn && item.alarmEnabled);
+      const shouldVoice = isTest
+        ? prefs.masterVoiceOn
+        : prefs.masterVoiceOn && item.voiceAlertEnabled;
+      const shouldNotifyOutside = isTest
+        ? prefs.masterNotificationOn
+        : prefs.masterNotificationOn && item.notificationEnabled;
+
+      if (shouldAlarm) {
+        startWarningAlarmLoop(
+          shouldVoice ? `Warning! ${item.warningMessage}` : undefined
+        );
+      } else if (shouldVoice && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        try {
+          window.speechSynthesis.cancel();
+          const utter = new SpeechSynthesisUtterance(`Warning! ${item.warningMessage}`);
+          utter.lang = 'hi-IN';
+          utter.rate = 0.96;
+          window.speechSynthesis.speak(utter);
+        } catch {
+          // Ignore speech error
+        }
+      }
+
+      if (shouldNotifyOutside) {
+        void sendSystemNotification({
+          title: `⚠️ WARNING: ${item.title}`,
+          body: item.warningMessage,
+          tag: isTest ? `smart-reminder-test-${Date.now()}` : `smart-reminder-${item.id}`,
+          url: '/?tab=reminders',
+          requireInteraction: true,
+          vibrate: [300, 120, 300, 120, 420],
+          reminderId: item.id,
+          force: true,
+        });
+      }
+    },
+    []
+  );
+
+  // Check every second + immediately when returning to the app for any due Smart Reminder
+  useEffect(() => {
+    const checkDueReminders = () => {
+      const now = Date.now();
+      const currentList = smartRemindersRef.current;
+      const dueItems: SmartReminderItem[] = [];
+
+      for (const item of currentList) {
+        if (!item.enabled || item.completed) continue;
+        const triggerMs = getReminderTriggerMs(item.date, item.time);
+        const key = buildTriggerKey(item.date, item.time);
+        // Trigger when time is reached (within a 6-hour catch-up window if tab was backgrounded)
+        if (now >= triggerMs && now - triggerMs <= 6 * 60 * 60 * 1000 && item.lastTriggeredKey !== key) {
+          dueItems.push(item);
+        }
+      }
+
+      if (dueItems.length === 0) return;
+
+      const triggeredMap = new Map<string, string>();
+      for (const d of dueItems) {
+        triggeredMap.set(d.id, buildTriggerKey(d.date, d.time));
+      }
+
+      setSmartReminders((prev) =>
+        prev.map((item) => {
+          const nextKey = triggeredMap.get(item.id);
+          return nextKey ? { ...item, lastTriggeredKey: nextKey } : item;
+        })
+      );
+
+      // Fire warning modal + alarm + outside notification for the most recent due item
+      fireReminderWarning(dueItems[0], false);
+    };
+
+    const timerId = window.setInterval(checkDueReminders, 1000);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        checkDueReminders();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('focus', checkDueReminders);
+
+    return () => {
+      window.clearInterval(timerId);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('focus', checkDueReminders);
+      stopWarningAlarmLoop();
+    };
+  }, [fireReminderWarning]);
+
+  const handleSaveReminder = useCallback(
+    (draft: SmartReminderDraft) => {
+      const now = Date.now();
+      if (draft.id) {
+        setSmartReminders((prev) =>
+          prev.map((item) =>
+            item.id === draft.id
+              ? {
+                  ...item,
+                  title: draft.title,
+                  category: draft.category,
+                  date: draft.date,
+                  time: draft.time,
+                  repeat: draft.repeat,
+                  warningMessage: draft.warningMessage,
+                  alarmEnabled: draft.alarmEnabled,
+                  notificationEnabled: draft.notificationEnabled,
+                  voiceAlertEnabled: draft.voiceAlertEnabled,
+                  enabled: draft.enabled,
+                  completed: false,
+                  lastTriggeredKey: undefined,
+                  updatedAtMs: now,
+                }
+              : item
+          )
+        );
+        showToast(`Reminder updated: ${draft.title}`);
+        return;
+      }
+
+      const created: SmartReminderItem = {
+        id: `rem-${now}-${Math.random().toString(36).slice(2, 6)}`,
+        title: draft.title,
+        category: draft.category,
+        date: draft.date,
+        time: draft.time,
+        repeat: draft.repeat,
+        warningMessage: draft.warningMessage,
+        alarmEnabled: draft.alarmEnabled,
+        notificationEnabled: draft.notificationEnabled,
+        voiceAlertEnabled: draft.voiceAlertEnabled,
+        enabled: true,
+        completed: false,
+        createdAtMs: now,
+        updatedAtMs: now,
+      };
+      setSmartReminders((prev) => [created, ...prev]);
+      showToast(`Smart Reminder set: ${created.title}`);
+    },
+    [showToast]
+  );
+
+  const handleDeleteReminder = useCallback(
+    (id: string) => {
+      setSmartReminders((prev) => prev.filter((item) => item.id !== id));
+      setRingingReminder((prev) => {
+        if (prev?.id === id) {
+          stopWarningAlarmLoop();
+          return null;
+        }
+        return prev;
+      });
+      showToast('Reminder delete ho gaya.');
+    },
+    [showToast]
+  );
+
+  const handleToggleReminderEnabled = useCallback((id: string) => {
+    setSmartReminders((prev) =>
+      prev.map((item) => {
+        if (item.id !== id) return item;
+        const nextEnabled = !item.enabled;
+        return {
+          ...item,
+          enabled: nextEnabled,
+          completed: nextEnabled ? false : item.completed,
+          lastTriggeredKey: nextEnabled ? undefined : item.lastTriggeredKey,
+          updatedAtMs: Date.now(),
+        };
+      })
+    );
+  }, []);
+
+  const handleCompleteReminder = useCallback(
+    (id: string) => {
+      stopWarningAlarmLoop();
+      setRingingSoundMuted(false);
+      setRingingReminder((prev) => (prev?.id === id ? null : prev));
+
+      setSmartReminders((prev) =>
+        prev.map((item) => (item.id === id ? advanceReminderForRepeat(item) : item))
+      );
+      const target = smartRemindersRef.current.find((r) => r.id === id);
+      if (target && target.repeat !== 'once') {
+        showToast(`Done! Agla ${target.repeat === 'daily' ? 'Roz' : 'Har Hafte'} reminder set ho gaya.`);
+      } else {
+        showToast('Reminder complete ho gaya ✓');
+      }
+    },
+    [showToast]
+  );
+
+  const handleSnoozeReminder = useCallback(
+    (id: string, minutes = 5) => {
+      stopWarningAlarmLoop();
+      setRingingSoundMuted(false);
+      setRingingReminder((prev) => (prev?.id === id ? null : prev));
+
+      setSmartReminders((prev) =>
+        prev.map((item) => (item.id === id ? snoozeReminderByMinutes(item, minutes) : item))
+      );
+      showToast(`Reminder ${minutes} min ke liye Snooze kar diya gaya.`);
+    },
+    [showToast]
+  );
+
+  const handleMuteRingingSound = useCallback(() => {
+    stopWarningAlarmLoop();
+    setRingingSoundMuted(true);
+  }, []);
+
+  const handleUpdateReminderPrefs = useCallback(
+    (patch: Partial<SmartReminderGlobalPrefs>) => {
+      setReminderPrefs((prev) => {
+        const next = { ...prev, ...patch };
+        if (typeof patch.masterNotificationOn === 'boolean') {
+          setSystemNotificationPrefEnabled(patch.masterNotificationOn);
+          setNotifEnabled(patch.masterNotificationOn);
+        }
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleRequestOutsideNotifPermission = useCallback(async () => {
+    const current = getSystemNotificationPermission();
+    if (current === 'unsupported') {
+      showToast('Is browser me outside notifications supported nahi hain.');
+      return;
+    }
+    if (current === 'denied') {
+      setNotifPermission('denied');
+      showToast('Notifications blocked hain — Browser Site Settings me Allow karein.');
+      return;
+    }
+    const { permission } = await requestSystemNotificationPermission();
+    setNotifPermission(permission);
+    if (permission === 'granted') {
+      setNotifEnabled(true);
+      setReminderPrefs((prev) => ({ ...prev, masterNotificationOn: true }));
+      showToast('Outside-App Warning Notification ON ho gaya!');
+      void sendSystemNotification({
+        title: '⚠️ Smart Reminder Notification ON',
+        body: 'Ab app se bahar hone ke baad bhi time par Warning Alert aur Message aayega!',
+        tag: 'smart-reminder-ready',
+        url: '/?tab=reminders',
+        requireInteraction: true,
+        force: true,
+      });
+    } else {
+      showToast('Notification permission allow nahi hua.');
+    }
+  }, [showToast]);
+
+  // Listen for Done / Snooze button clicks directly from Outside-App Service Worker Notification!
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    const onSwMessage = (event: MessageEvent) => {
+      const data = event.data as { type?: string; action?: string; reminderId?: string } | undefined;
+      if (!data || data.type !== 'REMINDER_NOTIFICATION_ACTION' || !data.reminderId) return;
+      if (data.action === 'done') {
+        handleCompleteReminder(data.reminderId);
+      } else if (data.action === 'snooze') {
+        handleSnoozeReminder(data.reminderId, 5);
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', onSwMessage);
+    return () => {
+      navigator.serviceWorker.removeEventListener('message', onSwMessage);
+    };
+  }, [handleCompleteReminder, handleSnoozeReminder]);
 
   // Automatic Live Weather startup load + 10-minute background refresh
   const weatherRef = useRef<WeatherState>(weather);
@@ -2532,6 +2878,8 @@ export default function App() {
             onSelectCategory={(cat) => {
               if (cat === 'Jharkhand Shops') {
                 handleSelectTab('shop');
+              } else if (cat === 'Smart Reminder') {
+                handleSelectTab('reminders');
               } else {
                 handleSelectCategory(cat);
               }
@@ -2567,6 +2915,8 @@ export default function App() {
             onDeleteVideo={handleDeleteVideo}
             shopAds={mergedShopAds}
             onOpenShopSection={() => handleSelectTab('shop')}
+            reminders={smartReminders}
+            onOpenReminders={() => handleSelectTab('reminders')}
           />
         ) : activeTab === 'shorts' ? (
           <ShortsFeed
@@ -2596,6 +2946,20 @@ export default function App() {
           <SongsView externalSearchQuery={searchQuery} onToast={showToast} />
         ) : activeTab === 'news' ? (
           <NewsView externalSearchQuery={searchQuery} onToast={showToast} />
+        ) : activeTab === 'reminders' ? (
+          <SmartReminderView
+            reminders={smartReminders}
+            prefs={reminderPrefs}
+            notifPermission={notifPermission}
+            onSaveReminder={handleSaveReminder}
+            onDeleteReminder={handleDeleteReminder}
+            onToggleReminderEnabled={handleToggleReminderEnabled}
+            onCompleteReminder={handleCompleteReminder}
+            onTestReminder={(item) => fireReminderWarning(item, true)}
+            onUpdatePrefs={handleUpdateReminderPrefs}
+            onRequestOutsideNotifPermission={() => void handleRequestOutsideNotifPermission()}
+            onToast={showToast}
+          />
         ) : activeTab === 'wallpapers' ? (
           <WallpapersView externalSearchQuery={searchQuery} onToast={showToast} />
         ) : activeTab === 'create' ? (
@@ -2795,6 +3159,15 @@ export default function App() {
 
       {/* Share Modal */}
       <ShareModal video={shareVideo} onClose={() => setShareVideo(null)} />
+
+      {/* Global Smart Reminder Warning Alert Modal (fires over ANY tab with Alarm + Hindi Voice!) */}
+      <ReminderWarningModal
+        reminder={ringingReminder}
+        soundMuted={ringingSoundMuted}
+        onStopAndDone={handleCompleteReminder}
+        onSnooze={handleSnoozeReminder}
+        onMuteSound={handleMuteRingingSound}
+      />
 
       {/* Hidden Private Owner Access Modal (triggered by 5 taps on DarshanDhana logo) */}
       {ownerUnlockModal}

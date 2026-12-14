@@ -48,6 +48,7 @@ export const CITY_PRESETS: Array<{
 export const VIDEO_CATEGORIES = [
   'All',
   'Jharkhand Shops',
+  'Smart Reminder',
   'Score Update',
   'Pitch & Predictions',
   'Match Schedule',

@@ -80,6 +80,9 @@ export interface SystemNotificationPayload {
   image?: string;
   url?: string;
   force?: boolean;
+  requireInteraction?: boolean;
+  vibrate?: number[];
+  reminderId?: string;
 }
 
 export async function sendSystemNotification(
@@ -99,7 +102,7 @@ export async function sendSystemNotification(
   const dedupeKey = payload.tag || `${payload.title}::${payload.body}`;
   const now = Date.now();
   const prevTs = recentTagTimestamps.get(dedupeKey) ?? 0;
-  if (now - prevTs < 5000) {
+  if (!payload.force && now - prevTs < 5000) {
     return false;
   }
   recentTagTimestamps.set(dedupeKey, now);
@@ -120,16 +123,26 @@ export async function sendSystemNotification(
     vibrate?: number[];
     renotify?: boolean;
     image?: string;
+    requireInteraction?: boolean;
+    actions?: Array<{ action: string; title: string }>;
   } = {
     body: payload.body,
     icon: APP_LOGO_URL,
     badge: APP_LOGO_URL,
     tag: payload.tag || 'darshandhana-alert',
     renotify: true,
-    vibrate: [160, 80, 160],
+    requireInteraction: Boolean(payload.requireInteraction),
+    vibrate: payload.vibrate ?? [160, 80, 160],
     silent: false,
-    data: { url: payload.url || '/' },
+    data: { url: payload.url || '/', reminderId: payload.reminderId || '' },
   };
+
+  if (payload.reminderId) {
+    notifOptions.actions = [
+      { action: 'done', title: 'Done ✓' },
+      { action: 'snooze', title: 'Snooze 5 min' },
+    ];
+  }
 
   if (safeImage) {
     notifOptions.image = safeImage;
@@ -160,6 +173,7 @@ export async function sendSystemNotification(
       body: payload.body,
       icon: APP_LOGO_URL,
       tag: payload.tag || 'darshandhana-alert',
+      requireInteraction: Boolean(payload.requireInteraction),
     });
     n.onclick = () => {
       window.focus();
@@ -170,3 +184,29 @@ export async function sendSystemNotification(
     return false;
   }
 }
+
+export async function syncRemindersWithServiceWorker(
+  reminders: Array<{
+    id: string;
+    title: string;
+    warningMessage: string;
+    enabled: boolean;
+    notifyOutside: boolean;
+    triggerAtMs: number;
+  }>
+): Promise<void> {
+  if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
+  try {
+    const reg = await registerNotificationServiceWorker();
+    const target = reg?.active || navigator.serviceWorker.controller;
+    if (target) {
+      target.postMessage({
+        type: 'SYNC_REMINDERS',
+        reminders,
+      });
+    }
+  } catch {
+    // Ignore SW sync errors
+  }
+}
+

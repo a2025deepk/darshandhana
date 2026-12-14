@@ -21,6 +21,7 @@ import {
 import {
   LocalAd,
   ShopAdItem,
+  SmartReminderItem,
   VideoItem,
   YouTubeSectionId,
   YouTubeSectionItem,
@@ -34,6 +35,7 @@ import { AllDocKidsShowcase, DocumentaryView, KidsLearningView } from './Documen
 import { AllKidsPuzzleShowcase, KidsPuzzleView } from './KidsPuzzleView';
 import { AllCricketLiveShowcase, CricketCenterView } from './CricketCenterView';
 import { AllJharkhandShopsShowcase } from './ShopView';
+import { AllSmartRemindersShowcase } from './SmartReminderView';
 
 interface HomeFeedProps {
   videos: VideoItem[];
@@ -73,6 +75,8 @@ interface HomeFeedProps {
   onDeleteVideo?: (videoId: string) => void;
   shopAds?: ShopAdItem[];
   onOpenShopSection?: () => void;
+  reminders?: SmartReminderItem[];
+  onOpenReminders?: () => void;
 }
 
 export function HomeFeed({
@@ -113,6 +117,8 @@ export function HomeFeed({
   onDeleteVideo,
   shopAds = [],
   onOpenShopSection,
+  reminders = [],
+  onOpenReminders,
 }: HomeFeedProps) {
   const [sortMode, setSortMode] = useState<'top' | 'latest'>('top');
   const [inlinePlayingId, setInlinePlayingId] = useState<string | null>(null);
@@ -832,9 +838,15 @@ export function HomeFeed({
         </div>
       ) : (
         <>
-          {/* Inside Home -> All, also showcase Jharkhand Shop Ads, Live Cricket, Documentary, Kids Learning, Kids Puzzle, Wallpapers & Motivational Quotes! */}
+          {/* Inside Home -> All, also showcase Smart Reminders, Jharkhand Shop Ads, Live Cricket, Documentary, Kids Learning, Kids Puzzle, Wallpapers & Motivational Quotes! */}
           {selectedCategory === 'All' && (
             <>
+              <AllSmartRemindersShowcase
+                reminders={reminders}
+                onOpenReminders={() =>
+                  onOpenReminders ? onOpenReminders() : onSelectCategory('Smart Reminder')
+                }
+              />
               <AllJharkhandShopsShowcase
                 shopAds={shopAds}
                 onOpenShopSection={() => (onOpenShopSection ? onOpenShopSection() : onOpenGiveaway())}
