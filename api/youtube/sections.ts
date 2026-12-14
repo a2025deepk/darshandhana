@@ -26,7 +26,7 @@ const sectionCache = new Map<
   {
     expiresAt: number;
     items: StockSectionVideoItem[];
-    provider: 'pexels-pixabay-live' | 'pexels-pixabay-curated';
+    provider: 'pixabay-live' | 'pixabay-curated';
   }
 >();
 const CACHE_TTL_MS = 10 * 60 * 1000;
@@ -60,7 +60,7 @@ export default async function handler(req: ServerlessReq, res: ServerlessRes) {
         : 1;
 
     const forceRefresh = req.query.force === '1';
-    const cacheKey = `px:${section}:${sub}:p${page}:${userQuery.toLowerCase()}`;
+    const cacheKey = `pxb:${section}:${sub}:p${page}:${userQuery.toLowerCase()}`;
     const cached = sectionCache.get(cacheKey);
 
     if (!forceRefresh && cached && cached.expiresAt > Date.now()) {
@@ -72,7 +72,7 @@ export default async function handler(req: ServerlessReq, res: ServerlessRes) {
         provider: cached.provider,
         copyrightFreeOnly: true,
         watermarkFree: true,
-        sources: ['pexels', 'pixabay'],
+        sources: ['pixabay'],
       });
     }
 
@@ -104,12 +104,12 @@ export default async function handler(req: ServerlessReq, res: ServerlessRes) {
       provider: result.provider,
       copyrightFreeOnly: true,
       watermarkFree: true,
-      sources: ['pexels', 'pixabay'],
+      sources: ['pixabay'],
     });
   } catch (err) {
-    console.error('Pexels/Pixabay section proxy failed:', err);
+    console.error('Pixabay section proxy failed:', err);
     return res.status(500).json({
-      error: 'Unable to load Pixabay/Pexels videos right now',
+      error: 'Unable to load Pixabay videos right now',
       items: [],
     });
   }

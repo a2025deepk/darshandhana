@@ -262,11 +262,11 @@ export function SongsView({ externalSearchQuery = '', onToast }: SongsViewProps)
                 </h1>
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-600/90 text-[10px] font-black uppercase tracking-wider text-white">
                   <Music className="w-3 h-3" />
-                  <span>100% No Copyright</span>
+                  <span>Pixabay Free · No Movie Songs</span>
                 </span>
               </div>
               <p className="text-[11px] sm:text-xs text-rose-100/80 mt-0.5 truncate">
-                Copyright-Free Creative Commons Music — Flute, Lo-Fi, Folk, Peace &amp; Vlog Beats
+                100% Copyright-Free Pixabay Music — Flute, Lo-Fi, Folk, Piano &amp; Vlog Beats (Zero Movie Songs)
               </p>
             </div>
           </div>

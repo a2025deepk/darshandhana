@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CommentsDrawer } from './components/CommentsDrawer';
 import { CreateView } from './components/CreateView';
 import { FloatingMiniPlayer } from './components/FloatingMiniPlayer';
+import { FreeSoundLibraryModal } from './components/FreeSoundLibraryModal';
 import { HomeFeed } from './components/HomeFeed';
 import { youtubeSectionItemToVideoItem } from './components/HomeYouTubeHub';
 import { NavigationChrome } from './components/NavigationChrome';
@@ -117,6 +118,7 @@ const STORAGE_KEYS = {
   giveaways: 'darshandhana_giveaways_v2',
   appSettings: 'darshandhana_app_settings_v1',
   uploadedVideos: 'darshandhana_uploaded_videos_v1',
+  videoMusic: 'darshandhana_video_music_v1',
 } as const;
 
 function readJson<T>(key: string, fallback: T): T {
@@ -204,6 +206,15 @@ export default function App() {
   const [isLoadingMoreShorts, setIsLoadingMoreShorts] = useState(false);
   const [pendingCreateSound, setPendingCreateSound] = useState<FreeSoundTrack | null>(null);
   const [miniPlayerVideo, setMiniPlayerVideo] = useState<VideoItem | null>(null);
+  const [musicPickerVideo, setMusicPickerVideo] = useState<VideoItem | null>(null);
+  const [videoAudioOverrides, setVideoAudioOverrides] = useState<
+    Record<string, { audioUrl: string; trackTitle: string; artist: string }>
+  >(() =>
+    readJson<Record<string, { audioUrl: string; trackTitle: string; artist: string }>>(
+      STORAGE_KEYS.videoMusic,
+      {}
+    )
+  );
   const [liveSearchResults, setLiveSearchResults] = useState<VideoItem[]>([]);
   const [isSearchingLive, setIsSearchingLive] = useState(false);
   const shortsBatchIndexRef = useRef<number>(0);
@@ -325,7 +336,11 @@ export default function App() {
   const maintenanceTapRef = useRef<{ count: number; lastTap: number }>({ count: 0, lastTap: 0 });
 
   const modalOpen =
-    weatherModalOpen || commentVideoId !== null || shareVideo !== null || ownerUnlockOpen;
+    weatherModalOpen ||
+    commentVideoId !== null ||
+    shareVideo !== null ||
+    ownerUnlockOpen ||
+    musicPickerVideo !== null;
 
   // Core 1-tap hide all buttons, 2-tap restore all buttons (video stays playing!)
   const { uiVisible, setUiVisible, feedback, screenTouchProps } = useImmersiveTouch({ modalOpen });
@@ -398,14 +413,14 @@ export default function App() {
               .join('') || 'FM';
 
             return {
-              id: `px-song-${song.videoId}`,
+              id: `pxb-song-${song.videoId}`,
               format: 'full',
               title: song.title,
               handle: `@${handleSlug || 'freemusic'}`,
               channelName: cleanArtist,
               subscribers: 0,
-              caption: `${song.title} — ${cleanArtist} (100% Pixabay / Pexels · Free Audio)`,
-              hashtags: ['#Pexels', '#Pixabay', '#FreeMusic'],
+              caption: `${song.title} — ${cleanArtist} (100% Pixabay · Free Audio)`,
+              hashtags: ['#Pixabay', '#FreeMusic', '#NoCopyright'],
               category: 'Free Songs',
               durationSec: 210,
               durationLabel: song.durationLabel || 'Free Audio',
@@ -417,7 +432,7 @@ export default function App() {
               audioUrl: song.audioUrl,
               avatarBg: '#9333EA',
               avatarInitials: initials,
-              publishedAt: song.timeAgo || 'Pixabay / Pexels · Free',
+              publishedAt: song.timeAgo || 'Pixabay · Free',
               sceneTone: 'sunset',
               coinReward: 0,
               moderationStatus: 'approved',
@@ -913,6 +928,7 @@ export default function App() {
       window.localStorage.setItem(STORAGE_KEYS.channels, JSON.stringify(localChannels));
       window.localStorage.setItem(STORAGE_KEYS.giveaways, JSON.stringify(localGiveaways));
       window.localStorage.setItem(STORAGE_KEYS.appSettings, JSON.stringify(appSettings));
+      window.localStorage.setItem(STORAGE_KEYS.videoMusic, JSON.stringify(videoAudioOverrides));
     } catch {
       // Ignore storage quota errors
     }
@@ -946,6 +962,7 @@ export default function App() {
     localGiveaways,
     appSettings,
     localVideos,
+    videoAudioOverrides,
   ]);
 
   // Apply dynamic Owner Theme & Hindu Festival Colours live across the entire app
@@ -1060,22 +1077,29 @@ export default function App() {
       }
     }
 
-    // Final safety sweep: allow ONLY Pixabay, Pexels, or original user uploads — ZERO T-Series, Bollywood, or YouTube
-    return Array.from(mergedMap.values()).filter(
-      (v) =>
-        !isLegacyCopyrightedVideoId(v.id) &&
-        !hasYouTubeWatermark(v) &&
-        isAllowedStockOrUserVideo(v) &&
-        !hasCopyrightRisk([
-          v.title,
-          v.channelName,
-          v.handle,
-          v.caption,
-          v.category,
-          (v.hashtags ?? []).join(' '),
-          v.videoUrl,
-        ])
-    );
+    // Final safety sweep: allow ONLY Pixabay or original user uploads — ZERO T-Series, Bollywood, Movie Songs, or YouTube
+    return Array.from(mergedMap.values())
+      .filter(
+        (v) =>
+          !isLegacyCopyrightedVideoId(v.id) &&
+          !hasYouTubeWatermark(v) &&
+          isAllowedStockOrUserVideo(v) &&
+          !hasCopyrightRisk([
+            v.title,
+            v.channelName,
+            v.handle,
+            v.caption,
+            v.category,
+            (v.hashtags ?? []).join(' '),
+            v.videoUrl,
+          ])
+      )
+      .map((v) => {
+        const musicOverride = videoAudioOverrides[v.id];
+        return musicOverride
+          ? { ...v, audioUrl: musicOverride.audioUrl, customMusicTitle: musicOverride.trackTitle }
+          : v;
+      });
   }, [
     serverVideos,
     cloudVideos,
@@ -1085,6 +1109,7 @@ export default function App() {
     liveNewsCommentsMap,
     cloudCommentsMap,
     publishedMediaUrls,
+    videoAudioOverrides,
   ]);
 
   // Merge Cloud + Local Channels (attach private email/phone ONLY to current user's channels)
@@ -1128,7 +1153,7 @@ export default function App() {
   const fullVideos = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return approvedVideos.filter((v) => {
-      if (v.format !== 'full' && !v.id.startsWith('px-shorts-')) return false;
+      if (v.format !== 'full' && !v.id.startsWith('pxb-shorts-')) return false;
       if (
         selectedCategory === 'My Uploads' &&
         !v.id.startsWith('upload-') &&
@@ -1181,15 +1206,37 @@ export default function App() {
         ? [...liveAndUserShorts, ...stockExtras]
         : stockExtras;
 
-    return combined.filter((v) => {
-      if (!q) return true;
-      return (
-        v.title.toLowerCase().includes(q) ||
-        v.handle.toLowerCase().includes(q) ||
-        v.caption.toLowerCase().includes(q)
-      );
-    });
-  }, [approvedVideos, searchQuery]);
+    return combined
+      .filter((v) => {
+        if (!q) return true;
+        return (
+          v.title.toLowerCase().includes(q) ||
+          v.handle.toLowerCase().includes(q) ||
+          v.caption.toLowerCase().includes(q)
+        );
+      })
+      .map((v) => {
+        const musicOverride = videoAudioOverrides[v.id];
+        return musicOverride
+          ? { ...v, audioUrl: musicOverride.audioUrl, customMusicTitle: musicOverride.trackTitle }
+          : v;
+      });
+  }, [approvedVideos, searchQuery, videoAudioOverrides]);
+
+  const liveSearchResultsWithMusic = useMemo(
+    () =>
+      liveSearchResults.map((v) => {
+        const musicOverride = videoAudioOverrides[v.id];
+        return musicOverride
+          ? { ...v, audioUrl: musicOverride.audioUrl, customMusicTitle: musicOverride.trackTitle }
+          : v;
+      }),
+    [liveSearchResults, videoAudioOverrides]
+  );
+
+  const handleOpenMusicPicker = useCallback((video: VideoItem) => {
+    setMusicPickerVideo(video);
+  }, []);
 
   const userChannels = useMemo(
     () => channels.filter((c) => c.isUserOwned),
@@ -1345,7 +1392,7 @@ export default function App() {
         void addCommentToCloud(authUser.uid, videoId, newComment)
           .then(() => showToast('Comment saved to Firebase'))
           .catch(() => showToast('Comment posted locally'));
-      } else if (videoId.startsWith('px-')) {
+      } else if (videoId.startsWith('pxb-')) {
         setLiveNewsCommentsMap((prev) => ({
           ...prev,
           [videoId]: [newComment, ...(prev[videoId] ?? [])],
@@ -2316,6 +2363,7 @@ export default function App() {
             }
             onBack={() => handleGoBack(false)}
             onMinimizeVideo={handleMinimizeToMiniPlayer}
+            onAddFreeMusic={handleOpenMusicPicker}
             onSelectVideo={handleWatchVideo}
             onOpenChannel={handleOpenChannel}
             onToggleLike={handleToggleLike}
@@ -2338,14 +2386,16 @@ export default function App() {
             )}
             latestPublishedId={latestPublishedId}
             prefetchedYouTubeSections={ytSectionsMap}
+            videoMusicOverrides={videoAudioOverrides}
             searchQuery={searchQuery}
-            liveSearchResults={liveSearchResults}
+            liveSearchResults={liveSearchResultsWithMusic}
             isSearchingLive={isSearchingLive}
             onClearSearch={() => {
               setSearchQuery('');
               setLiveSearchResults([]);
             }}
             onMinimizeVideo={handleMinimizeToMiniPlayer}
+            onAddFreeMusic={handleOpenMusicPicker}
             onToast={showToast}
             ads={LOCAL_ADS}
             city={weather.city}
@@ -2391,6 +2441,7 @@ export default function App() {
             subscribedHandles={subscribedHandles}
             isLoadingMore={isLoadingMoreShorts}
             onLoadMore={() => void handleLoadMoreShorts()}
+            onAddFreeMusic={handleOpenMusicPicker}
             onUseFreeSound={(track) => {
               setPendingCreateSound(track);
               handleSelectTab('create');
@@ -2543,7 +2594,15 @@ export default function App() {
       {/* Draggable Floating Mini-Player (Uper/Niche/Left/Right kahi bhi drag karein + Phone Menu PiP!) */}
       {miniPlayerVideo && !watchingVideo && (
         <FloatingMiniPlayer
-          video={miniPlayerVideo}
+          video={
+            videoAudioOverrides[miniPlayerVideo.id]
+              ? {
+                  ...miniPlayerVideo,
+                  audioUrl: videoAudioOverrides[miniPlayerVideo.id].audioUrl,
+                  customMusicTitle: videoAudioOverrides[miniPlayerVideo.id].trackTitle,
+                }
+              : miniPlayerVideo
+          }
           onExpand={(vid) => {
             setMiniPlayerVideo(null);
             handleWatchVideo(vid);
@@ -2552,6 +2611,28 @@ export default function App() {
           onToast={showToast}
         />
       )}
+
+      {/* Global Pixabay Free Music Picker (triggered from the Green "Add Free Music" button below ANY video!) */}
+      <FreeSoundLibraryModal
+        open={Boolean(musicPickerVideo)}
+        targetVideoTitle={musicPickerVideo?.title ?? null}
+        actionLabel="Add Music"
+        onClose={() => setMusicPickerVideo(null)}
+        onSelectSound={(track, asset) => {
+          if (!musicPickerVideo) return;
+          const nextAudioUrl = track.audioUrl || asset.url;
+          setVideoAudioOverrides((prev) => ({
+            ...prev,
+            [musicPickerVideo.id]: {
+              audioUrl: nextAudioUrl,
+              trackTitle: track.title,
+              artist: track.artist,
+            },
+          }));
+          showToast(`Free Pixabay Music added: ${track.title}`);
+          setMusicPickerVideo(null);
+        }}
+      />
 
       {/* Share Modal */}
       <ShareModal video={shareVideo} onClose={() => setShareVideo(null)} />

@@ -1,4 +1,4 @@
-import { ArrowLeft, ChevronDown, Minimize2, PlaySquare } from 'lucide-react';
+import { ArrowLeft, ChevronDown, Minimize2, Music, PlaySquare } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { formatCompactCount } from '../data/initialData';
 import { LocalAd, VideoItem } from '../types';
@@ -19,6 +19,7 @@ interface WatchViewProps {
   currentUserEmail?: string;
   onBack: () => void;
   onMinimizeVideo?: (video: VideoItem) => void;
+  onAddFreeMusic?: (video: VideoItem) => void;
   onSelectVideo: (video: VideoItem) => void;
   onOpenChannel: (handle: string) => void;
   onToggleLike: (videoId: string) => void;
@@ -43,6 +44,7 @@ export function WatchView({
   currentUserEmail,
   onBack,
   onMinimizeVideo,
+  onAddFreeMusic,
   onSelectVideo,
   onOpenChannel,
   onToggleLike,
@@ -144,6 +146,24 @@ export function WatchView({
                 onCoinEarned={onCoinEarned}
               />
             </div>
+
+            {onAddFreeMusic && (
+              <div className="px-3 py-2 bg-[#0B1612] border-t border-emerald-500/25 flex items-center justify-between gap-2 text-white">
+                <span className="text-[11px] font-bold text-emerald-200 truncate">
+                  {video.customMusicTitle
+                    ? `🎵 Pixabay Free Music: ${video.customMusicTitle}`
+                    : 'Pixabay Free Music · 100% Copyright-Free (No Movie Songs)'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onAddFreeMusic(video)}
+                  className="h-8 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold flex items-center gap-1.5 shrink-0 cursor-pointer shadow"
+                >
+                  <Music className="w-3.5 h-3.5" />
+                  <span>{video.customMusicTitle ? 'Change Free Music' : 'Add Free Music'}</span>
+                </button>
+              </div>
+            )}
 
             {/* Pinned Ad fixed directly beneath the playing long video */}
             <div className="w-full m-0 p-0">

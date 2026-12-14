@@ -7,6 +7,7 @@ import {
   Flame,
   Gamepad2,
   Loader2,
+  Music,
   Play,
   RefreshCw,
   Search,
@@ -28,8 +29,10 @@ interface HomeYouTubeHubProps {
   activeSection: HubSectionChoice;
   activeVideoId?: string | null;
   prefetchedSections: Partial<Record<YouTubeSectionId, YouTubeSectionItem[]>>;
+  videoMusicOverrides?: Record<string, { audioUrl: string; trackTitle: string; artist: string }>;
   onSelectSection: (section: HubSectionChoice) => void;
   onPlayVideo: (video: VideoItem) => void;
+  onAddFreeMusic?: (video: VideoItem) => void;
   onToast?: (msg: string) => void;
 }
 
@@ -84,7 +87,7 @@ const SUB_FILTERS: Record<YouTubeSectionId, Array<{ id: string; label: string }>
     { id: 'facts', label: 'Science Facts' },
   ],
   movie_trailers: [
-    { id: 'all', label: 'Pexels Cinema' },
+    { id: 'all', label: 'Pixabay Cinema' },
     { id: 'india_stock', label: 'Scenic 4K Stock' },
     { id: 'south', label: '3D Visuals' },
     { id: 'hollywood', label: 'Sunset & Coast' },
@@ -186,14 +189,14 @@ export function youtubeSectionItemToVideoItem(item: YouTubeSectionItem): VideoIt
           : '#D97706';
 
   return {
-    id: item.id || `px-${item.section}-${item.videoId}`,
+    id: item.id || `pxb-${item.section}-${item.videoId}`,
     format: item.section === 'shorts' ? 'short' : 'full',
     title: item.title,
-    handle: `@${handleSlug || 'pexels_pixabay'}`,
+    handle: `@${handleSlug || 'pixabay_free'}`,
     channelName: cleanChannel,
     subscribers: 0,
-    caption: `${item.title} — ${cleanChannel} (${item.subTag} · 100% Pixabay / Pexels Free)`,
-    hashtags: ['#Pexels', '#Pixabay', '#NoCopyright'],
+    caption: `${item.title} — ${cleanChannel} (${item.subTag} · 100% Pixabay Free)`,
+    hashtags: ['#Pixabay', '#NoCopyright', '#FreeStock'],
     category: categoryLabel,
     durationSec: item.section === 'shorts' ? 15 : 22,
     durationLabel: item.durationLabel || item.subTag,
@@ -205,7 +208,7 @@ export function youtubeSectionItemToVideoItem(item: YouTubeSectionItem): VideoIt
     audioUrl: item.audioUrl,
     avatarBg,
     avatarInitials: initials,
-    publishedAt: item.timeAgo || 'Pexels / Pixabay Free',
+    publishedAt: item.timeAgo || 'Pixabay Free',
     sceneTone: 'sunset',
     coinReward: 0,
     moderationStatus: 'approved',
@@ -217,10 +220,16 @@ export function HomeYouTubeHub({
   activeSection,
   activeVideoId = null,
   prefetchedSections,
+  videoMusicOverrides = {},
   onSelectSection,
   onPlayVideo,
+  onAddFreeMusic,
   onToast,
 }: HomeYouTubeHubProps) {
+  const applyMusicOverride = (vid: VideoItem): VideoItem => {
+    const ov = videoMusicOverrides[vid.id];
+    return ov ? { ...vid, audioUrl: ov.audioUrl, customMusicTitle: ov.trackTitle } : vid;
+  };
   const [subFilter, setSubFilter] = useState<string>('all');
   const [searchInput, setSearchInput] = useState<string>('');
   const [activeQuery, setActiveQuery] = useState<string>('');
@@ -491,8 +500,8 @@ export function HomeYouTubeHub({
               <h2 className="font-display text-sm sm:text-base font-black truncate">
                 {HUB_BUTTONS.find((b) => b.id === activeSection)?.label}
               </h2>
-              <span className="px-2 py-0.5 rounded-md bg-white/15 text-[10px] font-bold">
-                YouTube Live
+              <span className="px-2 py-0.5 rounded-md bg-emerald-600/85 text-[10px] font-bold">
+                Pixabay Free
               </span>
             </div>
 
@@ -594,7 +603,7 @@ export function HomeYouTubeHub({
                   <div className="mx-auto w-full max-w-[400px] flex flex-col gap-4">
                     {items.map((item, idx) => {
                       const isCurrent = idx === safeReelIndex;
-                      const playableShort = youtubeSectionItemToVideoItem(item);
+                      const playableShort = applyMusicOverride(youtubeSectionItemToVideoItem(item));
                       return (
                         <article
                           key={item.id}
@@ -650,41 +659,57 @@ export function HomeYouTubeHub({
                             </span>
                           </div>
 
-                          <div className="p-3 bg-[#16070D] text-white flex items-center justify-between gap-2 border-t border-white/10">
-                            <div className="min-w-0">
-                              <div className="text-[11px] font-extrabold text-[#FB7185] truncate">
-                                {item.channelName}
+                          <div className="p-3 bg-[#16070D] text-white space-y-2 border-t border-white/10">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="text-[11px] font-extrabold text-[#FB7185] truncate">
+                                  {item.channelName}
+                                </div>
+                                <p className="text-xs font-bold text-white line-clamp-2 mt-0.5">
+                                  {item.title}
+                                </p>
                               </div>
-                              <p className="text-xs font-bold text-white line-clamp-2 mt-0.5">
-                                {item.title}
-                              </p>
-                            </div>
 
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              {idx < items.length - 1 && (
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {idx < items.length - 1 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setReelIndex(idx + 1);
+                                      reelCardRefs.current
+                                        .get(idx + 1)
+                                        ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                                    }}
+                                    className="h-8 px-2.5 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] text-white text-[11px] font-extrabold flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <span>Next</span>
+                                    <ChevronDown className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
                                 <button
                                   type="button"
-                                  onClick={() => {
-                                    setReelIndex(idx + 1);
-                                    reelCardRefs.current
-                                      .get(idx + 1)
-                                      ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                                  }}
-                                  className="h-8 px-2.5 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] text-white text-[11px] font-extrabold flex items-center gap-1 cursor-pointer"
+                                  onClick={() => void handleShareItem(item.title, item.watchUrl)}
+                                  aria-label="Share short"
+                                  className="w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer"
                                 >
-                                  <span>Next</span>
-                                  <ChevronDown className="w-3.5 h-3.5" />
+                                  <Share2 className="w-3.5 h-3.5" />
                                 </button>
-                              )}
+                              </div>
+                            </div>
+                            {onAddFreeMusic && (
                               <button
                                 type="button"
-                                onClick={() => void handleShareItem(item.title, item.watchUrl)}
-                                aria-label="Share short"
-                                className="w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer"
+                                onClick={() => onAddFreeMusic(playableShort)}
+                                className="w-full h-8 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-extrabold flex items-center justify-center gap-1.5 cursor-pointer shadow"
                               >
-                                <Share2 className="w-3.5 h-3.5" />
+                                <Music className="w-3.5 h-3.5 shrink-0" />
+                                <span className="truncate">
+                                  {playableShort.customMusicTitle
+                                    ? `🎵 ${playableShort.customMusicTitle}`
+                                    : 'Add Free Music (Pixabay)'}
+                                </span>
                               </button>
-                            </div>
+                            )}
                           </div>
                         </article>
                       );
@@ -730,7 +755,7 @@ export function HomeYouTubeHub({
                 ) : (
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
                     {items.map((item) => {
-                      const vidItem = youtubeSectionItemToVideoItem(item);
+                      const vidItem = applyMusicOverride(youtubeSectionItemToVideoItem(item));
                       const isPlaying = activeVideoId === vidItem.id;
                       return (
                         <article
@@ -777,7 +802,7 @@ export function HomeYouTubeHub({
                             </div>
                           </div>
 
-                          <div className="p-2 bg-[#1D0B26]">
+                          <div className="p-2 bg-[#1D0B26] space-y-1.5">
                             <button
                               type="button"
                               onClick={(e) => {
@@ -793,6 +818,21 @@ export function HomeYouTubeHub({
                               <Play className="w-3 h-3 fill-white" />
                               <span>{isPlaying ? 'Playing' : 'Watch Free CC'}</span>
                             </button>
+                            {onAddFreeMusic && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onAddFreeMusic(vidItem);
+                                }}
+                                className="w-full h-7 px-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-extrabold flex items-center justify-center gap-1 cursor-pointer"
+                              >
+                                <Music className="w-3 h-3 shrink-0" />
+                                <span className="truncate">
+                                  {vidItem.customMusicTitle ? `🎵 ${vidItem.customMusicTitle}` : 'Add Free Music'}
+                                </span>
+                              </button>
+                            )}
                           </div>
                         </article>
                       );
@@ -817,7 +857,7 @@ export function HomeYouTubeHub({
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                     {items.map((item) => {
-                      const vidItem = youtubeSectionItemToVideoItem(item);
+                      const vidItem = applyMusicOverride(youtubeSectionItemToVideoItem(item));
                       const isPlaying = activeVideoId === vidItem.id;
                       const tagColor =
                         item.subTag === 'Web Series'
@@ -876,33 +916,52 @@ export function HomeYouTubeHub({
                             </div>
                           </div>
 
-                          <div className="px-3 py-2 bg-[#FFF8F9] border-t border-[#FFE4E8] flex items-center justify-between gap-2">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onPlayVideo(vidItem);
-                              }}
-                              className={`h-7 px-3 rounded-lg text-[11px] font-extrabold flex items-center gap-1 cursor-pointer ${
-                                isPlaying
-                                  ? 'bg-emerald-600 text-white'
-                                  : 'bg-[#E11D48] text-white'
-                              }`}
-                            >
-                              <Play className="w-3 h-3 fill-white" />
-                              <span>{isPlaying ? 'Playing' : 'Play Free CC'}</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                void handleShareItem(item.title, item.watchUrl);
-                              }}
-                              className="h-7 px-2.5 rounded-lg bg-white border border-[#FDA4AF]/50 text-[#881337] text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-                            >
-                              <Share2 className="w-3 h-3" />
-                              <span>Share</span>
-                            </button>
+                          <div className="px-3 py-2 bg-[#FFF8F9] border-t border-[#FFE4E8] space-y-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onPlayVideo(vidItem);
+                                }}
+                                className={`h-7 px-3 rounded-lg text-[11px] font-extrabold flex items-center gap-1 cursor-pointer ${
+                                  isPlaying
+                                    ? 'bg-emerald-600 text-white'
+                                    : 'bg-[#E11D48] text-white'
+                                }`}
+                              >
+                                <Play className="w-3 h-3 fill-white" />
+                                <span>{isPlaying ? 'Playing' : 'Play Free'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void handleShareItem(item.title, item.watchUrl);
+                                }}
+                                className="h-7 px-2.5 rounded-lg bg-white border border-[#FDA4AF]/50 text-[#881337] text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                              >
+                                <Share2 className="w-3 h-3" />
+                                <span>Share</span>
+                              </button>
+                            </div>
+                            {onAddFreeMusic && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onAddFreeMusic(vidItem);
+                                }}
+                                className="w-full h-7 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+                              >
+                                <Music className="w-3.5 h-3.5 shrink-0" />
+                                <span className="truncate">
+                                  {vidItem.customMusicTitle
+                                    ? `🎵 ${vidItem.customMusicTitle}`
+                                    : 'Add Free Music (Pixabay)'}
+                                </span>
+                              </button>
+                            )}
                           </div>
                         </article>
                       );
@@ -983,7 +1042,7 @@ export function HomeYouTubeHub({
                 <div className="space-y-2">
                   <h3 className="font-display text-xs sm:text-sm font-black text-[#4C0519] flex items-center gap-1.5">
                     <Feather className="w-4 h-4 text-[#D97706]" />
-                    <span>YouTube Hindi Shayari & Kavita Videos</span>
+                    <span>Pixabay Free Hindi Shayari & Kavita Videos</span>
                   </h3>
 
                   {loading && items.length === 0 ? (
@@ -998,7 +1057,7 @@ export function HomeYouTubeHub({
                   ) : (
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                       {items.map((item) => {
-                        const vidItem = youtubeSectionItemToVideoItem(item);
+                        const vidItem = applyMusicOverride(youtubeSectionItemToVideoItem(item));
                         const isPlaying = activeVideoId === vidItem.id;
                         return (
                           <article
@@ -1043,33 +1102,52 @@ export function HomeYouTubeHub({
                               </div>
                             </div>
 
-                            <div className="px-3 py-2 bg-[#FFF8F9] border-t border-[#FFE4E8] flex items-center justify-between gap-2">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  onPlayVideo(vidItem);
-                                }}
-                                className={`h-7 px-3 rounded-lg text-[11px] font-extrabold flex items-center gap-1 cursor-pointer ${
-                                  isPlaying
-                                    ? 'bg-emerald-600 text-white'
-                                    : 'bg-amber-600 hover:bg-amber-700 text-white'
-                                }`}
-                              >
-                                <Play className="w-3 h-3 fill-white" />
-                                <span>{isPlaying ? 'Playing' : 'Sunien Video'}</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  void handleShareItem(item.title, item.watchUrl);
-                                }}
-                                className="h-7 px-2.5 rounded-lg bg-white border border-[#FDA4AF]/50 text-[#881337] text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-                              >
-                                <Share2 className="w-3 h-3" />
-                                <span>Share</span>
-                              </button>
+                            <div className="px-3 py-2 bg-[#FFF8F9] border-t border-[#FFE4E8] space-y-1.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onPlayVideo(vidItem);
+                                  }}
+                                  className={`h-7 px-3 rounded-lg text-[11px] font-extrabold flex items-center gap-1 cursor-pointer ${
+                                    isPlaying
+                                      ? 'bg-emerald-600 text-white'
+                                      : 'bg-amber-600 hover:bg-amber-700 text-white'
+                                  }`}
+                                >
+                                  <Play className="w-3 h-3 fill-white" />
+                                  <span>{isPlaying ? 'Playing' : 'Sunien Video'}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    void handleShareItem(item.title, item.watchUrl);
+                                  }}
+                                  className="h-7 px-2.5 rounded-lg bg-white border border-[#FDA4AF]/50 text-[#881337] text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                                >
+                                  <Share2 className="w-3 h-3" />
+                                  <span>Share</span>
+                                </button>
+                              </div>
+                              {onAddFreeMusic && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onAddFreeMusic(vidItem);
+                                  }}
+                                  className="w-full h-7 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+                                >
+                                  <Music className="w-3.5 h-3.5 shrink-0" />
+                                  <span className="truncate">
+                                    {vidItem.customMusicTitle
+                                      ? `🎵 ${vidItem.customMusicTitle}`
+                                      : 'Add Free Music (Pixabay)'}
+                                  </span>
+                                </button>
+                              )}
                             </div>
                           </article>
                         );

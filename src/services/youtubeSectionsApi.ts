@@ -5,14 +5,14 @@ export interface YouTubeSectionResponse {
   items: YouTubeSectionItem[];
   section: YouTubeSectionId;
   sub: string;
-  provider: 'pexels-pixabay-live' | 'pexels-pixabay-curated';
+  provider: 'pixabay-live' | 'pixabay-curated';
   copyrightFreeOnly?: boolean;
   watermarkFree?: boolean;
 }
 
 /**
- * Fetches 100% Pixabay & Pexels Watermark-Free HD MP4 stock videos + royalty-free MP3 audio
- * from our backend proxy (/api/youtube/sections). Zero T-Series, zero Bollywood, zero YouTube!
+ * Fetches 100% Pixabay Watermark-Free HD MP4 videos + Pixabay images
+ * from our backend proxy (/api/youtube/sections). Zero Pexels, zero YouTube, zero T-Series!
  */
 export async function fetchYouTubeSection(params: {
   section: YouTubeSectionId;
@@ -53,14 +53,14 @@ export async function fetchYouTubeSection(params: {
       }
     }
   } catch {
-    // Return empty cleanly if offline; built-in verified Pexels/Pixabay shorts still render
+    // Return empty cleanly if offline; built-in verified Pixabay shorts still render
   }
 
   return {
     items: [],
     section,
     sub,
-    provider: 'pexels-pixabay-curated',
+    provider: 'pixabay-curated',
     copyrightFreeOnly: true,
     watermarkFree: true,
   };

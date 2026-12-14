@@ -1614,7 +1614,7 @@ async function startServer() {
 
   const stockSongsCache = new Map<
     string,
-    { expiresAt: number; songs: StockSongItem[]; provider: 'pexels-pixabay-curated' }
+    { expiresAt: number; songs: StockSongItem[]; provider: 'pixabay-live' | 'pixabay-curated' }
   >();
 
   app.get('/api/songs/search', async (req: Request, res: Response) => {
@@ -1628,7 +1628,7 @@ async function startServer() {
           : '';
       const forceRefresh = req.query.force === '1';
 
-      const cacheKey = `px:${mood}:${userQuery.toLowerCase()}`;
+      const cacheKey = `pxb:${mood}:${userQuery.toLowerCase()}`;
       const cached = stockSongsCache.get(cacheKey);
 
       if (!forceRefresh && cached && cached.expiresAt > Date.now()) {
@@ -1640,7 +1640,7 @@ async function startServer() {
           query: userQuery,
           copyrightFreeOnly: true,
           watermarkFree: true,
-          sources: ['pexels', 'pixabay'],
+          sources: ['pixabay'],
         });
         return;
       }
@@ -1671,7 +1671,7 @@ async function startServer() {
         query: userQuery,
         copyrightFreeOnly: true,
         watermarkFree: true,
-        sources: ['pexels', 'pixabay'],
+        sources: ['pixabay'],
       });
     } catch (err) {
       console.error('Watermark-free songs proxy failed:', err);
@@ -1952,7 +1952,7 @@ async function startServer() {
     {
       expiresAt: number;
       items: StockSectionVideoItem[];
-      provider: 'pexels-pixabay-live' | 'pexels-pixabay-curated';
+      provider: 'pixabay-live' | 'pixabay-curated';
     }
   >();
 
@@ -1979,7 +1979,7 @@ async function startServer() {
           : 1;
       const forceRefresh = req.query.force === '1';
 
-      const cacheKey = `px:${section}:${sub}:p${page}:${userQuery.toLowerCase()}`;
+      const cacheKey = `pxb:${section}:${sub}:p${page}:${userQuery.toLowerCase()}`;
       const cached = stockSectionCache.get(cacheKey);
 
       if (!forceRefresh && cached && cached.expiresAt > Date.now()) {
@@ -1991,7 +1991,7 @@ async function startServer() {
           provider: cached.provider,
           copyrightFreeOnly: true,
           watermarkFree: true,
-          sources: ['pexels', 'pixabay'],
+          sources: ['pixabay'],
         });
         return;
       }
@@ -2024,21 +2024,21 @@ async function startServer() {
         provider: result.provider,
         copyrightFreeOnly: true,
         watermarkFree: true,
-        sources: ['pexels', 'pixabay'],
+        sources: ['pixabay'],
       });
     } catch (err) {
-      console.error('Pexels/Pixabay section proxy failed:', err);
-      res.status(500).json({ error: 'Unable to load Pixabay/Pexels videos right now', items: [] });
+      console.error('Pixabay section proxy failed:', err);
+      res.status(500).json({ error: 'Unable to load Pixabay videos right now', items: [] });
     }
   });
 
-  // UNIVERSAL 100% PIXABAY & PEXELS WATERMARK-FREE VIDEO SEARCH (/api/youtube/search?q=...)
+  // UNIVERSAL 100% PIXABAY-ONLY WATERMARK-FREE VIDEO SEARCH (/api/youtube/search?q=...)
   const stockSearchCache = new Map<
     string,
     {
       expiresAt: number;
       items: StockSectionVideoItem[];
-      provider: 'pexels-pixabay-live' | 'pexels-pixabay-curated';
+      provider: 'pixabay-live' | 'pixabay-curated';
     }
   >();
 
@@ -2056,12 +2056,12 @@ async function startServer() {
           provider: 'none',
           copyrightFreeOnly: true,
           watermarkFree: true,
-          sources: ['pexels', 'pixabay'],
+          sources: ['pixabay'],
         });
         return;
       }
 
-      const cacheKey = `px:${q.toLowerCase()}`;
+      const cacheKey = `pxb:${q.toLowerCase()}`;
       const cached = stockSearchCache.get(cacheKey);
 
       if (cached && cached.expiresAt > Date.now()) {
@@ -2072,7 +2072,7 @@ async function startServer() {
           provider: cached.provider,
           copyrightFreeOnly: true,
           watermarkFree: true,
-          sources: ['pexels', 'pixabay'],
+          sources: ['pixabay'],
         });
         return;
       }
@@ -2098,6 +2098,7 @@ async function startServer() {
         provider: result.provider,
         copyrightFreeOnly: true,
         watermarkFree: true,
+        sources: ['pixabay'],
       });
     } catch (err) {
       console.error('Watermark-free video search failed:', err);

@@ -14,7 +14,7 @@ interface RawStockSearchItem {
 }
 
 /**
- * Searches 100% Pixabay & Pexels Watermark-Free HD MP4 stock videos (ZERO T-Series, Bollywood, or YouTube).
+ * Searches 100% Pixabay-ONLY Watermark-Free HD MP4 stock videos + Pixabay images.
  */
 export async function searchLiveYouTubeVideos(query: string): Promise<VideoItem[]> {
   const cleaned = query.trim().slice(0, 80);
@@ -33,7 +33,7 @@ export async function searchLiveYouTubeVideos(query: string): Promise<VideoItem[
     for (const item of rawItems) {
       const videoUrl = String(item.videoUrl || '').trim();
       const title = String(item.title || '').trim();
-      const channelName = String(item.channelName || 'Pexels Free Video').trim();
+      const channelName = String(item.channelName || 'Pixabay Free Video').trim();
       if (!videoUrl || !isAllowedStockOrUserVideo({ id: item.id, videoUrl })) continue;
       if (!title || hasCopyrightRisk([title, channelName, videoUrl])) continue;
 
@@ -47,17 +47,17 @@ export async function searchLiveYouTubeVideos(query: string): Promise<VideoItem[
           .filter(Boolean)
           .slice(0, 2)
           .map((w) => w[0]?.toUpperCase() || '')
-          .join('') || 'PX';
+          .join('') || 'PB';
 
       mapped.push({
-        id: item.id || `px-search-${item.videoId || mapped.length}`,
+        id: item.id || `pxb-search-${item.videoId || mapped.length}`,
         format: 'full',
         title,
-        handle: `@${handleSlug || 'pexels_pixabay'}`,
+        handle: `@${handleSlug || 'pixabay_free'}`,
         channelName,
         subscribers: 0,
-        caption: `${title} — 100% Pixabay / Pexels Free Stock`,
-        hashtags: ['#Pexels', '#Pixabay', '#NoCopyright'],
+        caption: `${title} — 100% Pixabay Free Stock`,
+        hashtags: ['#Pixabay', '#NoCopyright', '#FreeStock'],
         category: 'Free Stock',
         durationSec: 18,
         durationLabel: item.durationLabel || 'HD Free',
@@ -69,7 +69,7 @@ export async function searchLiveYouTubeVideos(query: string): Promise<VideoItem[
         audioUrl: item.audioUrl || undefined,
         avatarBg: '#10B981',
         avatarInitials: initials,
-        publishedAt: item.timeAgo || 'Pixabay / Pexels Free',
+        publishedAt: item.timeAgo || 'Pixabay Free',
         sceneTone: 'sunset',
         coinReward: 0,
         moderationStatus: 'approved',

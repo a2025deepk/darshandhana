@@ -35,6 +35,7 @@ interface ShortsFeedProps {
   subscribedHandles: Set<string>;
   isLoadingMore?: boolean;
   onLoadMore?: () => void;
+  onAddFreeMusic?: (video: VideoItem) => void;
   onUseFreeSound?: (track: FreeSoundTrack) => void;
   onToggleLike: (videoId: string) => void;
   onToggleSubscribe: (handle: string) => void;
@@ -54,6 +55,7 @@ export function ShortsFeed({
   subscribedHandles,
   isLoadingMore = false,
   onLoadMore,
+  onAddFreeMusic,
   onUseFreeSound,
   onToggleLike,
   onToggleSubscribe,
@@ -207,16 +209,16 @@ export function ShortsFeed({
             <div className="flex items-center gap-2 min-w-0">
               <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
               <span className="text-xs font-extrabold truncate">
-                Shorts · Pixabay &amp; Pexels · No Copyright
+                Shorts · Pixabay Free · No Copyright
               </span>
             </div>
             <button
               type="button"
               onClick={() => setSoundModalOpen(true)}
-              className="h-8 px-3 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] text-white text-xs font-extrabold flex items-center gap-1.5 shrink-0 cursor-pointer shadow"
+              className="h-8 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold flex items-center gap-1.5 shrink-0 cursor-pointer shadow"
             >
               <Music className="w-3.5 h-3.5" />
-              <span>Add Sound</span>
+              <span>Free Music</span>
             </button>
           </div>
 
@@ -420,14 +422,14 @@ export function ShortsFeed({
                       {/* Add Copyright-Free Sound Button */}
                       <button
                         type="button"
-                        onClick={() => setSoundModalOpen(true)}
-                        aria-label="Add copyright-free sound"
+                        onClick={() => (onAddFreeMusic ? onAddFreeMusic(short) : setSoundModalOpen(true))}
+                        aria-label="Add copyright-free Pixabay music"
                         className="flex flex-col items-center gap-0.5 min-w-[44px] justify-center text-white cursor-pointer"
                       >
-                        <span className="w-10 h-10 rounded-full bg-gradient-to-tr from-[#E11D48] via-[#9333EA] to-[#2563EB] border-2 border-white/80 flex items-center justify-center shadow-lg">
+                        <span className="w-10 h-10 rounded-full bg-gradient-to-tr from-emerald-600 via-emerald-500 to-teal-500 border-2 border-white/85 flex items-center justify-center shadow-lg">
                           <Music className="w-4 h-4 text-white" />
                         </span>
-                        <span className="text-[9px] font-extrabold drop-shadow">Sound</span>
+                        <span className="text-[9px] font-extrabold drop-shadow">Music</span>
                       </button>
                     </div>
 
@@ -465,28 +467,37 @@ export function ShortsFeed({
                       </p>
                       <button
                         type="button"
-                        onClick={() => setSoundModalOpen(true)}
-                        className="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-black/55 backdrop-blur-md border border-white/15 text-[10px] font-bold text-emerald-300 hover:bg-black/75 cursor-pointer"
+                        onClick={() => (onAddFreeMusic ? onAddFreeMusic(short) : setSoundModalOpen(true))}
+                        className="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-950/75 backdrop-blur-md border border-emerald-400/35 text-[10px] font-bold text-emerald-200 hover:bg-emerald-900/80 cursor-pointer"
                       >
-                        <Music className="w-3 h-3 text-[#FB7185]" />
-                        <span className="truncate max-w-[190px]">
-                          Free Sound · Tap to Add Copyright-Free Audio
+                        <Music className="w-3 h-3 text-emerald-400" />
+                        <span className="truncate max-w-[205px]">
+                          {short.customMusicTitle
+                            ? `🎵 ${short.customMusicTitle}`
+                            : 'Pixabay Free Music · No Movie Songs'}
                         </span>
                       </button>
                     </div>
                   </div>
 
-                  {/* Native Touch-Scroll Grip Strip Below Each Short */}
-                  <div className="px-3 py-2 bg-[#140A15] border-t border-white/10 flex items-center justify-between gap-2 text-white">
-                    <span className="text-[11px] font-bold text-rose-200 truncate">
-                      {short.channelName} · Swipe up/down for next Short
-                    </span>
+                  {/* Green "Add Free Music" + Next Short Bar Directly Below EVERY Short Video */}
+                  <div className="px-3 py-2 bg-[#0B1612] border-t border-emerald-500/25 flex items-center justify-between gap-2 text-white">
+                    <button
+                      type="button"
+                      onClick={() => (onAddFreeMusic ? onAddFreeMusic(short) : setSoundModalOpen(true))}
+                      className="h-8 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-extrabold flex items-center gap-1.5 cursor-pointer shadow min-w-0"
+                    >
+                      <Music className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">
+                        {short.customMusicTitle ? `🎵 ${short.customMusicTitle}` : 'Add Free Music'}
+                      </span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => scrollToIndex(idx + 1)}
-                      className="px-2.5 py-1 rounded-lg bg-[#E11D48] hover:bg-[#BE123C] text-white text-[11px] font-extrabold flex items-center gap-1 shrink-0 cursor-pointer"
+                      className="h-8 px-2.5 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] text-white text-[11px] font-extrabold flex items-center gap-1 shrink-0 cursor-pointer"
                     >
-                      <span>Next Short</span>
+                      <span>Next</span>
                       <ChevronDown className="w-3.5 h-3.5" />
                     </button>
                   </div>

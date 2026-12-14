@@ -3,7 +3,7 @@ import { hasCopyrightRisk, isAllowedStockOrUserVideo } from '../utils/copyrightG
 
 export interface LiveSongsResponse {
   songs: SongItem[];
-  provider: 'pexels-pixabay-curated';
+  provider: 'pixabay-live' | 'pixabay-curated';
   mood: SongMood;
   query: string;
   copyrightFreeOnly?: boolean;
@@ -11,8 +11,8 @@ export interface LiveSongsResponse {
 }
 
 /**
- * Fetches 100% Royalty-Free MP3 music tracks paired with Pixabay & Pexels visuals.
- * Zero T-Series, zero Bollywood, zero YouTube!
+ * Fetches 100% Royalty-Free MP3 music tracks paired with Pixabay videos & images.
+ * Zero Pexels, zero T-Series, zero Bollywood, zero YouTube!
  */
 export async function searchLiveSongs(params: {
   mood?: SongMood;
@@ -53,7 +53,7 @@ export async function searchLiveSongs(params: {
 
   return {
     songs: [],
-    provider: 'pexels-pixabay-curated',
+    provider: 'pixabay-curated',
     mood,
     query: q,
     copyrightFreeOnly: true,

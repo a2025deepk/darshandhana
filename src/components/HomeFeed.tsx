@@ -5,6 +5,7 @@ import {
   Loader2,
   MessageCircle,
   Minimize2,
+  Music,
   Play,
   Search,
   Share2,
@@ -34,11 +35,13 @@ interface HomeFeedProps {
   firestoreVideos: VideoItem[];
   latestPublishedId?: string | null;
   prefetchedYouTubeSections?: Partial<Record<YouTubeSectionId, YouTubeSectionItem[]>>;
+  videoMusicOverrides?: Record<string, { audioUrl: string; trackTitle: string; artist: string }>;
   searchQuery?: string;
   liveSearchResults?: VideoItem[];
   isSearchingLive?: boolean;
   onClearSearch?: () => void;
   onMinimizeVideo?: (video: VideoItem) => void;
+  onAddFreeMusic?: (video: VideoItem) => void;
   onToast?: (msg: string) => void;
   ads: LocalAd[];
   city: string;
@@ -70,11 +73,13 @@ export function HomeFeed({
   firestoreVideos,
   latestPublishedId = null,
   prefetchedYouTubeSections = {},
+  videoMusicOverrides = {},
   searchQuery = '',
   liveSearchResults = [],
   isSearchingLive = false,
   onClearSearch,
   onMinimizeVideo,
+  onAddFreeMusic,
   onToast,
   ads,
   city,
@@ -180,11 +185,20 @@ export function HomeFeed({
     pairs.push(feedVideos.slice(i, i + 2));
   }
 
-  const activePinnedVideo =
+  const rawActivePinnedVideo =
     publishedTopVideos.find((v) => v.id === topPlayingId) ??
     sortedVideos.find((v) => v.id === inlinePlayingId) ??
     selectedHubVideo ??
     null;
+  const activePinnedVideo = rawActivePinnedVideo
+    ? videoMusicOverrides[rawActivePinnedVideo.id]
+      ? {
+          ...rawActivePinnedVideo,
+          audioUrl: videoMusicOverrides[rawActivePinnedVideo.id].audioUrl,
+          customMusicTitle: videoMusicOverrides[rawActivePinnedVideo.id].trackTitle,
+        }
+      : rawActivePinnedVideo
+    : null;
   const activePinnedIsPublished = Boolean(
     activePinnedVideo && publishedTopIdSet.has(activePinnedVideo.id)
   );
@@ -310,6 +324,24 @@ export function HomeFeed({
                 }}
               />
             </div>
+
+            {onAddFreeMusic && (
+              <div className="px-3 py-2 bg-[#0B1612] border-t border-emerald-500/25 flex items-center justify-between gap-2 text-white">
+                <span className="text-[11px] font-bold text-emerald-200 truncate">
+                  {activePinnedVideo.customMusicTitle
+                    ? `🎵 Pixabay Free Music: ${activePinnedVideo.customMusicTitle}`
+                    : 'Pixabay Free Music · 100% No Copyright'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onAddFreeMusic(activePinnedVideo)}
+                  className="h-7 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-extrabold flex items-center gap-1.5 shrink-0 cursor-pointer shadow"
+                >
+                  <Music className="w-3.5 h-3.5" />
+                  <span>{activePinnedVideo.customMusicTitle ? 'Change Music' : 'Add Free Music'}</span>
+                </button>
+              </div>
+            )}
           </div>
 
           {/* YouTube-Style Title, Meta (more), Subscribe/Bell, Like/Dislike/Share/Save & Comments Card right below playing video */}
@@ -365,7 +397,7 @@ export function HomeFeed({
                 Free Search: &ldquo;{searchQuery.trim()}&rdquo;
               </h2>
               <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-400/40 text-[10px] font-extrabold text-emerald-300 shrink-0">
-                100% Pixabay / Pexels · Free
+                100% Pixabay · Free
               </span>
               {isSearchingLive && (
                 <Loader2 className="w-4 h-4 animate-spin text-[#FB7185] shrink-0" />
@@ -426,13 +458,32 @@ export function HomeFeed({
                         </span>
                       </div>
                     </div>
-                    <div className="p-2.5 space-y-0.5">
-                      <h3 className="font-display text-xs sm:text-sm font-extrabold text-white line-clamp-2">
-                        {item.title}
-                      </h3>
-                      <p className="text-[11px] font-semibold text-rose-200/80 truncate">
-                        {item.channelName} · {item.publishedAt}
-                      </p>
+                    <div className="p-2.5 space-y-2">
+                      <div className="space-y-0.5">
+                        <h3 className="font-display text-xs sm:text-sm font-extrabold text-white line-clamp-2">
+                          {item.title}
+                        </h3>
+                        <p className="text-[11px] font-semibold text-rose-200/80 truncate">
+                          {item.channelName} · {item.publishedAt}
+                        </p>
+                      </div>
+                      {onAddFreeMusic && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onAddFreeMusic(item);
+                          }}
+                          className="w-full h-8 px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-extrabold flex items-center justify-center gap-1.5 cursor-pointer shadow-sm"
+                        >
+                          <Music className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">
+                            {item.customMusicTitle
+                              ? `🎵 ${item.customMusicTitle}`
+                              : 'Add Free Music (Pixabay)'}
+                          </span>
+                        </button>
+                      )}
                     </div>
                   </article>
                 );
@@ -604,6 +655,23 @@ export function HomeFeed({
                     </p>
                   </div>
                 </div>
+                {onAddFreeMusic && (
+                  <div className="px-3 py-2 bg-[#0B1612] border-b border-white/10 flex items-center justify-between gap-2 text-white">
+                    <span className="text-[11px] font-bold text-emerald-200 truncate">
+                      {video.customMusicTitle
+                        ? `🎵 ${video.customMusicTitle}`
+                        : 'Free Copyright-Free Music · Pixabay'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onAddFreeMusic(video)}
+                      className="h-7 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-extrabold flex items-center gap-1.5 shrink-0 cursor-pointer shadow"
+                    >
+                      <Music className="w-3.5 h-3.5" />
+                      <span>{video.customMusicTitle ? 'Change Music' : 'Add Free Music'}</span>
+                    </button>
+                  </div>
+                )}
               </article>
             );
           })}
@@ -616,6 +684,8 @@ export function HomeFeed({
         activeSection={activeHubSection}
         activeVideoId={activePinnedVideo?.id ?? null}
         prefetchedSections={prefetchedYouTubeSections}
+        videoMusicOverrides={videoMusicOverrides}
+        onAddFreeMusic={onAddFreeMusic}
         onToast={onToast}
         onSelectSection={(sec) => {
           setActiveHubSection(sec);
@@ -754,34 +824,34 @@ export function HomeFeed({
                             >
                               <span
                                 className={`font-mono-num text-[11px] font-bold text-white backdrop-blur-sm px-2.5 py-1 rounded-lg ${
-                                  video.id.startsWith('px-song-')
+                                  video.id.startsWith('pxb-song-')
                                     ? 'bg-purple-600/95'
-                                    : video.id.startsWith('px-shorts-')
+                                    : video.id.startsWith('pxb-shorts-')
                                       ? 'bg-rose-600/95'
-                                      : video.id.startsWith('px-movie_trailers-')
+                                      : video.id.startsWith('pxb-movie_trailers-')
                                         ? 'bg-fuchsia-700/95'
-                                        : video.id.startsWith('px-all_trailers-')
+                                        : video.id.startsWith('pxb-all_trailers-')
                                           ? 'bg-blue-600/95'
-                                          : video.id.startsWith('px-shayari-')
+                                          : video.id.startsWith('pxb-shayari-')
                                             ? 'bg-amber-600/95'
                                             : 'bg-emerald-700/85'
                                 }`}
                               >
-                                {video.id.startsWith('px-song-')
+                                {video.id.startsWith('pxb-song-')
                                   ? `FREE MUSIC · ${video.channelName}`
-                                  : video.id.startsWith('px-shorts-')
-                                    ? `PIXABAY / PEXELS · ${video.channelName}`
-                                    : video.id.startsWith('px-movie_trailers-')
+                                  : video.id.startsWith('pxb-shorts-')
+                                    ? `PIXABAY FREE · ${video.channelName}`
+                                    : video.id.startsWith('pxb-movie_trailers-')
                                       ? `FREE CINEMA · ${video.channelName}`
-                                      : video.id.startsWith('px-all_trailers-')
+                                      : video.id.startsWith('pxb-all_trailers-')
                                         ? `NATURE & TECH · ${video.channelName}`
-                                        : video.id.startsWith('px-shayari-')
+                                        : video.id.startsWith('pxb-shayari-')
                                           ? `FREE SHAYARI · ${video.channelName}`
-                                          : `${video.category} · ${video.durationLabel} · Free Stock`}
+                                          : `${video.category} · ${video.durationLabel} · Pixabay Free`}
                               </span>
 
                               <span className="font-mono-num text-[11px] font-bold text-rose-100 bg-black/55 backdrop-blur-sm px-2.5 py-1 rounded-lg">
-                                {video.id.startsWith('px-')
+                                {video.id.startsWith('pxb-')
                                   ? video.publishedAt
                                   : `${formatCompactCount(video.views)} views`}
                               </span>
@@ -889,7 +959,7 @@ export function HomeFeed({
                                       ·
                                     </span>
                                     <span className="font-mono-num text-[11px] font-medium text-rose-100/95 whitespace-nowrap">
-                                      {video.id.startsWith('px-')
+                                      {video.id.startsWith('pxb-')
                                         ? `${video.channelName} · ${video.publishedAt}`
                                         : `${formatCompactCount(video.views)} views · ${formatCompactCount(displayLikes)} likes · ${formatCompactCount(video.subscribers)} subs`}
                                     </span>
@@ -901,6 +971,25 @@ export function HomeFeed({
                               </div>
                             </div>
                           </div>
+
+                          {/* Green "Add Free Music" Button Strip directly below EVERY Home feed video */}
+                          {onAddFreeMusic && (
+                            <div className="px-3 py-2 bg-[#0B1612] border-b border-white/10 flex items-center justify-between gap-2 text-white">
+                              <span className="text-[11px] font-bold text-emerald-200 truncate">
+                                {video.customMusicTitle
+                                  ? `🎵 Pixabay Music: ${video.customMusicTitle}`
+                                  : 'Pixabay Free Music · No Copyright'}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => onAddFreeMusic(video)}
+                                className="h-7 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-extrabold flex items-center gap-1.5 shrink-0 cursor-pointer shadow"
+                              >
+                                <Music className="w-3.5 h-3.5" />
+                                <span>{video.customMusicTitle ? 'Change Music' : 'Add Free Music'}</span>
+                              </button>
+                            </div>
+                          )}
                       </article>
                     );
                   })}

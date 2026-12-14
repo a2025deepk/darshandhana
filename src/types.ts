@@ -191,6 +191,7 @@ export interface VideoItem {
   avatarInitials: string;
   videoUrl?: string;
   audioUrl?: string;
+  customMusicTitle?: string;
   youtubeId?: string;
   publishedAt: string;
   sceneTone: 'sunset' | 'monsoon' | 'hearth' | 'river' | 'courtyard';

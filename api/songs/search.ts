@@ -16,7 +16,7 @@ interface ServerlessRes {
 
 const songsCache = new Map<
   string,
-  { expiresAt: number; songs: StockSongItem[]; provider: 'pexels-pixabay-curated' }
+  { expiresAt: number; songs: StockSongItem[]; provider: 'pixabay-live' | 'pixabay-curated' }
 >();
 const CACHE_TTL_MS = 10 * 60 * 1000;
 
@@ -36,7 +36,7 @@ export default async function handler(req: ServerlessReq, res: ServerlessRes) {
         : '';
     const forceRefresh = req.query.force === '1';
 
-    const cacheKey = `px:${mood}:${userQuery.toLowerCase()}`;
+    const cacheKey = `pxb:${mood}:${userQuery.toLowerCase()}`;
     const cached = songsCache.get(cacheKey);
     if (!forceRefresh && cached && cached.expiresAt > Date.now()) {
       res.setHeader('Cache-Control', 'no-store');
@@ -47,7 +47,7 @@ export default async function handler(req: ServerlessReq, res: ServerlessRes) {
         query: userQuery,
         copyrightFreeOnly: true,
         watermarkFree: true,
-        sources: ['pexels', 'pixabay'],
+        sources: ['pixabay'],
       });
     }
 
@@ -77,10 +77,10 @@ export default async function handler(req: ServerlessReq, res: ServerlessRes) {
       query: userQuery,
       copyrightFreeOnly: true,
       watermarkFree: true,
-      sources: ['pexels', 'pixabay'],
+      sources: ['pixabay'],
     });
   } catch (err) {
-    console.error('Free songs proxy failed:', err);
+    console.error('Pixabay free songs proxy failed:', err);
     return res.status(500).json({
       error: 'Unable to load royalty-free songs right now',
       songs: [],
