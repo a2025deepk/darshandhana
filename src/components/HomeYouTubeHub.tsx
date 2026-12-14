@@ -62,9 +62,9 @@ const HUB_BUTTONS: Array<{
   },
   {
     id: 'all_trailers',
-    label: 'Nature & Tech',
-    sub: 'Wildlife · Ocean · Space',
-    icon: Gamepad2,
+    label: 'Space & History',
+    sub: 'NASA Space · History · Solar',
+    icon: Sparkles,
     gradient: 'from-[#0284C7] via-[#2563EB] to-[#4F46E5]',
     activeRing: 'ring-blue-500',
   },
@@ -93,10 +93,12 @@ const SUB_FILTERS: Record<YouTubeSectionId, Array<{ id: string; label: string }>
     { id: 'hollywood', label: 'Sunset & Coast' },
   ],
   all_trailers: [
-    { id: 'all', label: 'All 4K Free' },
+    { id: 'all', label: 'All Space & Nature' },
+    { id: 'game', label: 'Space Knowledge' },
+    { id: 'space_history', label: 'Space History' },
+    { id: 'space_knowledge', label: 'Solar System' },
     { id: 'webseries', label: 'Wildlife' },
     { id: 'song', label: 'Ocean 4K' },
-    { id: 'game', label: 'Space & NASA' },
   ],
   shayari: [
     { id: 'all', label: 'All Shayari' },
@@ -207,7 +209,7 @@ export function youtubeSectionItemToVideoItem(item: YouTubeSectionItem): VideoIt
       : item.section === 'movie_trailers'
         ? 'Free Cinema'
         : item.section === 'all_trailers'
-          ? 'Nature & Tech'
+          ? 'Space & History'
           : 'Poet / Shayari';
 
   const avatarBg =
@@ -596,7 +598,7 @@ export function HomeYouTubeHub({
                       : activeSection === 'movie_trailers'
                         ? 'Creative Commons short film ya 4K nature video search karein...'
                         : activeSection === 'all_trailers'
-                          ? 'Wildlife, Ocean, NASA Space ya Tech CC video search karein...'
+                          ? 'Space, Black Hole, Apollo History, Mars ya Solar System search karein...'
                           : 'Copyright-Free Hindi Shayari ya Kavita search karein...'
                   }
                   className="w-full h-8 pl-8 pr-7 rounded-xl bg-white border border-[#FDA4AF]/70 text-xs text-[#4C0519] placeholder:text-[#9F1239]/60 focus:outline-none focus:ring-2 focus:ring-[#E11D48]"

@@ -28,6 +28,7 @@ import { HomeYouTubeHub, HubSectionChoice } from './HomeYouTubeHub';
 import { LocalAdBanner } from './LocalAdBanner';
 import { VideoEngagementPanel } from './VideoEngagementPanel';
 import { VideoPlayerSurface } from './VideoPlayerSurface';
+import { AllHomeExtrasShowcase, WallpapersView } from './WallpapersView';
 
 interface HomeFeedProps {
   videos: VideoItem[];
@@ -117,9 +118,22 @@ export function HomeFeed({
   useEffect(() => {
     if (selectedCategory === 'Short Video') setActiveHubSection('shorts');
     else if (selectedCategory === 'Free Cinema') setActiveHubSection('movie_trailers');
-    else if (selectedCategory === 'Nature & Tech') setActiveHubSection('all_trailers');
-    else if (selectedCategory === 'Poet / Shayari') setActiveHubSection('shayari');
-    else if (selectedCategory === 'All') setActiveHubSection('none');
+    else if (
+      selectedCategory === 'Space Knowledge' ||
+      selectedCategory === 'Space History' ||
+      selectedCategory === 'Space & History' ||
+      selectedCategory === 'Nature & Tech'
+    ) {
+      setActiveHubSection('all_trailers');
+    } else if (selectedCategory === 'Poet / Shayari' || selectedCategory === 'Gautam Buddha') {
+      setActiveHubSection('shayari');
+    } else if (
+      selectedCategory === 'All' ||
+      selectedCategory === 'Wallpapers' ||
+      selectedCategory === 'Motivational Quotes'
+    ) {
+      setActiveHubSection('none');
+    }
   }, [selectedCategory]);
 
   // Immediately spotlight & play the freshly published video right at the top of Home!
@@ -693,7 +707,11 @@ export function HomeFeed({
             if (
               selectedCategory === 'Short Video' ||
               selectedCategory === 'Free Cinema' ||
+              selectedCategory === 'Space Knowledge' ||
+              selectedCategory === 'Space History' ||
+              selectedCategory === 'Space & History' ||
               selectedCategory === 'Nature & Tech' ||
+              selectedCategory === 'Gautam Buddha' ||
               selectedCategory === 'Poet / Shayari'
             ) {
               onSelectCategory('All');
@@ -764,24 +782,44 @@ export function HomeFeed({
         </div>
       </div>
 
-      {/* Main Layout: Full Edge-to-Edge Videos Feed + Right Companion Panel (Desktop xl+) */}
-      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_310px] gap-0 xl:gap-5 items-start">
-        {/* FULL EDGE-TO-EDGE VIDEO COLUMN — 0px Left/Right Gap, 0px Gap Between Two Videos! */}
-        <div className="w-full space-y-0 m-0 p-0">
+      {/* Dedicated Full Section for Wallpapers OR Motivational Quotes when chosen on Home */}
+      {selectedCategory === 'Wallpapers' ? (
+        <div className="px-3 py-3">
+          <WallpapersView initialMode="wallpapers" onToast={onToast} />
+        </div>
+      ) : selectedCategory === 'Motivational Quotes' ? (
+        <div className="px-3 py-3">
+          <WallpapersView initialMode="quotes" onToast={onToast} />
+        </div>
+      ) : (
+        <>
+          {/* Inside Home -> All, also showcase Great Men Wallpapers & Motivational Quotes right alongside all videos! */}
+          {selectedCategory === 'All' && (
+            <AllHomeExtrasShowcase
+              onOpenWallpapers={() => onSelectCategory('Wallpapers')}
+              onOpenQuotes={() => onSelectCategory('Motivational Quotes')}
+              onToast={onToast}
+            />
+          )}
 
-          {sortedVideos.length === 0 ? (
-            publishedTopVideos.length === 0 || selectedCategory !== 'All' ? (
-              <div className="bg-[#FFF5F7] p-8 text-center">
-                <h3 className="font-display text-lg font-bold text-[#4C0519]">
-                  {selectedCategory === 'All'
-                    ? 'Abhi koi uploaded video nahi hai'
-                    : `No videos found in ${selectedCategory}`}
-                </h3>
-                <p className="text-sm text-[#881337] mt-1">
-                  Naya video upload karne ke liye niche Create (+) tab par tap karein.
-                </p>
-              </div>
-            ) : null
+          {/* Main Layout: Full Edge-to-Edge Videos Feed + Right Companion Panel (Desktop xl+) */}
+          <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_310px] gap-0 xl:gap-5 items-start">
+            {/* FULL EDGE-TO-EDGE VIDEO COLUMN — 0px Left/Right Gap, 0px Gap Between Two Videos! */}
+            <div className="w-full space-y-0 m-0 p-0">
+
+              {sortedVideos.length === 0 ? (
+                publishedTopVideos.length === 0 || selectedCategory !== 'All' ? (
+                  <div className="bg-[#FFF5F7] p-8 text-center">
+                    <h3 className="font-display text-lg font-bold text-[#4C0519]">
+                      {selectedCategory === 'All'
+                        ? 'Abhi koi uploaded video nahi hai'
+                        : `No videos found in ${selectedCategory}`}
+                    </h3>
+                    <p className="text-sm text-[#881337] mt-1">
+                      Naya video upload karne ke liye niche Create (+) tab par tap karein.
+                    </p>
+                  </div>
+                ) : null
           ) : (
             pairs.map((pair, pairIdx) => {
               const ad = ads[pairIdx % ads.length];
@@ -1082,6 +1120,8 @@ export function HomeFeed({
           </div>
         </aside>
       </div>
+        </>
+      )}
     </div>
   );
 }

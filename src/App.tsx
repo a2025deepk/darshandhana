@@ -9,6 +9,7 @@ import { HomeFeed } from './components/HomeFeed';
 import { youtubeSectionItemToVideoItem } from './components/HomeYouTubeHub';
 import { NavigationChrome } from './components/NavigationChrome';
 import { NewsView } from './components/NewsView';
+import { WallpapersView } from './components/WallpapersView';
 import { OwnerPanel } from './components/OwnerPanel';
 import { ProfileView } from './components/ProfileView';
 import { ShareModal } from './components/ShareModal';
@@ -1162,12 +1163,29 @@ export default function App() {
       ) {
         return false;
       }
-      if (
-        selectedCategory !== 'All' &&
-        selectedCategory !== 'My Uploads' &&
-        v.category !== selectedCategory
-      ) {
-        return false;
+      if (selectedCategory !== 'All' && selectedCategory !== 'My Uploads') {
+        const hay = `${v.title} ${v.channelName} ${v.caption} ${v.category}`.toLowerCase();
+        if (selectedCategory === 'Space Knowledge') {
+          const isSpaceKnow =
+            v.category === 'Space Knowledge' ||
+            /(black hole|james webb|solar flare|iss|bennu|galaxy|space knowledge|solar system)/i.test(
+              hay
+            );
+          if (!isSpaceKnow) return false;
+        } else if (selectedCategory === 'Space History') {
+          const isSpaceHist =
+            v.category === 'Space History' ||
+            /(apollo|cassini|jpl|space history|moon landing|1969)/i.test(hay);
+          if (!isSpaceHist) return false;
+        } else if (selectedCategory === 'Gautam Buddha') {
+          const isBuddha =
+            v.category === 'Gautam Buddha' || /(gautam|goutam|buddha|budha|bodhi)/i.test(hay);
+          if (!isBuddha) return false;
+        } else if (selectedCategory === 'Poet / Shayari') {
+          if (v.category !== 'Poet / Shayari' && v.category !== 'Gautam Buddha') return false;
+        } else if (v.category !== selectedCategory) {
+          return false;
+        }
       }
       if (!q) return true;
       return (
@@ -2460,6 +2478,8 @@ export default function App() {
           <SongsView externalSearchQuery={searchQuery} onToast={showToast} />
         ) : activeTab === 'news' ? (
           <NewsView externalSearchQuery={searchQuery} onToast={showToast} />
+        ) : activeTab === 'wallpapers' ? (
+          <WallpapersView externalSearchQuery={searchQuery} onToast={showToast} />
         ) : activeTab === 'create' ? (
           <CreateView
             userChannels={userChannels}

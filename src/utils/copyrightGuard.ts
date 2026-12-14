@@ -64,7 +64,11 @@ export function isAllowedStockOrUserVideo(video: {
     const parsed = new URL(url);
     if (parsed.protocol !== 'https:') return false;
     const host = parsed.hostname.toLowerCase();
-    return host === 'cdn.pixabay.com' || host.endsWith('.pixabay.com');
+    return (
+      host === 'cdn.pixabay.com' ||
+      host.endsWith('.pixabay.com') ||
+      host === 'images-assets.nasa.gov'
+    );
   } catch {
     return false;
   }

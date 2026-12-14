@@ -340,6 +340,126 @@ const VERIFIED_PIXABAY_CATALOG: VerifiedPixabayClip[] = [
     keywords: 'beach sunset ocean tropical coast dramatic cinema pixabay',
   },
   {
+    id: 'nasa-apollo11-history',
+    title: 'Apollo 11 Moon Landing (1969) — Space History · NASA Public Domain',
+    videoUrl:
+      'https://images-assets.nasa.gov/video/KSC-19850101-MH-NAS01-0001-Apollo_11_Buzz_Aldrin_Experts-B_2141/KSC-19850101-MH-NAS01-0001-Apollo_11_Buzz_Aldrin_Experts-B_2141~mobile.mp4',
+    thumbnail:
+      'https://images-assets.nasa.gov/video/KSC-19850101-MH-NAS01-0001-Apollo_11_Buzz_Aldrin_Experts-B_2141/KSC-19850101-MH-NAS01-0001-Apollo_11_Buzz_Aldrin_Experts-B_2141~medium.jpg',
+    tag: 'Space History',
+    section: 'all_trailers',
+    sub: 'space_history',
+    duration: 'NASA Free',
+    keywords: 'space history apollo 11 moon landing 1969 buzz aldrin neil armstrong nasa rocket mission knowledge',
+    channelName: 'NASA Space History · Free',
+    audioUrl: '',
+  },
+  {
+    id: 'nasa-blackhole-knowledge',
+    title: 'Hidden Black Holes Kaise Kaam Karte Hain? — NASA Space Knowledge',
+    videoUrl:
+      'https://images-assets.nasa.gov/video/JPL-20250409-NUSTARf-0001-Hunting_Hidden_Black_Holes_2160cc/JPL-20250409-NUSTARf-0001-Hunting_Hidden_Black_Holes_2160cc~medium.mp4',
+    thumbnail:
+      'https://images-assets.nasa.gov/video/JPL-20250409-NUSTARf-0001-Hunting_Hidden_Black_Holes_2160cc/JPL-20250409-NUSTARf-0001-Hunting_Hidden_Black_Holes_2160cc~large.jpg',
+    tag: 'Space Knowledge',
+    section: 'all_trailers',
+    sub: 'game',
+    duration: 'NASA HD',
+    keywords: 'space knowledge black hole galaxy universe astronomy physics nustar nasa science',
+    channelName: 'NASA Space Knowledge · Free',
+    audioUrl: '',
+  },
+  {
+    id: 'nasa-jameswebb-universe',
+    title: 'James Webb Space Telescope — Deep Universe & Galaxy Rahasya (NASA)',
+    videoUrl:
+      'https://images-assets.nasa.gov/video/MIRI_Feature_Edit/MIRI_Feature_Edit~medium.mp4',
+    thumbnail:
+      'https://images-assets.nasa.gov/video/MIRI_Feature_Edit/MIRI_Feature_Edit~large.jpg',
+    tag: 'Space Knowledge',
+    section: 'all_trailers',
+    sub: 'game',
+    duration: 'NASA HD',
+    keywords: 'james webb telescope jwst galaxy nebula stars space knowledge science universe nasa',
+    channelName: 'NASA Space Knowledge · Free',
+    audioUrl: '',
+  },
+  {
+    id: 'nasa-solarflare-sun',
+    title: 'Sun 4K Solar Flare — सूरज पर सौर तूफान और अंतरिक्ष विज्ञान (NASA)',
+    videoUrl:
+      'https://images-assets.nasa.gov/video/GSFC_20160426_SDO_m12224_SolarFlare_4K/GSFC_20160426_SDO_m12224_SolarFlare_4K~medium.mp4',
+    thumbnail:
+      'https://images-assets.nasa.gov/video/GSFC_20160426_SDO_m12224_SolarFlare_4K/GSFC_20160426_SDO_m12224_SolarFlare_4K~large.jpg',
+    tag: 'Solar System',
+    section: 'all_trailers',
+    sub: 'space_knowledge',
+    duration: 'NASA 4K',
+    keywords: 'sun solar flare solar system space science knowledge fire stars sdo nasa',
+    channelName: 'NASA Solar System · Free',
+    audioUrl: 'https://cdn.pixabay.com/audio/2022/10/14/audio_9939f792cb.mp3',
+  },
+  {
+    id: 'nasa-iss-earth',
+    title: 'International Space Station Se Prithvi (Earth) Ka Nazara — NASA HD',
+    videoUrl:
+      'https://images-assets.nasa.gov/video/NHQ_2019_0626_Earth%20Views%20from%20the%20ISS/NHQ_2019_0626_Earth%20Views%20from%20the%20ISS~medium.mp4',
+    thumbnail:
+      'https://images-assets.nasa.gov/video/NHQ_2019_0626_Earth%20Views%20from%20the%20ISS/NHQ_2019_0626_Earth%20Views%20from%20the%20ISS~large.jpg',
+    tag: 'Solar System',
+    section: 'all_trailers',
+    sub: 'space_knowledge',
+    duration: 'NASA HD',
+    keywords: 'earth iss international space station orbit astronaut planet space knowledge nasa',
+    channelName: 'NASA ISS Orbit · Free',
+    audioUrl: 'https://cdn.pixabay.com/audio/2022/10/14/audio_9939f792cb.mp3',
+  },
+  {
+    id: 'nasa-cassini-saturn',
+    title: 'Saturn Rings & Cassini Mission History — शनि ग्रह का इतिहास (NASA)',
+    videoUrl:
+      'https://images-assets.nasa.gov/video/GSFC_20170912_Cassini_m12709_CIRS_Long/GSFC_20170912_Cassini_m12709_CIRS_Long~medium.mp4',
+    thumbnail:
+      'https://images-assets.nasa.gov/video/GSFC_20170912_Cassini_m12709_CIRS_Long/GSFC_20170912_Cassini_m12709_CIRS_Long~large.jpg',
+    tag: 'Space History',
+    section: 'all_trailers',
+    sub: 'space_history',
+    duration: 'NASA HD',
+    keywords: 'saturn rings cassini space history planet solar system mission knowledge nasa',
+    channelName: 'NASA Space History · Free',
+    audioUrl: '',
+  },
+  {
+    id: 'nasa-bennu-asteroid',
+    title: 'Asteroid Bennu & Solar System Journey — क्षुद्रग्रह विज्ञान (NASA)',
+    videoUrl:
+      'https://images-assets.nasa.gov/video/GSFC_20140923_Bennu_m11661_Teaser/GSFC_20140923_Bennu_m11661_Teaser~medium.mp4',
+    thumbnail:
+      'https://images-assets.nasa.gov/video/GSFC_20140923_Bennu_m11661_Teaser/GSFC_20140923_Bennu_m11661_Teaser~large.jpg',
+    tag: 'Solar System',
+    section: 'all_trailers',
+    sub: 'space_knowledge',
+    duration: 'NASA HD',
+    keywords: 'asteroid bennu osiris rex solar system planet space knowledge science nasa',
+    channelName: 'NASA Solar System · Free',
+    audioUrl: '',
+  },
+  {
+    id: 'nasa-jpl-history',
+    title: 'NASA JPL & Space Exploration History — अंतरिक्ष खोज का इतिहास',
+    videoUrl:
+      'https://images-assets.nasa.gov/video/ksc_020105_why_jpl/ksc_020105_why_jpl~mobile.mp4',
+    thumbnail:
+      'https://images-assets.nasa.gov/video/ksc_020105_why_jpl/ksc_020105_why_jpl~small.jpg',
+    tag: 'Space History',
+    section: 'all_trailers',
+    sub: 'space_history',
+    duration: 'NASA Free',
+    keywords: 'jpl nasa voyager mars rover space exploration history rocket mission archive',
+    channelName: 'NASA Space History · Free',
+    audioUrl: '',
+  },
+  {
     id: '23355',
     title: 'Wild Elephant & Savanna — Pixabay Wildlife',
     videoUrl: 'https://cdn.pixabay.com/video/2019/05/06/23355-334950213_small.mp4',
@@ -500,21 +620,22 @@ function clipToSectionItem(
   idx: number
 ): StockSectionVideoItem {
   const { audioUrl } = getAudioTrackByIndex(hashSeed(clip.id) + idx);
+  const isNasa = clip.videoUrl.includes('images-assets.nasa.gov');
   return {
     id: `pxb-${section}-${clip.id}`,
     videoId: `pxb-${clip.id}`,
     title: clip.title,
-    channelName: clip.channelName || 'Pixabay Free Video',
+    channelName: clip.channelName || (isNasa ? 'NASA Public Domain · Free' : 'Pixabay Free Video'),
     thumbnail: clip.thumbnail,
     posterUrl: clip.thumbnail,
     videoUrl: clip.videoUrl,
-    audioUrl: clip.audioUrl || audioUrl,
-    publishedAt: 'Pixabay Free',
-    timeAgo: 'Pixabay · No Copyright',
+    audioUrl: clip.audioUrl !== undefined ? clip.audioUrl : audioUrl,
+    publishedAt: isNasa ? 'NASA Public Domain' : 'Pixabay Free',
+    timeAgo: isNasa ? 'NASA · No Copyright' : 'Pixabay · No Copyright',
     durationLabel: clip.duration,
     section,
     subTag: clip.tag,
-    watchUrl: 'https://pixabay.com/videos/',
+    watchUrl: isNasa ? 'https://images.nasa.gov/' : 'https://pixabay.com/videos/',
     license: 'pixabay-free',
   };
 }
@@ -535,10 +656,12 @@ const SECTION_API_QUERY: Record<StockSectionId, Record<string, string>> = {
     hollywood: 'ocean sunset',
   },
   all_trailers: {
-    all: 'wildlife nature',
+    all: 'space galaxy earth nasa',
+    game: 'black hole james webb galaxy space',
+    space_history: 'apollo 11 moon landing space history',
+    space_knowledge: 'solar system planets iss earth mars',
     webseries: 'forest wildlife',
     song: 'ocean underwater',
-    game: 'space galaxy',
   },
   shayari: {
     all: 'sunset clouds calm',
@@ -785,6 +908,95 @@ async function fetchLivePixabayVideos(params: {
   }
 }
 
+const SPACE_HISTORY_QUERY_RE =
+  /\b(space|nasa|history|apollo|moon|mars|planet|planets|solar|sun|earth|iss|galaxy|black\s*hole|nebula|universe|cosmos|rocket|astronaut|saturn|jupiter|voyager|webb|hubble|asteroid|meteor|isro|astronomy|antariksh|itihas)\b/i;
+
+/**
+ * 100% Keyless, 100% Public-Domain (No Copyright) NASA Media Library live video fetcher.
+ * Hardcoded official NASA API host (SSRF-safe), zero API key required.
+ */
+async function fetchLiveNasaSpaceVideos(params: {
+  query: string;
+  section: StockSectionId;
+  limit: number;
+}): Promise<StockSectionVideoItem[]> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 4500);
+  try {
+    const searchUrl = new URL('https://images-api.nasa.gov/search');
+    searchUrl.searchParams.set('media_type', 'video');
+    searchUrl.searchParams.set('q', sanitizeQuery(params.query));
+    searchUrl.searchParams.set('page_size', String(Math.min(8, Math.max(3, params.limit))));
+
+    const res = await fetch(searchUrl.toString(), { signal: controller.signal });
+    if (!res.ok) return [];
+    const json = (await res.json()) as {
+      collection?: {
+        items?: Array<{
+          href?: string;
+          data?: Array<{ nasa_id?: string; title?: string; date_created?: string }>;
+          links?: Array<{ href?: string; render?: string }>;
+        }>;
+      };
+    };
+
+    const rawItems = (json.collection?.items ?? []).slice(0, 4);
+    const resolved = await Promise.all(
+      rawItems.map(async (entry): Promise<StockSectionVideoItem | null> => {
+        const meta = entry.data?.[0];
+        const thumbHref = entry.links?.find((l) => l.render === 'image')?.href;
+        if (!meta?.nasa_id || !meta.title || !thumbHref || !entry.href) return null;
+        if (!/^https?:\/\/images-assets\.nasa\.gov\//i.test(entry.href)) return null;
+
+        try {
+          const assetRes = await fetch(entry.href.replace(/^http:\/\//i, 'https://'), {
+            signal: controller.signal,
+          });
+          if (!assetRes.ok) return null;
+          const assets = (await assetRes.json()) as string[];
+          const mp4Raw =
+            assets.find((u) => /~mobile\.mp4$|~small\.mp4$|~medium\.mp4$/i.test(u)) ||
+            assets.find((u) => /\.mp4$/i.test(u));
+          if (!mp4Raw) return null;
+
+          const safeMp4 = encodeURI(mp4Raw.replace(/^http:\/\//i, 'https://'));
+          const safeThumb = encodeURI(thumbHref.replace(/^http:\/\//i, 'https://'));
+          if (!safeMp4.startsWith('https://images-assets.nasa.gov/')) return null;
+
+          const safeId = meta.nasa_id.replace(/[^a-zA-Z0-9_-]+/g, '').slice(0, 32) || 'clip';
+          const year = meta.date_created?.slice(0, 4) || '';
+          return {
+            id: `pxb-${params.section}-nasalive-${safeId}`,
+            videoId: `pxb-nasalive-${safeId}`,
+            title: `${meta.title}${year ? ` (${year})` : ''} — NASA Free`,
+            channelName: 'NASA Public Domain · Free',
+            thumbnail: safeThumb,
+            posterUrl: safeThumb,
+            videoUrl: safeMp4,
+            audioUrl: '',
+            publishedAt: year ? `NASA ${year}` : 'NASA Public Domain',
+            timeAgo: 'NASA · No Copyright',
+            durationLabel: 'NASA HD',
+            section: params.section,
+            subTag: /history|apollo|196|197|198|cassini|voyager/i.test(meta.title)
+              ? 'Space History'
+              : 'Space Knowledge',
+            watchUrl: 'https://images.nasa.gov/',
+            license: 'pixabay-free',
+          };
+        } catch {
+          return null;
+        }
+      })
+    );
+    return resolved.filter((x): x is StockSectionVideoItem => x !== null);
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 export async function fetchWatermarkFreeSectionVideos(params: {
   section: StockSectionId;
   sub: string;
@@ -808,14 +1020,20 @@ export async function fetchWatermarkFreeSectionVideos(params: {
     (section === 'shayari' && sub === 'buddha') ||
     /buddh|budh|gautam|goutam/i.test(cleanedQuery);
 
-  const livePixabay = preferCuratedBuddha
-    ? []
-    : await fetchLivePixabayVideos({
-        query: effectiveQuery,
-        section,
-        page: safePage,
-        limit,
-      });
+  const isSpaceSectionOrQuery =
+    (section === 'all_trailers' &&
+      (sub === 'all' || sub === 'game' || sub === 'space_history' || sub === 'space_knowledge')) ||
+    SPACE_HISTORY_QUERY_RE.test(cleanedQuery);
+
+  const livePixabay =
+    preferCuratedBuddha || isSpaceSectionOrQuery
+      ? []
+      : await fetchLivePixabayVideos({
+          query: effectiveQuery,
+          section,
+          page: safePage,
+          limit,
+        });
   if (livePixabay.length > 0) {
     return { items: livePixabay.slice(0, limit), provider: 'pixabay-live' };
   }
@@ -848,9 +1066,27 @@ export async function fetchWatermarkFreeSectionVideos(params: {
 
   const offset = ((safePage - 1) * 5) % Math.max(1, matching.length);
   const rotated = [...matching.slice(offset), ...matching.slice(0, offset)];
+  const curatedItems = rotated.slice(0, limit).map((clip, idx) => clipToSectionItem(clip, section, idx));
+
+  // If user searched a custom Space/History topic (or paged into Space), enrich with live keyless NASA videos!
+  if (isSpaceSectionOrQuery && (cleanedQuery.length > 0 || safePage > 1)) {
+    const liveNasa = await fetchLiveNasaSpaceVideos({
+      query: cleanedQuery || effectiveQuery,
+      section,
+      limit: 4,
+    });
+    if (liveNasa.length > 0) {
+      const seenUrls = new Set(curatedItems.map((i) => i.videoUrl));
+      const fresh = liveNasa.filter((n) => !seenUrls.has(n.videoUrl));
+      return {
+        items: [...fresh, ...curatedItems].slice(0, limit),
+        provider: 'pixabay-live',
+      };
+    }
+  }
 
   return {
-    items: rotated.slice(0, limit).map((clip, idx) => clipToSectionItem(clip, section, idx)),
+    items: curatedItems,
     provider: 'pixabay-curated',
   };
 }
@@ -868,12 +1104,16 @@ export async function searchWatermarkFreeVideos(
   const isBlockedQuery = COPYRIGHT_BLOCK_RE.test(cleaned);
   const safeQuery = isBlockedQuery ? 'nature ocean sunset' : cleaned;
 
-  const livePixabay = await fetchLivePixabayVideos({
-    query: safeQuery,
-    section: 'movie_trailers',
-    page: 1,
-    limit,
-  });
+  const isSpaceSearch = !isBlockedQuery && SPACE_HISTORY_QUERY_RE.test(safeQuery);
+
+  const livePixabay = isSpaceSearch
+    ? []
+    : await fetchLivePixabayVideos({
+        query: safeQuery,
+        section: 'movie_trailers',
+        page: 1,
+        limit,
+      });
   if (livePixabay.length > 0) {
     return {
       items: livePixabay.slice(0, limit).map((item) => ({
@@ -899,14 +1139,34 @@ export async function searchWatermarkFreeVideos(
       ? exact
       : [...exact, ...VERIFIED_PIXABAY_CATALOG.filter((c) => !exact.includes(c))];
 
-  return {
-    items: pool.slice(0, limit).map((clip, idx) => {
-      const mapped = clipToSectionItem(clip, clip.section, idx);
+  const curatedResults = pool.slice(0, limit).map((clip, idx) => {
+    const mapped = clipToSectionItem(clip, clip.section, idx);
+    return {
+      ...mapped,
+      id: `pxb-search-${clip.id}`,
+    };
+  });
+
+  if (isSpaceSearch) {
+    const liveNasa = await fetchLiveNasaSpaceVideos({
+      query: safeQuery,
+      section: 'all_trailers',
+      limit: 4,
+    });
+    if (liveNasa.length > 0) {
+      const seenUrls = new Set(curatedResults.map((i) => i.videoUrl));
+      const fresh = liveNasa
+        .filter((n) => !seenUrls.has(n.videoUrl))
+        .map((n) => ({ ...n, id: `pxb-search-${n.videoId}` }));
       return {
-        ...mapped,
-        id: `pxb-search-${clip.id}`,
+        items: [...curatedResults.slice(0, 4), ...fresh, ...curatedResults.slice(4)].slice(0, limit),
+        provider: 'pixabay-live',
       };
-    }),
+    }
+  }
+
+  return {
+    items: curatedResults,
     provider: 'pixabay-curated',
   };
 }
