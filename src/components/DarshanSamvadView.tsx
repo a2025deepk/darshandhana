@@ -47,6 +47,17 @@ import {
   recordBlockedCopyrightAttempt,
 } from '../utils/copyrightGuard';
 import { auditSamvadSafety, SAMVAD_REPORT_REASONS } from '../utils/safetyGuard';
+import {
+  appendLocalSafetyAudit,
+  findLocalBan,
+  formatSamvadTimestamp,
+  generateSecureSixDigitCode,
+  isBackendRouteMissing,
+  loadLocalSafetyVault,
+  recordTargetAuthorEmail,
+  saveLocalSafetyVault,
+  submitLocalSafetyReport,
+} from '../utils/samvadStaticFallback';
 
 export interface SamvadCircle {
   id: string;
@@ -407,17 +418,27 @@ function loadCachedSamvadState(): SamvadState {
 
 function saveCachedSamvadState(state: SamvadState): void {
   if (typeof window === 'undefined') return;
+  const payload = {
+    circles: state.circles,
+    messages: state.messages.slice(-150),
+    moments: state.moments.slice(0, 40),
+  };
   try {
-    window.localStorage.setItem(
-      SAMVAD_CACHE_KEY,
-      JSON.stringify({
-        circles: state.circles,
-        messages: state.messages,
-        moments: state.moments,
-      })
-    );
+    window.localStorage.setItem(SAMVAD_CACHE_KEY, JSON.stringify(payload));
   } catch {
-    // Ignore storage quota errors
+    // If localStorage quota is tight because of older photo moments, keep the newest moments
+    try {
+      window.localStorage.setItem(
+        SAMVAD_CACHE_KEY,
+        JSON.stringify({
+          circles: state.circles,
+          messages: state.messages.slice(-60),
+          moments: state.moments.slice(0, 10),
+        })
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
   }
 }
 
@@ -682,7 +703,12 @@ export function DarshanSamvadView({
   const voiceChunksRef = useRef<Blob[]>([]);
   const voiceTimerRef = useRef<number | null>(null);
 
-  const isBannedUser = Boolean(state.currentUserBan);
+  const localBanRecord = useMemo(
+    () => findLocalBan(myUid, authUser?.email),
+    [myUid, authUser?.email, state]
+  );
+  const activeBanBanner = state.currentUserBan || (localBanRecord ? { reason: localBanRecord.reason, bannedAt: localBanRecord.bannedAt } : null);
+  const isBannedUser = Boolean(activeBanBanner);
 
   const getCircleName = useCallback(
     (c: SamvadCircle) => SAMVAD_CIRCLE_I18N[c.id]?.name[lang] ?? c.name,
@@ -724,10 +750,11 @@ export function DarshanSamvadView({
         serverData.circles.some((c) => c.id === prev) ? prev : serverData.circles[0]?.id || prev
       );
     } catch {
-      setState((prev) => {
-        if (prev.circles.length > 0 && prev.moments.length > 0) return prev;
-        return loadCachedSamvadState();
-      });
+      const cached = loadCachedSamvadState();
+      setState(cached);
+      setActiveCircleId((prev) =>
+        cached.circles.some((c) => c.id === prev) ? prev : cached.circles[0]?.id || prev
+      );
     } finally {
       setLoading(false);
     }
@@ -814,14 +841,31 @@ export function DarshanSamvadView({
         headers,
         body: JSON.stringify({ joinCode: code }),
       });
-      const data = (await res.json()) as { ok?: boolean; circle?: SamvadCircle; error?: string };
-      if (!res.ok || !data.ok || !data.circle) {
-        onToast(
-          data.error ||
-            t('इस 6-अंकों के कोड का कोई सीक्रेट रूम नहीं मिला।', 'No Secret Room found for this 6-digit code.')
+
+      let matchedCircle: SamvadCircle | undefined;
+      if (isBackendRouteMissing(res)) {
+        const cached = loadCachedSamvadState();
+        matchedCircle = [...state.circles, ...cached.circles].find(
+          (c) => c.isPrivate && c.joinCode === code
         );
-        return;
+        if (!matchedCircle) {
+          onToast(
+            t('इस 6-अंकों के कोड का कोई सीक्रेट रूम नहीं मिला।', 'No Secret Room found for this 6-digit code.')
+          );
+          return;
+        }
+      } else {
+        const data = (await res.json()) as { ok?: boolean; circle?: SamvadCircle; error?: string };
+        if (!res.ok || !data.ok || !data.circle) {
+          onToast(
+            data.error ||
+              t('इस 6-अंकों के कोड का कोई सीक्रेट रूम नहीं मिला।', 'No Secret Room found for this 6-digit code.')
+          );
+          return;
+        }
+        matchedCircle = data.circle;
       }
+
       const nextCodes = Array.from(new Set([...joinedCodes, code]));
       setJoinedCodes(nextCodes);
       try {
@@ -831,16 +875,16 @@ export function DarshanSamvadView({
       }
       setState((prev) => ({
         ...prev,
-        circles: [data.circle!, ...prev.circles.filter((c) => c.id !== data.circle!.id)],
+        circles: [matchedCircle!, ...prev.circles.filter((c) => c.id !== matchedCircle!.id)],
       }));
-      setActiveCircleId(data.circle.id);
+      setActiveCircleId(matchedCircle.id);
       setMobileChatOpen(true);
       setJoinCodeInput('');
       emitSamvadSync();
       onToast(
         t(
-          `सीक्रेट रूम "${data.circle.name}" में सुरक्षित एंट्री मिल गई!`,
-          `Joined Secret Room "${data.circle.name}" safely!`
+          `सीक्रेट रूम "${matchedCircle.name}" में सुरक्षित एंट्री मिल गई!`,
+          `Joined Secret Room "${matchedCircle.name}" safely!`
         )
       );
     } catch {
@@ -890,22 +934,50 @@ export function DarshanSamvadView({
           acceptedTerms: true,
         }),
       });
-      const data = (await res.json()) as {
-        ok?: boolean;
-        circle?: SamvadCircle;
-        error?: string;
-        reason?: string;
-      };
-      if (!res.ok || !data.ok || !data.circle) {
-        setCircleError(
-          data.reason
-            ? `${data.error}: ${data.reason}`
-            : data.error || t('सर्किल बन नहीं पाया।', 'Could not create circle.')
-        );
-        return;
+
+      let createdCircle: SamvadCircle | undefined;
+      if (isBackendRouteMissing(res)) {
+        const cleanName = newCircleName.trim().slice(0, 80);
+        if (!cleanName) {
+          setCircleError(t('सर्किल का नाम लिखें।', 'Please enter a circle name.'));
+          return;
+        }
+        const circleId = `circle-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        createdCircle = {
+          id: circleId,
+          name: cleanName,
+          topic: newCircleTopic,
+          description: newCircleDesc.trim().slice(0, 260) || cleanName,
+          hostName: myName,
+          hostHandle: myHandle,
+          hostUid: myUid,
+          isPrivate: newCirclePrivate,
+          joinCode: newCirclePrivate ? generateSecureSixDigitCode() : undefined,
+          memberCount: 1,
+          accentColor: newCirclePrivate ? '#7C3AED' : '#E11D48',
+          createdAtMs: Date.now(),
+        };
+        if (authUser?.email) recordTargetAuthorEmail(circleId, authUser.email);
+      } else {
+        const data = (await res.json()) as {
+          ok?: boolean;
+          circle?: SamvadCircle;
+          error?: string;
+          reason?: string;
+        };
+        if (!res.ok || !data.ok || !data.circle) {
+          setCircleError(
+            data.reason
+              ? `${data.error}: ${data.reason}`
+              : data.error || t('सर्किल बन नहीं पाया।', 'Could not create circle.')
+          );
+          return;
+        }
+        createdCircle = data.circle;
       }
-      if (data.circle.joinCode) {
-        const nextCodes = Array.from(new Set([...joinedCodes, data.circle.joinCode]));
+
+      if (createdCircle.joinCode) {
+        const nextCodes = Array.from(new Set([...joinedCodes, createdCircle.joinCode]));
         setJoinedCodes(nextCodes);
         try {
           window.localStorage.setItem(JOINED_CODES_KEY, JSON.stringify(nextCodes));
@@ -914,11 +986,11 @@ export function DarshanSamvadView({
         }
       }
       setState((prev) => {
-        const next = { ...prev, circles: [data.circle!, ...prev.circles] };
+        const next = { ...prev, circles: [createdCircle!, ...prev.circles] };
         saveCachedSamvadState(next);
         return next;
       });
-      setActiveCircleId(data.circle.id);
+      setActiveCircleId(createdCircle.id);
       setMobileChatOpen(true);
       setCreateCircleOpen(false);
       setNewCircleName('');
@@ -926,12 +998,12 @@ export function DarshanSamvadView({
       setNewCirclePrivate(false);
       emitSamvadSync();
       onToast(
-        data.circle.isPrivate
+        createdCircle.isPrivate
           ? t(
-              `प्राइवेट सीक्रेट रूम बन गया! कोड: ${data.circle.joinCode}`,
-              `Private Secret Room created! Code: ${data.circle.joinCode}`
+              `प्राइवेट सीक्रेट रूम बन गया! कोड: ${createdCircle.joinCode}`,
+              `Private Secret Room created! Code: ${createdCircle.joinCode}`
             )
-          : t(`नया सर्किल "${data.circle.name}" बन गया!`, `New Circle "${data.circle.name}" created!`)
+          : t(`नया सर्किल "${createdCircle.name}" बन गया!`, `New Circle "${createdCircle.name}" created!`)
       );
     } catch {
       setCircleError(t('नेटवर्क त्रुटि: सर्किल बन नहीं पाया।', 'Network error: could not create circle.'));
@@ -1126,7 +1198,16 @@ export function DarshanSamvadView({
         mediaUrl = draftPhotoUrl;
       } else if (!isPoll && draftAudioBlob) {
         mediaType = 'audio';
-        mediaUrl = await uploadVoiceBlobToServer(msgId, draftAudioBlob);
+        try {
+          mediaUrl = await uploadVoiceBlobToServer(msgId, draftAudioBlob);
+        } catch {
+          mediaUrl = await new Promise<string>((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result || ''));
+            reader.onerror = () => resolve('');
+            reader.readAsDataURL(draftAudioBlob);
+          });
+        }
       }
 
       const headers = await getFirebaseAuthHeaders({ 'Content-Type': 'application/json' });
@@ -1151,30 +1232,65 @@ export function DarshanSamvadView({
           acceptedTerms: true,
         }),
       });
-      const data = (await res.json()) as {
-        ok?: boolean;
-        message?: SamvadMessage;
-        error?: string;
-        reason?: string;
-      };
-      if (!res.ok || !data.ok || !data.message) {
-        if (
-          data.error === COPYRIGHT_REJECT_BANNER ||
-          data.error === 'Illegal / Unsafe Content Blocked'
-        ) {
-          setCopyrightReject({
-            banner: data.error,
-            reason: data.reason || ORIGINAL_UPLOAD_WARNING,
-          });
-          onToast(data.error);
-        } else {
-          setMsgNotice(data.error || t('मैसेज भेजा नहीं जा सका।', 'Could not send message.'));
+
+      let savedMessage: SamvadMessage | undefined;
+      if (isBackendRouteMissing(res)) {
+        const now = Date.now();
+        savedMessage = {
+          id: msgId,
+          circleId: activeCircle.id,
+          authorName: myName,
+          authorHandle: myHandle,
+          authorUid: myUid,
+          text: isPoll ? pollQuestion.trim() : cleanText,
+          mediaType,
+          mediaUrl: mediaUrl || undefined,
+          originalFileName: draftPhotoName || undefined,
+          pollQuestion: isPoll ? pollQuestion.trim() : undefined,
+          pollOptions: isPoll
+            ? pollOpts.map((o, idx) => ({ id: `opt-${idx + 1}`, label: o.label, votes: 0 }))
+            : undefined,
+          replyToId: replyingTo?.id,
+          replyToPreview: replyingTo
+            ? `${replyingTo.authorName}: ${getMsgText(replyingTo).slice(0, 65)}`
+            : undefined,
+          expiresInHours,
+          expiresAtMs: expiresInHours > 0 ? now + expiresInHours * 3600000 : undefined,
+          pinned: false,
+          reportCount: 0,
+          reactions: { heart: 0, like: 0, fire: 0, namaste: 0 },
+          status: activeCircle.isPrivate || isAdminUser ? 'approved' : 'pending',
+          createdAt: formatSamvadTimestamp(now),
+          createdAtMs: now,
+        };
+        if (authUser?.email) recordTargetAuthorEmail(msgId, authUser.email);
+      } else {
+        const data = (await res.json()) as {
+          ok?: boolean;
+          message?: SamvadMessage;
+          error?: string;
+          reason?: string;
+        };
+        if (!res.ok || !data.ok || !data.message) {
+          if (
+            data.error === COPYRIGHT_REJECT_BANNER ||
+            data.error === 'Illegal / Unsafe Content Blocked'
+          ) {
+            setCopyrightReject({
+              banner: data.error,
+              reason: data.reason || ORIGINAL_UPLOAD_WARNING,
+            });
+            onToast(data.error);
+          } else {
+            setMsgNotice(data.error || t('मैसेज भेजा नहीं जा सका।', 'Could not send message.'));
+          }
+          return;
         }
-        return;
+        savedMessage = data.message;
       }
 
       setState((prev) => {
-        const next = { ...prev, messages: [...prev.messages, data.message!] };
+        const next = { ...prev, messages: [...prev.messages, savedMessage!] };
         saveCachedSamvadState(next);
         return next;
       });
@@ -1192,7 +1308,7 @@ export function DarshanSamvadView({
       setReplyingTo(null);
       emitSamvadSync();
 
-      if (data.message.status === 'pending') {
+      if (savedMessage.status === 'pending') {
         setMsgNotice(
           t(
             'आपका ओरिजिनल मैसेज एडमिन अप्रूवल के लिए भेज दिया गया है — अप्रूव होते ही सर्किल में सबको दिखेगा।',
@@ -1278,12 +1394,45 @@ export function DarshanSamvadView({
           rejectionReason: status === 'rejected' ? COPYRIGHT_REJECT_BANNER : undefined,
         }),
       });
+      if (isBackendRouteMissing(res)) {
+        if (!isAdminUser) {
+          onToast(t('सिर्फ वेरिफाइड एडमिन अप्रूव कर सकता है।', 'Verified Admin login required.'));
+          return;
+        }
+        setState((prev) => {
+          const next = {
+            ...prev,
+            messages: prev.messages.map((m) =>
+              m.id === id
+                ? {
+                    ...m,
+                    status,
+                    rejectionReason: status === 'rejected' ? COPYRIGHT_REJECT_BANNER : undefined,
+                  }
+                : m
+            ),
+          };
+          saveCachedSamvadState(next);
+          return next;
+        });
+        emitSamvadSync();
+        onToast(
+          status === 'approved'
+            ? t('संवाद पोस्ट अप्रूव हो गई! पब्लिक को लाइव दिखेगी।', 'Samvad post approved! Now live for public.')
+            : t('संवाद पोस्ट रिजेक्ट कर दी गई!', 'Samvad post rejected!')
+        );
+        return;
+      }
       const data = (await res.json()) as { ok?: boolean; message?: SamvadMessage; error?: string };
       if (res.ok && data.message) {
-        setState((prev) => ({
-          ...prev,
-          messages: prev.messages.map((m) => (m.id === id ? data.message! : m)),
-        }));
+        setState((prev) => {
+          const next = {
+            ...prev,
+            messages: prev.messages.map((m) => (m.id === id ? data.message! : m)),
+          };
+          saveCachedSamvadState(next);
+          return next;
+        });
         emitSamvadSync();
         onToast(
           status === 'approved'
@@ -1305,6 +1454,18 @@ export function DarshanSamvadView({
         method: 'PATCH',
         headers,
       });
+      if (isBackendRouteMissing(res)) {
+        if (!isAdminUser) return;
+        setState((prev) => {
+          const next = {
+            ...prev,
+            messages: prev.messages.map((m) => (m.id === id ? { ...m, pinned: !m.pinned } : m)),
+          };
+          saveCachedSamvadState(next);
+          return next;
+        });
+        return;
+      }
       const data = (await res.json()) as { ok?: boolean; message?: SamvadMessage };
       if (res.ok && data.message) {
         setState((prev) => ({
@@ -1324,6 +1485,32 @@ export function DarshanSamvadView({
         method: 'DELETE',
         headers,
       });
+      if (isBackendRouteMissing(res)) {
+        if (!isAdminUser) {
+          onToast(t('सिर्फ वेरिफाइड एडमिन डिलीट कर सकता है।', 'Verified Admin login required to delete.'));
+          return;
+        }
+        const target = state.messages.find((m) => m.id === id);
+        setState((prev) => {
+          const next = { ...prev, messages: prev.messages.filter((m) => m.id !== id) };
+          saveCachedSamvadState(next);
+          return next;
+        });
+        if (target && authUser?.email) {
+          appendLocalSafetyAudit({
+            action: 'admin_deleted',
+            actorUid: myUid,
+            actorEmail: authUser.email,
+            actorHandle: '@admin',
+            targetId: id,
+            reason: `Deleted message by ${target.authorHandle}`,
+            snippet: target.text.slice(0, 120),
+          });
+        }
+        emitSamvadSync();
+        onToast(t('मैसेज डिलीट कर दिया गया।', 'Message deleted.'));
+        return;
+      }
       if (!res.ok) {
         onToast(t('सिर्फ वेरिफाइड एडमिन डिलीट कर सकता है।', 'Verified Admin login required to delete.'));
         return;
@@ -1472,31 +1659,58 @@ export function DarshanSamvadView({
         res = await sendMomentReq(true);
       }
 
-      const contentType = res.headers.get('content-type') || '';
-      if (!contentType.includes('application/json')) {
-        throw new Error(`HTTP ${res.status}`);
-      }
+      let savedMoment: SamvadMoment | undefined;
+      if (isBackendRouteMissing(res)) {
+        // Static/SPA hosting mode (no Express /api/samvad/* server): all 4 safety rules were already enforced above
+        const now = Date.now();
+        const momentId = `mom-${now}-${Math.random().toString(36).slice(2, 5)}`;
+        savedMoment = {
+          id: momentId,
+          authorName: myName,
+          authorHandle: myHandle,
+          authorUid: myUid,
+          caption: cleanCaption,
+          mediaType: hasPhoto ? 'photo' : 'text_card',
+          mediaUrl: hasPhoto ? momentPhotoUrl : undefined,
+          bgGradient: selectedGradient,
+          originalFileName: momentPhotoName || undefined,
+          views: 1,
+          likes: 0,
+          reportCount: 0,
+          status: isAdminUser ? 'approved' : 'pending',
+          createdAt: formatSamvadTimestamp(now),
+          createdAtMs: now,
+          expiresAtMs: now + 86400000,
+        };
+        if (authUser?.email) recordTargetAuthorEmail(momentId, authUser.email);
+      } else {
+        const contentType = res.headers.get('content-type') || '';
+        if (!contentType.includes('application/json')) {
+          throw new Error(`HTTP ${res.status}`);
+        }
 
-      const data = (await res.json()) as {
-        ok?: boolean;
-        moment?: SamvadMoment;
-        error?: string;
-        reason?: string;
-      };
+        const data = (await res.json()) as {
+          ok?: boolean;
+          moment?: SamvadMoment;
+          error?: string;
+          reason?: string;
+        };
 
-      if (!res.ok || !data.ok || !data.moment) {
-        setMomentReject({
-          banner: data.error || t('मोमेंट पोस्ट नहीं हुआ', 'Could Not Post Moment'),
-          reason: data.reason || data.error || t('कृपया दोबारा प्रयास करें।', 'Please try again.'),
-        });
-        onToast(data.error || t('मोमेंट पोस्ट नहीं हुआ।', 'Could not post moment.'));
-        return;
+        if (!res.ok || !data.ok || !data.moment) {
+          setMomentReject({
+            banner: data.error || t('मोमेंट पोस्ट नहीं हुआ', 'Could Not Post Moment'),
+            reason: data.reason || data.error || t('कृपया दोबारा प्रयास करें।', 'Please try again.'),
+          });
+          onToast(data.error || t('मोमेंट पोस्ट नहीं हुआ।', 'Could not post moment.'));
+          return;
+        }
+        savedMoment = data.moment;
       }
 
       setState((prev) => {
         const next = {
           ...prev,
-          moments: [data.moment!, ...prev.moments.filter((x) => x.id !== data.moment!.id)],
+          moments: [savedMoment!, ...prev.moments.filter((x) => x.id !== savedMoment!.id)],
         };
         saveCachedSamvadState(next);
         return next;
@@ -1508,7 +1722,7 @@ export function DarshanSamvadView({
       setSubView('moments');
       emitSamvadSync();
       onToast(
-        data.moment.status === 'pending'
+        savedMoment.status === 'pending'
           ? t(
               '24-घंटे का मोमेंट एडमिन अप्रूवल के लिए भेज दिया गया! अप्रूव होते ही सबको दिखेगा।',
               '24-Hr Moment sent for Admin approval! Once approved, it will be visible to everyone.'
@@ -1584,6 +1798,33 @@ export function DarshanSamvadView({
         method: 'DELETE',
         headers,
       });
+      if (isBackendRouteMissing(res)) {
+        if (!isAdminUser) {
+          onToast(t('सिर्फ वेरिफाइड एडमिन डिलीट कर सकता है।', 'Verified Admin login required to delete.'));
+          return;
+        }
+        const target = state.moments.find((x) => x.id === id);
+        setState((prev) => {
+          const next = { ...prev, moments: prev.moments.filter((x) => x.id !== id) };
+          saveCachedSamvadState(next);
+          return next;
+        });
+        if (target && authUser?.email) {
+          appendLocalSafetyAudit({
+            action: 'admin_deleted',
+            actorUid: myUid,
+            actorEmail: authUser.email,
+            actorHandle: '@admin',
+            targetId: id,
+            reason: `Deleted moment by ${target.authorHandle}`,
+            snippet: (target.caption || target.originalFileName || 'Photo Moment').slice(0, 120),
+          });
+        }
+        if (viewingMoment?.id === id) setViewingMoment(null);
+        emitSamvadSync();
+        onToast(t('मोमेंट डिलीट कर दिया गया।', 'Moment deleted.'));
+        return;
+      }
       if (!res.ok) {
         onToast(t('सिर्फ वेरिफाइड एडमिन डिलीट कर सकता है।', 'Verified Admin login required to delete.'));
         return;
@@ -1619,27 +1860,93 @@ export function DarshanSamvadView({
           details: reportDetails.trim(),
         }),
       });
-      const data = (await res.json()) as {
-        ok?: boolean;
-        alreadyReported?: boolean;
-        autoHidden?: boolean;
-        error?: string;
-      };
-      if (!res.ok || !data.ok) {
-        onToast(data.error || t('रिपोर्ट सबमिट नहीं हो पाई।', 'Could not submit report.'));
-        return;
+
+      let alreadyReported = false;
+      let autoHidden = false;
+
+      if (isBackendRouteMissing(res)) {
+        const targetMsg =
+          reportTarget.targetType === 'message'
+            ? state.messages.find((m) => m.id === reportTarget.targetId)
+            : undefined;
+        const targetMom =
+          reportTarget.targetType === 'moment'
+            ? state.moments.find((m) => m.id === reportTarget.targetId)
+            : undefined;
+        const result = submitLocalSafetyReport({
+          targetType: reportTarget.targetType,
+          targetId: reportTarget.targetId,
+          targetAuthorUid: targetMsg?.authorUid || targetMom?.authorUid || 'unknown',
+          targetAuthorName: reportTarget.authorName,
+          targetAuthorHandle: targetMsg?.authorHandle || targetMom?.authorHandle || '@member',
+          targetSnippet: reportTarget.snippet,
+          reason: reportReason,
+          details: reportDetails.trim(),
+          reporterUid: myUid,
+          reporterEmail: authUser?.email || '',
+          reporterName: myName,
+        });
+        alreadyReported = result.alreadyReported;
+        autoHidden = result.autoHidden;
+        if (!alreadyReported) {
+          setState((prev) => {
+            const next: SamvadState = {
+              ...prev,
+              messages:
+                reportTarget.targetType === 'message'
+                  ? prev.messages.map((m) =>
+                      m.id === reportTarget.targetId
+                        ? {
+                            ...m,
+                            reportCount: result.reportCount,
+                            status: result.autoHidden ? 'rejected' : m.status,
+                          }
+                        : m
+                    )
+                  : prev.messages,
+              moments:
+                reportTarget.targetType === 'moment'
+                  ? prev.moments.map((m) =>
+                      m.id === reportTarget.targetId
+                        ? {
+                            ...m,
+                            reportCount: result.reportCount,
+                            status: result.autoHidden ? 'rejected' : m.status,
+                          }
+                        : m
+                    )
+                  : prev.moments,
+            };
+            saveCachedSamvadState(next);
+            return next;
+          });
+        }
+      } else {
+        const data = (await res.json()) as {
+          ok?: boolean;
+          alreadyReported?: boolean;
+          autoHidden?: boolean;
+          error?: string;
+        };
+        if (!res.ok || !data.ok) {
+          onToast(data.error || t('रिपोर्ट सबमिट नहीं हो पाई।', 'Could not submit report.'));
+          return;
+        }
+        alreadyReported = Boolean(data.alreadyReported);
+        autoHidden = Boolean(data.autoHidden);
       }
+
       setReportTarget(null);
       setReportDetails('');
       emitSamvadSync();
-      if (data.autoHidden) {
+      if (autoHidden) {
         onToast(
           t(
             'रिपोर्ट दर्ज हो गई! 3+ रिपोर्ट होने के कारण यह पोस्ट ऑटो-हाइड कर दी गई है।',
             'Report submitted! This post was automatically hidden after 3+ reports.'
           )
         );
-      } else if (data.alreadyReported) {
+      } else if (alreadyReported) {
         onToast(t('आप पहले ही इस पोस्ट को रिपोर्ट कर चुके हैं।', 'You already reported this post.'));
       } else {
         onToast(
@@ -1659,7 +1966,7 @@ export function DarshanSamvadView({
   return (
     <div className="space-y-5">
       {/* Permanent Ban Warning Banner */}
-      {isBannedUser && state.currentUserBan && (
+      {isBannedUser && activeBanBanner && (
         <section className="rounded-2xl bg-red-700 text-white p-4 shadow-md flex items-start gap-3">
           <UserX className="w-6 h-6 shrink-0 mt-0.5" />
           <div className="space-y-1">
@@ -1670,7 +1977,7 @@ export function DarshanSamvadView({
               )}
             </h2>
             <p className="text-xs text-red-100">
-              {t('कारण:', 'Reason:')} {state.currentUserBan.reason} · {state.currentUserBan.bannedAt}
+              {t('कारण:', 'Reason:')} {activeBanBanner.reason} · {activeBanBanner.bannedAt}
             </p>
           </div>
         </section>
@@ -3333,10 +3640,42 @@ export function AdminSamvadModerationCard({
   const [auditLog, setAuditLog] = useState<SamvadAuditEntryItem[]>([]);
   const [authNeeded, setAuthNeeded] = useState(false);
 
+  const isVerifiedLocalAdmin = () => {
+    const user = auth.currentUser;
+    return Boolean(
+      user &&
+        !user.isAnonymous &&
+        user.email?.trim().toLowerCase() === OWNER_ADMIN_EMAIL.toLowerCase()
+    );
+  };
+
   const reloadVault = useCallback(async () => {
     try {
       const headers = await getFirebaseAuthHeaders();
       const res = await fetch('/api/samvad/admin/safety', { cache: 'no-store', headers });
+      if (isBackendRouteMissing(res)) {
+        if (!isVerifiedLocalAdmin()) {
+          setAuthNeeded(true);
+          return;
+        }
+        const cached = loadCachedSamvadState();
+        const vault = loadLocalSafetyVault();
+        setAuthNeeded(false);
+        setPendingMessages(
+          cached.messages
+            .filter((m) => m.status === 'pending')
+            .map((m) => ({ ...m, authorEmail: vault.authorEmailsByTargetId[m.id] }))
+        );
+        setPendingMoments(
+          cached.moments
+            .filter((m) => m.status === 'pending')
+            .map((m) => ({ ...m, authorEmail: vault.authorEmailsByTargetId[m.id] }))
+        );
+        setReports(vault.reports);
+        setBannedUsers(vault.bannedUsers);
+        setAuditLog(vault.safetyAuditLog);
+        return;
+      }
       if (res.status === 401 || res.status === 403) {
         setAuthNeeded(true);
         return;
@@ -3382,6 +3721,23 @@ export function AdminSamvadModerationCard({
         rejectionReason: status === 'rejected' ? COPYRIGHT_REJECT_BANNER : undefined,
       }),
     });
+    if (isBackendRouteMissing(res) && isVerifiedLocalAdmin()) {
+      const cached = loadCachedSamvadState();
+      cached.messages = cached.messages.map((m) =>
+        m.id === id
+          ? { ...m, status, rejectionReason: status === 'rejected' ? COPYRIGHT_REJECT_BANNER : undefined }
+          : m
+      );
+      saveCachedSamvadState(cached);
+      await reloadVault();
+      emitSamvadSync();
+      onToast?.(
+        status === 'approved'
+          ? t('संवाद मैसेज अप्रूव हो गया!', 'Samvad message approved!')
+          : t('संवाद मैसेज रिजेक्ट हो गया!', 'Samvad message rejected!')
+      );
+      return;
+    }
     if (res.ok) {
       await reloadVault();
       emitSamvadSync();
@@ -3403,6 +3759,23 @@ export function AdminSamvadModerationCard({
         rejectionReason: status === 'rejected' ? COPYRIGHT_REJECT_BANNER : undefined,
       }),
     });
+    if (isBackendRouteMissing(res) && isVerifiedLocalAdmin()) {
+      const cached = loadCachedSamvadState();
+      cached.moments = cached.moments.map((m) =>
+        m.id === id
+          ? { ...m, status, rejectionReason: status === 'rejected' ? COPYRIGHT_REJECT_BANNER : undefined }
+          : m
+      );
+      saveCachedSamvadState(cached);
+      await reloadVault();
+      emitSamvadSync();
+      onToast?.(
+        status === 'approved'
+          ? t('24-घंटे का मोमेंट अप्रूव हो गया!', '24-Hr Moment approved!')
+          : t('24-घंटे का मोमेंट रिजेक्ट हो गया!', '24-Hr Moment rejected!')
+      );
+      return;
+    }
     if (res.ok) {
       await reloadVault();
       emitSamvadSync();
@@ -3427,6 +3800,52 @@ export function AdminSamvadModerationCard({
       headers,
       body: JSON.stringify({ ...params, wipeContent: true }),
     });
+    if (isBackendRouteMissing(res) && isVerifiedLocalAdmin()) {
+      if (params.email?.trim().toLowerCase() === OWNER_ADMIN_EMAIL.toLowerCase()) {
+        onToast?.(t('एडमिन को बैन नहीं किया जा सकता।', 'Cannot ban Admin account.'));
+        return;
+      }
+      const vault = loadLocalSafetyVault();
+      const now = Date.now();
+      vault.bannedUsers = [
+        {
+          uid: params.uid,
+          email: (params.email || '').trim().toLowerCase(),
+          name: params.name,
+          handle: params.handle,
+          reason: params.reason,
+          bannedAt: formatSamvadTimestamp(now),
+          bannedAtMs: now,
+        },
+        ...vault.bannedUsers.filter((b) => b.uid !== params.uid),
+      ];
+      vault.reports = vault.reports.map((r) =>
+        r.targetAuthorUid === params.uid ? { ...r, status: 'resolved' } : r
+      );
+      saveLocalSafetyVault(vault);
+      appendLocalSafetyAudit({
+        action: 'user_banned',
+        actorUid: auth.currentUser?.uid || 'admin',
+        actorEmail: OWNER_ADMIN_EMAIL,
+        actorHandle: '@admin',
+        targetId: params.uid,
+        reason: params.reason,
+        snippet: `Banned ${params.name} (${params.handle})`,
+      });
+      const cached = loadCachedSamvadState();
+      cached.messages = cached.messages.filter((m) => m.authorUid !== params.uid);
+      cached.moments = cached.moments.filter((m) => m.authorUid !== params.uid);
+      saveCachedSamvadState(cached);
+      await reloadVault();
+      emitSamvadSync();
+      onToast?.(
+        t(
+          `${params.name} को स्थायी रूप से बैन कर दिया गया और उनकी सभी पोस्ट डिलीट हो गईं!`,
+          `${params.name} has been permanently banned and all their posts were wiped!`
+        )
+      );
+      return;
+    }
     const data = (await res.json()) as { ok?: boolean; error?: string };
     if (res.ok && data.ok) {
       await reloadVault();
@@ -3449,6 +3868,26 @@ export function AdminSamvadModerationCard({
       headers,
       body: JSON.stringify({ uid, email }),
     });
+    if (isBackendRouteMissing(res) && isVerifiedLocalAdmin()) {
+      const vault = loadLocalSafetyVault();
+      vault.bannedUsers = vault.bannedUsers.filter(
+        (b) => b.uid !== uid && (!email || b.email.toLowerCase() !== email.toLowerCase())
+      );
+      saveLocalSafetyVault(vault);
+      appendLocalSafetyAudit({
+        action: 'user_unbanned',
+        actorUid: auth.currentUser?.uid || 'admin',
+        actorEmail: OWNER_ADMIN_EMAIL,
+        actorHandle: '@admin',
+        targetId: uid,
+        reason: 'Admin unbanned account',
+        snippet: `Unbanned ${email || uid}`,
+      });
+      await reloadVault();
+      emitSamvadSync();
+      onToast?.(t('यूज़र को अनबैन कर दिया गया।', 'User unbanned.'));
+      return;
+    }
     if (res.ok) {
       await reloadVault();
       emitSamvadSync();
@@ -3467,6 +3906,29 @@ export function AdminSamvadModerationCard({
       headers,
       body: JSON.stringify({ status, deleteTarget }),
     });
+    if (isBackendRouteMissing(res) && isVerifiedLocalAdmin()) {
+      const vault = loadLocalSafetyVault();
+      const targetReport = vault.reports.find((r) => r.id === reportId);
+      vault.reports = vault.reports.map((r) => (r.id === reportId ? { ...r, status } : r));
+      saveLocalSafetyVault(vault);
+      if (deleteTarget && targetReport) {
+        const cached = loadCachedSamvadState();
+        if (targetReport.targetType === 'message') {
+          cached.messages = cached.messages.filter((m) => m.id !== targetReport.targetId);
+        } else {
+          cached.moments = cached.moments.filter((m) => m.id !== targetReport.targetId);
+        }
+        saveCachedSamvadState(cached);
+      }
+      await reloadVault();
+      emitSamvadSync();
+      onToast?.(
+        deleteTarget
+          ? t('रिपोर्टेड पोस्ट डिलीट कर दी गई!', 'Reported post deleted!')
+          : t('रिपोर्ट अपडेट हो गई।', 'Report updated.')
+      );
+      return;
+    }
     if (res.ok) {
       await reloadVault();
       emitSamvadSync();
