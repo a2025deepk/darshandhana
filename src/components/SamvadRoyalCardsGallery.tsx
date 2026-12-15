@@ -1,7 +1,6 @@
 import {
   Check,
   Crown,
-  Download,
   Edit3,
   Eye,
   Image as ImageIcon,
@@ -1018,7 +1017,7 @@ export function SamvadRoyalCardsGallery({
   const [draftImagePlacement, setDraftImagePlacement] = useState<RoyalImagePlacement>('frame');
   const [draftImageShape, setDraftImageShape] = useState<RoyalImageShape>('arch');
   const [editorError, setEditorError] = useState<{ banner: string; reason: string } | null>(null);
-  const [busyAction, setBusyAction] = useState<'download' | 'share' | 'native_share' | null>(null);
+  const [busyAction, setBusyAction] = useState<'share' | 'native_share' | null>(null);
   const [confirmDeleteCustomId, setConfirmDeleteCustomId] = useState<string | null>(null);
 
   // Create New Royal Card category selector
@@ -1253,7 +1252,7 @@ export function SamvadRoyalCardsGallery({
       const compressed = await compressCardPhotoFile(file);
       setDraftImageUrl(compressed);
       setDraftImageName(file.name);
-      onToast(t('फोटो कार्ड में जुड़ गई! अब सेव या डाउनलोड करें।', 'Photo added to card! Save or download anytime.'));
+      onToast(t('फोटो कार्ड में जुड़ गई! अब सेव या शेयर करें।', 'Photo added to card! Save or share anytime.'));
     } catch {
       onToast(t('फोटो लोड नहीं हो सकी।', 'Could not read selected photo.'));
     }
@@ -1440,29 +1439,6 @@ export function SamvadRoyalCardsGallery({
     onToast(t('कस्टम रॉयल कार्ड हटाया गया।', 'Custom royal card deleted.'));
   };
 
-  const handleDownloadCard = async (resolved: ResolvedRoyalCard) => {
-    setBusyAction('download');
-    try {
-      const dataUrl = await renderRoyalCardToDataUrl(resolved, 1080, 1440, 'image/png');
-      const link = document.createElement('a');
-      link.href = dataUrl;
-      const safeTitle = (resolved.text.title || resolved.template.id)
-        .toLowerCase()
-        .replace(/[^a-z0-9\u0900-\u097f]+/gi, '-')
-        .replace(/^-|-$/g, '')
-        .slice(0, 32);
-      link.download = `darshandhana-royal-${resolved.template.category}-${safeTitle || 'card'}.png`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      onToast(t('HD रॉयल कार्ड PNG डाउनलोड हो गया!', 'HD Royal Card PNG downloaded!'));
-    } catch {
-      onToast(t('कार्ड डाउनलोड नहीं हो सका। कृपया पुनः प्रयास करें।', 'Could not export PNG. Please try again.'));
-    } finally {
-      setBusyAction(null);
-    }
-  };
-
   const handleNativeShareCard = async (resolved: ResolvedRoyalCard) => {
     setBusyAction('native_share');
     try {
@@ -1483,7 +1459,6 @@ export function SamvadRoyalCardsGallery({
         .filter(Boolean)
         .join('\n');
 
-      // Convert PNG dataUrl to File for mobile native share sheet (supports direct image sharing to messaging/social apps)
       const blobRes = await fetch(dataUrl);
       const blob = await blobRes.blob();
       const pngFile = new File([blob], fileName, { type: 'image/png' });
@@ -1505,17 +1480,23 @@ export function SamvadRoyalCardsGallery({
           if (shareErr instanceof DOMException && shareErr.name === 'AbortError') {
             return;
           }
-          // Fall through cleanly to HD download + clipboard copy
         }
       }
 
-      // Universal fallback (Desktop browsers or restricted iframe): Download HD PNG + copy greeting caption
-      const link = document.createElement('a');
-      link.href = dataUrl;
-      link.download = fileName;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
+      if (typeof nav.share === 'function') {
+        try {
+          await nav.share({
+            title: resolved.text.title || 'DarshanDhana Royal Card',
+            text: shareText,
+          });
+          onToast(t('रॉयल कार्ड संदेश शेयर किया गया!', 'Royal Card message shared!'));
+          return;
+        } catch (shareErr) {
+          if (shareErr instanceof DOMException && shareErr.name === 'AbortError') {
+            return;
+          }
+        }
+      }
 
       if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
         try {
@@ -1527,12 +1508,12 @@ export function SamvadRoyalCardsGallery({
 
       onToast(
         t(
-          'HD कार्ड फोन/गैलरी में डाउनलोड और टेक्स्ट कॉपी हो गया! अब किसी भी चैट या सोशल ऐप पर सीधे पोस्ट करें।',
-          'HD Card downloaded & message copied! Attach it directly in any messaging or social app.'
+          'कार्ड का संदेश कॉपी हो गया! आप सीधे संवाद मोमेंट्स या किसी भी चैट में शेयर कर सकते हैं।',
+          'Card message copied! You can share it directly in Samvad Moments or any chat.'
         )
       );
     } catch {
-      onToast(t('कार्ड शेयर के लिए तैयार नहीं हो सका। कृपया डाउनलोड करके शेयर करें।', 'Could not prepare card for sharing. Please download and share.'));
+      onToast(t('कार्ड शेयर के लिए तैयार नहीं हो सका। कृपया पुनः प्रयास करें।', 'Could not prepare card for sharing. Please try again.'));
     } finally {
       setBusyAction(null);
     }
@@ -1583,8 +1564,8 @@ export function SamvadRoyalCardsGallery({
             </h2>
             <p className="text-xs sm:text-sm text-[#F6DFB0] leading-relaxed">
               {t(
-                '20 नववर्ष 2027 (10 रॉयल + 10 न्यू-ट्रेंड कलरफुल) व ग्रीटिंग, शादी, सालगिरह, जन्मदिन के 10-10 ओरिजिनल कॉपीराइट-फ्री कार्ड्स · फोटो व टेक्स्ट बदलें, HD PNG डाउनलोड या शेयर करें।',
-                '20 New Year 2027 (10 Royal + 10 New-Trend Colorful) plus 10 each for Greeting, Shaadi, Anniversary & Birthday · 100% original copyright-free cards you can edit, download & share.'
+                '20 नववर्ष 2027 (10 रॉयल + 10 न्यू-ट्रेंड कलरफुल) व ग्रीटिंग, शादी, सालगिरह, जन्मदिन के 10-10 ओरिजिनल कॉपीराइट-फ्री कार्ड्स · फोटो व टेक्स्ट बदलें और सीधे शेयर करें।',
+                '20 New Year 2027 (10 Royal + 10 New-Trend Colorful) plus 10 each for Greeting, Shaadi, Anniversary & Birthday · 100% original copyright-free cards you can edit & share.'
               )}
             </p>
           </div>
@@ -1726,16 +1707,6 @@ export function SamvadRoyalCardsGallery({
                     <Share2 className="w-3.5 h-3.5 shrink-0" />
                     <span>{t('शेयर', 'Share')}</span>
                   </button>
-                  <button
-                    type="button"
-                    disabled={busyAction !== null}
-                    onClick={() => handleDownloadCard(item)}
-                    aria-label={t('डाउनलोड PNG', 'Download PNG')}
-                    title={t('डाउनलोड HD PNG', 'Download HD PNG')}
-                    className="min-w-[44px] min-h-[44px] rounded-xl bg-[#FFF1F3] hover:bg-[#FFE4E8] border border-[#FECDD3] text-[#4C0519] flex items-center justify-center shrink-0 cursor-pointer"
-                  >
-                    <Download className="w-4 h-4" />
-                  </button>
                 </div>
               </article>
             );
@@ -1806,22 +1777,8 @@ export function SamvadRoyalCardsGallery({
               <button
                 type="button"
                 disabled={busyAction !== null}
-                onClick={() => handleDownloadCard(previewResolved)}
-                className="min-h-[46px] px-4 py-2.5 rounded-xl bg-[#FFF1F3] hover:bg-[#FFE4E8] border border-[#FECDD3] text-[#4C0519] text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
-              >
-                <Download className="w-4 h-4 shrink-0" />
-                <span>
-                  {busyAction === 'download'
-                    ? t('तैयार हो रहा...', 'Exporting...')
-                    : t('HD PNG डाउनलोड', 'Download HD PNG')}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                disabled={busyAction !== null}
                 onClick={() => handleShareToMoments(previewResolved)}
-                className="min-h-[46px] px-4 py-2.5 rounded-xl bg-[#FFF1F3] hover:bg-[#FFE4E8] border border-[#FECDD3] text-[#4C0519] text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
+                className="sm:col-span-2 min-h-[46px] px-4 py-2.5 rounded-xl bg-[#FFF1F3] hover:bg-[#FFE4E8] border border-[#FECDD3] text-[#4C0519] text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
               >
                 <Sparkles className="w-4 h-4 shrink-0" />
                 <span>
@@ -1944,27 +1901,15 @@ export function SamvadRoyalCardsGallery({
                     </span>
                   </button>
 
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      disabled={busyAction !== null}
-                      onClick={() => handleDownloadCard(liveEditorResolved)}
-                      className="min-h-[44px] px-3 py-2 rounded-xl bg-[#FFF1F3] hover:bg-[#FFE4E8] border border-[#FECDD3] text-[#4C0519] text-xs font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
-                    >
-                      <Download className="w-4 h-4 shrink-0" />
-                      <span>{t('डाउनलोड PNG', 'Download PNG')}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={busyAction !== null}
-                      onClick={() => handleShareToMoments(liveEditorResolved)}
-                      className="min-h-[44px] px-3 py-2 rounded-xl bg-[#FFF1F3] hover:bg-[#FFE4E8] border border-[#FECDD3] text-[#4C0519] text-xs font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
-                    >
-                      <Sparkles className="w-4 h-4 shrink-0" />
-                      <span>{t('मोमेंट डालें', 'Post Moment')}</span>
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    disabled={busyAction !== null}
+                    onClick={() => handleShareToMoments(liveEditorResolved)}
+                    className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-[#FFF1F3] hover:bg-[#FFE4E8] border border-[#FECDD3] text-[#4C0519] text-xs font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                  >
+                    <Sparkles className="w-4 h-4 shrink-0" />
+                    <span>{t('संवाद मोमेंट में डालें', 'Post to Samvad Moments')}</span>
+                  </button>
                 </div>
               </div>
 

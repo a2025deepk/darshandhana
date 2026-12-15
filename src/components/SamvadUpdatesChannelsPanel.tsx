@@ -121,9 +121,9 @@ const DEFAULT_CHANNEL_POSTS: SamvadChannelUpdatePost[] = [
     authorName: 'Royal Cards Studio',
     authorUid: 'official_host',
     textHi:
-      'हैप्पी न्यू ईयर 2027 के 20 नए कलरफुल और शाही कार्ड्स लाइव हो चुके हैं! Royal Cards (60) टैब में जाकर अपनी फोटो व नाम लिखकर HD PNG डाउनलोड या शेयर करें।',
+      'हैप्पी न्यू ईयर 2027 के 20 नए कलरफुल और शाही कार्ड्स लाइव हो चुके हैं! Royal Cards (60) टैब में जाकर अपनी फोटो व नाम लिखकर सीधे शेयर करें।',
     textEn:
-      '20 brand-new Colorful & Royal Happy New Year 2027 cards are live! Open the Royal Cards (60) tab to add your photo & name, then download HD PNG or share directly.',
+      '20 brand-new Colorful & Royal Happy New Year 2027 cards are live! Open the Royal Cards (60) tab to add your photo & name, then share directly.',
     createdAtLabel: 'Today',
     createdAtMs: Date.now() - 3600 * 1000 * 2,
     likes: 94,

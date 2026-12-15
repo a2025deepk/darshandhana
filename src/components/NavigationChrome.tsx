@@ -1,17 +1,38 @@
-import { Baby, BellRing, Bot, Clapperboard, Home, Image as ImageIcon, MessageCircleHeart, Music, Newspaper, Plus, ShoppingBag, User } from 'lucide-react';
+import {
+  Baby,
+  BellRing,
+  BookmarkCheck,
+  Bot,
+  Clapperboard,
+  Crown,
+  Home,
+  Image as ImageIcon,
+  KeyRound,
+  Lock,
+  Megaphone,
+  MessageCircleHeart,
+  Music,
+  Newspaper,
+  Plus,
+  ShoppingBag,
+  Sparkles,
+  User,
+} from 'lucide-react';
 import { useAppLanguage } from '../context/LanguageContext';
-import { TabId } from '../types';
+import { SamvadSectionId, TabId } from '../types';
 
 interface NavigationChromeProps {
   activeTab: TabId;
   uiVisible: boolean;
   navDockOpen: boolean;
   isOwnerAuthenticated: boolean;
+  samvadSection?: SamvadSectionId;
   onSelectTab: (tab: TabId) => void;
+  onSelectSamvadSection?: (section: SamvadSectionId) => void;
   onToggleNavDock: () => void;
 }
 
-const MOBILE_NAV_ITEMS: Array<{
+const HOME_NAV_ITEMS: Array<{
   id: TabId;
   hiLabel: string;
   enLabel: string;
@@ -30,20 +51,46 @@ const MOBILE_NAV_ITEMS: Array<{
   { id: 'profile', hiLabel: 'चैनल', enLabel: 'Channel', icon: User },
 ];
 
+const SAMVAD_NAV_ITEMS: Array<{
+  id: 'home' | SamvadSectionId;
+  hiLabel: string;
+  enLabel: string;
+  icon: typeof Home;
+}> = [
+  { id: 'home', hiLabel: 'होम', enLabel: 'Home', icon: Home },
+  { id: 'chats', hiLabel: 'चैट्स', enLabel: 'Chats', icon: MessageCircleHeart },
+  { id: 'updates', hiLabel: 'अपडेट्स', enLabel: 'Updates', icon: Megaphone },
+  { id: 'moments', hiLabel: 'मोमेंट्स', enLabel: 'Moments', icon: Sparkles },
+  { id: 'cards', hiLabel: 'कार्ड्स', enLabel: 'Cards', icon: Crown },
+  { id: 'rooms', hiLabel: 'सीक्रेट रूम', enLabel: 'Rooms', icon: KeyRound },
+  { id: 'notes', hiLabel: 'नोट्स', enLabel: 'Notes', icon: BookmarkCheck },
+  { id: 'locked', hiLabel: 'लॉक्ड', enLabel: 'Locked', icon: Lock },
+];
+
 export function NavigationChrome({
   activeTab,
   uiVisible,
   navDockOpen,
+  samvadSection = 'chats',
   onSelectTab,
+  onSelectSamvadSection,
   onToggleNavDock,
 }: NavigationChromeProps) {
   const { lang, t } = useAppLanguage();
-  const desktopNavItems = MOBILE_NAV_ITEMS;
+  const isSamvadMode = activeTab === 'samvad';
   const showButtons = uiVisible && navDockOpen;
+
+  const handleSamvadNavClick = (id: 'home' | SamvadSectionId) => {
+    if (id === 'home') {
+      onSelectTab('home');
+      return;
+    }
+    onSelectSamvadSection?.(id);
+  };
 
   return (
     <>
-      {/* Desktop Left Navigation Rail (toggles smoothly via Robot button!) */}
+      {/* Desktop Left Navigation Rail (switches cleanly between DarshanDhana & DarshanSamvad) */}
       <aside
         aria-hidden={!showButtons}
         style={{ backgroundColor: 'color-mix(in srgb, var(--dd-surface, #FFF3F5) 95%, transparent)' }}
@@ -53,44 +100,92 @@ export function NavigationChrome({
             : 'opacity-0 -translate-x-full pointer-events-none'
         }`}
       >
-        <nav className="space-y-1.5" aria-label="Main navigation">
-          {desktopNavItems.map((item) => {
-            const Icon = item.icon;
-            const isActive = activeTab === item.id;
-            const isCreate = item.id === 'create';
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => onSelectTab(item.id)}
-                style={
-                  isActive
-                    ? { backgroundColor: 'var(--dd-accent, #E11D48)' }
-                    : { color: 'var(--dd-text, #FFF1F2)' }
-                }
-                className={`w-full flex items-center gap-3.5 px-3.5 py-3 rounded-2xl text-sm font-bold transition-all cursor-pointer whitespace-nowrap ${
-                  isActive
-                    ? 'text-white shadow-sm'
-                    : isCreate
-                      ? 'bg-white/10 hover:bg-white/15'
-                      : 'opacity-85 hover:opacity-100 hover:bg-white/10'
-                }`}
-              >
-                <span
-                  style={isCreate && !isActive ? { backgroundColor: 'var(--dd-accent, #E11D48)' } : undefined}
-                  className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 ${
-                    isCreate && !isActive ? 'text-white' : ''
-                  }`}
-                >
-                  <Icon className="w-5 h-5" />
-                </span>
-                <span>{lang === 'hi' ? item.hiLabel : item.enLabel}</span>
-              </button>
-            );
-          })}
-        </nav>
+        <div className="space-y-2 overflow-y-auto no-scrollbar pr-0.5">
+          {isSamvadMode && (
+            <div className="px-3 py-2 rounded-2xl bg-emerald-700 text-white flex items-center gap-2 shadow-sm">
+              <MessageCircleHeart className="w-4 h-4 shrink-0 text-amber-300" />
+              <div className="min-w-0 leading-tight">
+                <div className="font-display text-xs font-extrabold truncate">DarshanSamvad</div>
+                <div className="text-[10px] text-emerald-100 truncate">
+                  {t('संवाद ऐप मेनू', 'Samvad App Menu')}
+                </div>
+              </div>
+            </div>
+          )}
 
-        <div className="rounded-2xl bg-[#FFF8F9] border border-[#FECDD3] p-3.5 text-xs text-[#7A1B35] leading-relaxed">
+          <nav className="space-y-1" aria-label={isSamvadMode ? 'Samvad navigation' : 'Main navigation'}>
+            {isSamvadMode
+              ? SAMVAD_NAV_ITEMS.map((item) => {
+                  const Icon = item.icon;
+                  const isActive = item.id !== 'home' && samvadSection === item.id;
+                  const isHomeBtn = item.id === 'home';
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => handleSamvadNavClick(item.id)}
+                      style={
+                        isActive
+                          ? { backgroundColor: '#047857' }
+                          : { color: 'var(--dd-text, #4C0519)' }
+                      }
+                      className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-sm font-bold transition-all cursor-pointer whitespace-nowrap ${
+                        isActive
+                          ? 'text-white shadow-sm'
+                          : isHomeBtn
+                            ? 'bg-[#FFE4E8]/80 text-[#881337] hover:bg-[#FECDD3]/80 border border-[#FDA4AF]/60 mb-1.5'
+                            : 'opacity-85 hover:opacity-100 hover:bg-emerald-50'
+                      }`}
+                    >
+                      <span className="w-7 h-7 rounded-full flex items-center justify-center shrink-0">
+                        <Icon className="w-4 h-4" />
+                      </span>
+                      <span>{lang === 'hi' ? item.hiLabel : item.enLabel}</span>
+                    </button>
+                  );
+                })
+              : HOME_NAV_ITEMS.map((item) => {
+                  const Icon = item.icon;
+                  const isActive = activeTab === item.id;
+                  const isCreate = item.id === 'create';
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => onSelectTab(item.id)}
+                      style={
+                        isActive
+                          ? { backgroundColor: 'var(--dd-accent, #E11D48)' }
+                          : { color: 'var(--dd-text, #FFF1F2)' }
+                      }
+                      className={`w-full flex items-center gap-3.5 px-3.5 py-3 rounded-2xl text-sm font-bold transition-all cursor-pointer whitespace-nowrap ${
+                        isActive
+                          ? 'text-white shadow-sm'
+                          : isCreate
+                            ? 'bg-white/10 hover:bg-white/15'
+                            : 'opacity-85 hover:opacity-100 hover:bg-white/10'
+                      }`}
+                    >
+                      <span
+                        style={
+                          isCreate && !isActive
+                            ? { backgroundColor: 'var(--dd-accent, #E11D48)' }
+                            : undefined
+                        }
+                        className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 ${
+                          isCreate && !isActive ? 'text-white' : ''
+                        }`}
+                      >
+                        <Icon className="w-5 h-5" />
+                      </span>
+                      <span>{lang === 'hi' ? item.hiLabel : item.enLabel}</span>
+                    </button>
+                  );
+                })}
+          </nav>
+        </div>
+
+        <div className="rounded-2xl bg-[#FFF8F9] border border-[#FECDD3] p-3 text-xs text-[#7A1B35] leading-relaxed shrink-0 mt-2">
           <p className="font-display font-bold text-[#4C0519] mb-1">
             {t('रोबोट बटन', 'Robot Button')}
           </p>
@@ -103,9 +198,9 @@ export function NavigationChrome({
         </div>
       </aside>
 
-      {/* Mobile & Tablet Unified Robot Dock: All 5 Bottom Buttons tuck cleanly inside the Robot Button! */}
+      {/* Mobile & Tablet Unified Robot Dock */}
       <nav
-        aria-label="Mobile navigation"
+        aria-label={isSamvadMode ? 'Samvad mobile navigation' : 'Mobile navigation'}
         data-robot-dock="true"
         className="lg:hidden fixed bottom-3 left-2.5 right-2.5 z-40 pointer-events-none flex items-center justify-end"
       >
@@ -121,59 +216,102 @@ export function NavigationChrome({
               : 'w-auto ml-auto rounded-full'
           }`}
         >
-          {/* Horizontally Scrollable Bottom Navigation Buttons: Home, Shorts, Songs, Create, Shop, Channel */}
           {showButtons && (
             <div className="flex-1 min-w-0 flex items-center gap-1 overflow-x-auto no-scrollbar scroll-smooth touch-pan-x snap-x px-1">
-              {MOBILE_NAV_ITEMS.map((item) => {
-                const Icon = item.icon;
-                const isActive = activeTab === item.id;
-                const isCreate = item.id === 'create';
+              {isSamvadMode
+                ? SAMVAD_NAV_ITEMS.map((item) => {
+                    const Icon = item.icon;
+                    const isActive = item.id !== 'home' && samvadSection === item.id;
+                    const isHomeBtn = item.id === 'home';
 
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => onSelectTab(item.id)}
-                    className={`shrink-0 snap-start flex flex-col items-center justify-center min-w-[58px] min-h-[48px] px-2 py-1 rounded-xl gap-0.5 cursor-pointer group transition-colors ${
-                      isActive && !isCreate ? 'bg-white/10' : 'hover:bg-white/10'
-                    }`}
-                  >
-                    {isCreate ? (
-                      <span
-                        style={{ backgroundColor: 'var(--dd-accent, #E11D48)' }}
-                        className={`w-8 h-8 rounded-full flex items-center justify-center transition-transform group-active:scale-95 text-white ${
-                          isActive ? 'shadow-md ring-2 ring-white/40' : 'shadow-sm'
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => handleSamvadNavClick(item.id)}
+                        className={`shrink-0 snap-start flex flex-col items-center justify-center min-w-[58px] min-h-[48px] px-2 py-1 rounded-xl gap-0.5 cursor-pointer group transition-colors ${
+                          isActive
+                            ? 'bg-emerald-700 text-white shadow-sm'
+                            : isHomeBtn
+                              ? 'bg-[#FFE4E8]/85 text-[#881337] border border-[#FDA4AF]/70'
+                              : 'hover:bg-white/15'
                         }`}
                       >
-                        <Icon className="w-4 h-4 stroke-[2.5]" />
-                      </span>
-                    ) : (
-                      <Icon
-                        style={{
-                          color: isActive
-                            ? 'var(--dd-accent, #E11D48)'
-                            : 'var(--dd-text, #FFF1F2)',
-                        }}
-                        className={`w-5 h-5 transition-colors ${
-                          isActive ? 'stroke-[2.4]' : 'opacity-80 stroke-[2]'
+                        <Icon
+                          style={
+                            isActive || isHomeBtn
+                              ? undefined
+                              : { color: 'var(--dd-text, #4C0519)' }
+                          }
+                          className={`w-5 h-5 transition-colors ${
+                            isActive ? 'text-white stroke-[2.4]' : 'opacity-85 stroke-[2]'
+                          }`}
+                        />
+                        <span
+                          style={
+                            isActive || isHomeBtn
+                              ? undefined
+                              : { color: 'var(--dd-text, #4C0519)' }
+                          }
+                          className={`text-[10px] font-bold tracking-tight whitespace-nowrap ${
+                            isActive ? 'text-white' : 'opacity-85'
+                          }`}
+                        >
+                          {lang === 'hi' ? item.hiLabel : item.enLabel}
+                        </span>
+                      </button>
+                    );
+                  })
+                : HOME_NAV_ITEMS.map((item) => {
+                    const Icon = item.icon;
+                    const isActive = activeTab === item.id;
+                    const isCreate = item.id === 'create';
+
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => onSelectTab(item.id)}
+                        className={`shrink-0 snap-start flex flex-col items-center justify-center min-w-[58px] min-h-[48px] px-2 py-1 rounded-xl gap-0.5 cursor-pointer group transition-colors ${
+                          isActive && !isCreate ? 'bg-white/10' : 'hover:bg-white/10'
                         }`}
-                      />
-                    )}
-                    <span
-                      style={{
-                        color: isActive
-                          ? 'var(--dd-accent, #E11D48)'
-                          : 'var(--dd-text, #FFF1F2)',
-                      }}
-                      className={`text-[10px] font-bold tracking-tight whitespace-nowrap ${
-                        isActive ? '' : 'opacity-80'
-                      }`}
-                    >
-                      {lang === 'hi' ? item.hiLabel : item.enLabel}
-                    </span>
-                  </button>
-                );
-              })}
+                      >
+                        {isCreate ? (
+                          <span
+                            style={{ backgroundColor: 'var(--dd-accent, #E11D48)' }}
+                            className={`w-8 h-8 rounded-full flex items-center justify-center transition-transform group-active:scale-95 text-white ${
+                              isActive ? 'shadow-md ring-2 ring-white/40' : 'shadow-sm'
+                            }`}
+                          >
+                            <Icon className="w-4 h-4 stroke-[2.5]" />
+                          </span>
+                        ) : (
+                          <Icon
+                            style={{
+                              color: isActive
+                                ? 'var(--dd-accent, #E11D48)'
+                                : 'var(--dd-text, #FFF1F2)',
+                            }}
+                            className={`w-5 h-5 transition-colors ${
+                              isActive ? 'stroke-[2.4]' : 'opacity-80 stroke-[2]'
+                            }`}
+                          />
+                        )}
+                        <span
+                          style={{
+                            color: isActive
+                              ? 'var(--dd-accent, #E11D48)'
+                              : 'var(--dd-text, #FFF1F2)',
+                          }}
+                          className={`text-[10px] font-bold tracking-tight whitespace-nowrap ${
+                            isActive ? '' : 'opacity-80'
+                          }`}
+                        >
+                          {lang === 'hi' ? item.hiLabel : item.enLabel}
+                        </span>
+                      </button>
+                    );
+                  })}
             </div>
           )}
 
@@ -189,7 +327,13 @@ export function NavigationChrome({
               aria-label={showButtons ? 'Hide buttons' : 'Show buttons'}
               title={showButtons ? t('बटन छुपाएं', 'Hide buttons') : t('बटन वापस लाएं', 'Show buttons')}
               style={{
-                backgroundColor: showButtons ? '#4C0519' : 'var(--dd-accent, #E11D48)',
+                backgroundColor: showButtons
+                  ? isSamvadMode
+                    ? '#064E3B'
+                    : '#4C0519'
+                  : isSamvadMode
+                    ? '#047857'
+                    : 'var(--dd-accent, #E11D48)',
               }}
               className={`shrink-0 flex flex-col items-center justify-center text-white shadow-[0_8px_22px_rgba(0,0,0,0.3)] border-2 border-white/85 active:scale-90 transition-all duration-200 cursor-pointer ${
                 showButtons
@@ -218,7 +362,13 @@ export function NavigationChrome({
         aria-label={showButtons ? 'Hide navigation buttons' : 'Show navigation buttons'}
         title={showButtons ? t('बटन छुपाएं', 'Hide buttons') : t('बटन वापस लाएं', 'Show buttons')}
         style={{
-          backgroundColor: showButtons ? '#4C0519' : 'var(--dd-accent, #E11D48)',
+          backgroundColor: showButtons
+            ? isSamvadMode
+              ? '#064E3B'
+              : '#4C0519'
+            : isSamvadMode
+              ? '#047857'
+              : 'var(--dd-accent, #E11D48)',
         }}
         className="hidden lg:flex fixed bottom-5 right-5 z-40 w-13 h-13 rounded-full text-white border-2 border-white/85 shadow-[0_10px_26px_rgba(0,0,0,0.28)] flex-col items-center justify-center active:scale-95 transition-transform cursor-pointer"
       >

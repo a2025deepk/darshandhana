@@ -1,7 +1,8 @@
 import { onAuthStateChanged, User } from 'firebase/auth';
-import { Lock, LogIn, Power, ShieldCheck, Sparkles, X } from 'lucide-react';
+import { ArrowLeft, BellRing, Lock, LogIn, Power, ShieldCheck, Sparkles, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import darshanDualAppLogo from './assets/images/darshan_dual_app_logo_1797351566415.jpg';
+import { AppAccountSidebar } from './components/AppAccountSidebar';
 import { AppAdvantageHeader, AdvantageActionTarget } from './components/AppAdvantageHeader';
 import { CommentsDrawer } from './components/CommentsDrawer';
 import { CreateView } from './components/CreateView';
@@ -112,6 +113,8 @@ import {
 } from './utils/copyrightGuard';
 import {
   getSystemNotificationPermission,
+  IN_APP_NOTIF_BANNER_EVENT,
+  InAppBannerAlert,
   isSystemNotificationPrefEnabled,
   registerNotificationServiceWorker,
   requestSystemNotificationPermission,
@@ -119,6 +122,7 @@ import {
   setSystemNotificationPrefEnabled,
   syncRemindersWithServiceWorker,
   SystemNotifPermission,
+  UNIFIED_NOTIF_CHANGE_EVENT,
 } from './services/pushNotifications';
 import {
   advanceReminderForRepeat,
@@ -142,6 +146,7 @@ import {
   LocalAd,
   ModerationStatus,
   NewsArticle,
+  SamvadSectionId,
   ShopAdItem,
   SmartReminderItem,
   TabId,
@@ -204,6 +209,11 @@ export default function App() {
   const [viewingChannelHandle, setViewingChannelHandle] = useState<string | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState('');
+  const [samvadSection, setSamvadSection] = useState<SamvadSectionId>('chats');
+  const [accountSidebarOpen, setAccountSidebarOpen] = useState(false);
+  const [liveBannerAlert, setLiveBannerAlert] = useState<InAppBannerAlert | null>(null);
+  const [isSteppingBack, setIsSteppingBack] = useState(false);
+  const stepBackTimerRef = useRef<number | null>(null);
 
   // Instant Zoom-In App Launch Intro with DarshanDhana Logo & Name
   const [splashPhase, setSplashPhase] = useState<'zooming' | 'fading' | 'done'>('zooming');
@@ -759,50 +769,71 @@ export default function App() {
     [showToast]
   );
 
-  const handleToggleNotifications = useCallback(async () => {
-    const current = getSystemNotificationPermission();
-    if (current === 'unsupported') {
-      showToast('Is browser me phone notifications supported nahi hain.');
-      return;
-    }
-    if (current === 'denied') {
-      setNotifPermission('denied');
-      showToast('Notifications blocked hain — Chrome Site Settings me Allow karein.');
-      return;
-    }
-    if (current === 'default') {
-      const { permission } = await requestSystemNotificationPermission();
-      setNotifPermission(permission);
-      if (permission === 'granted') {
-        setNotifEnabled(true);
-        showToast('Phone Screen Notifications ON ho gaye!');
-        void sendSystemNotification({
-          title: '🔔 DarshanDhana Notifications ON',
-          body: 'Ab koi bhi naya video, comment ya subscribe aane par phone ke bahar message dikhega!',
-          tag: 'dd-notif-enabled',
-          force: true,
-        });
-      } else {
-        showToast('Notification permission allow nahi hua.');
+  // Unified Live Notification Banner + State Sync Listener (works 100% on Mobile & Desktop across both apps!)
+  useEffect(() => {
+    let dismissTimer: number | null = null;
+    const onBanner = (ev: Event) => {
+      const detail = (ev as CustomEvent<InAppBannerAlert>).detail;
+      if (!detail) return;
+      setLiveBannerAlert(detail);
+      if (dismissTimer) window.clearTimeout(dismissTimer);
+      dismissTimer = window.setTimeout(() => {
+        setLiveBannerAlert((curr) => (curr?.id === detail.id ? null : curr));
+      }, 4200);
+    };
+    const onPrefChange = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ enabled?: boolean }>).detail;
+      if (typeof detail?.enabled === 'boolean') {
+        setNotifEnabled(detail.enabled);
       }
-      return;
-    }
-    // Already granted -> toggle ON/OFF
+    };
+    window.addEventListener(IN_APP_NOTIF_BANNER_EVENT, onBanner);
+    window.addEventListener(UNIFIED_NOTIF_CHANGE_EVENT, onPrefChange);
+    return () => {
+      window.removeEventListener(IN_APP_NOTIF_BANNER_EVENT, onBanner);
+      window.removeEventListener(UNIFIED_NOTIF_CHANGE_EVENT, onPrefChange);
+      if (dismissTimer) window.clearTimeout(dismissTimer);
+    };
+  }, []);
+
+  const handleToggleNotifications = useCallback(async () => {
     const next = !notifEnabled;
     setSystemNotificationPrefEnabled(next);
     setNotifEnabled(next);
+
     if (next) {
-      showToast('Phone Screen Notifications ON');
+      // Opportunistically request OS-level phone permission without blocking mobile in-app alerts!
+      const current = getSystemNotificationPermission();
+      if (current === 'default') {
+        try {
+          const { permission } = await requestSystemNotificationPermission();
+          setNotifPermission(permission);
+        } catch {
+          // Keep mobile in-app notifications active seamlessly
+        }
+      } else {
+        setNotifPermission(current);
+      }
       void sendSystemNotification({
-        title: '🔔 DarshanDhana Alerts ON',
-        body: 'Naye videos, comments aur subscribe ke message ab phone screen par milenge.',
-        tag: 'dd-notif-resumed',
+        title: 'DarshanDhana & Samvad Alerts ON',
+        body: 'Dono apps ke naye messages, updates, moments aur reminders ab mobile par milenge!',
+        tag: 'dd-unified-notif-on',
         force: true,
       });
     } else {
-      showToast('Phone Screen Notifications Muted');
+      showToast('Dono apps ke Notifications OFF kar diye gaye hain.');
     }
   }, [notifEnabled, showToast]);
+
+  const handleSendTestNotification = useCallback(() => {
+    void sendSystemNotification({
+      title: 'DarshanDhana · Samvad Test Alert',
+      body: 'Badhai ho! Dono apps ka mobile notification bilkul sahi kaam kar raha hai.',
+      tag: `dd-test-${Date.now()}`,
+      force: true,
+      source: activeTab === 'samvad' ? 'samvad' : 'darshandhana',
+    });
+  }, [activeTab]);
 
   // --- Smart Reminder Core Engine: Persist, SW Outside-App Sync, Live Scheduler & Handlers ---
   useEffect(() => {
@@ -2328,17 +2359,37 @@ export default function App() {
     }
   }, [activeTab, watchingVideoId, viewingChannelHandle, selectedCategory]);
 
+  const triggerGentleBackTransition = useCallback((action: () => void) => {
+    if (stepBackTimerRef.current) {
+      window.clearTimeout(stepBackTimerRef.current);
+    }
+    setIsSteppingBack(true);
+    stepBackTimerRef.current = window.setTimeout(() => {
+      action();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      stepBackTimerRef.current = window.setTimeout(() => {
+        setIsSteppingBack(false);
+      }, 90);
+    }, 150);
+  }, []);
+
   const canGoBack =
+    accountSidebarOpen ||
     navHistoryCount > 0 ||
     watchingVideoId !== null ||
     viewingChannelHandle !== null ||
+    (activeTab === 'samvad' && samvadSection !== 'chats') ||
     activeTab !== 'home' ||
     selectedCategory !== 'All' ||
     searchQuery.trim().length > 0;
 
   const handleGoBack = useCallback(
     (fromHardwareBack = false) => {
-      // 1. Close any open modal/drawer first
+      // 1. Close any open sidebar/modal/drawer first
+      if (accountSidebarOpen) {
+        setAccountSidebarOpen(false);
+        return;
+      }
       if (ownerUnlockOpen) {
         setOwnerUnlockOpen(false);
         return;
@@ -2356,13 +2407,21 @@ export default function App() {
         return;
       }
 
-      // 2. Clear active search query before leaving screen
+      // 2. Inside Samvad sub-category -> gently step back to Samvad Chats first
+      if (activeTab === 'samvad' && samvadSection !== 'chats') {
+        triggerGentleBackTransition(() => {
+          setSamvadSection('chats');
+        });
+        return;
+      }
+
+      // 3. Clear active search query before leaving screen
       if (searchQuery.trim().length > 0) {
         setSearchQuery('');
         return;
       }
 
-      // 3. Pop previous in-app screen from navigation stack
+      // 4. Pop previous in-app screen from navigation stack gently
       if (navStackRef.current.length > 0) {
         const nextStack = [...navStackRef.current];
         const prev = nextStack.pop()!;
@@ -2371,40 +2430,41 @@ export default function App() {
 
         const safeTab: TabId =
           prev.tab === 'owner' && !isOwnerAuthenticated ? 'home' : prev.tab;
-        if (activeTab === 'owner' && safeTab !== 'owner' && ownerPanelUnlocked) {
-          setOwnerPanelUnlocked(false);
-        }
-        setActiveTab(safeTab);
-        setWatchingVideoId(prev.watchingVideoId);
-        setViewingChannelHandle(prev.viewingChannelHandle);
-        setSelectedCategory(prev.category);
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        triggerGentleBackTransition(() => {
+          if (activeTab === 'owner' && safeTab !== 'owner' && ownerPanelUnlocked) {
+            setOwnerPanelUnlocked(false);
+          }
+          setActiveTab(safeTab);
+          setWatchingVideoId(prev.watchingVideoId);
+          setViewingChannelHandle(prev.viewingChannelHandle);
+          setSelectedCategory(prev.category);
+        });
         return;
       }
 
-      // 4. Fallback: return cleanly to Home root if on any sub-screen
+      // 5. Fallback: return gently to Home root if on any sub-screen
       if (
         watchingVideoId !== null ||
         viewingChannelHandle !== null ||
         selectedCategory !== 'All' ||
         activeTab !== 'home'
       ) {
-        if (activeTab === 'owner' && ownerPanelUnlocked) {
-          setOwnerPanelUnlocked(false);
-        }
-        setWatchingVideoId(null);
-        setViewingChannelHandle(null);
-        setSelectedCategory('All');
-        setActiveTab('home');
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        triggerGentleBackTransition(() => {
+          if (activeTab === 'owner' && ownerPanelUnlocked) {
+            setOwnerPanelUnlocked(false);
+          }
+          setWatchingVideoId(null);
+          setViewingChannelHandle(null);
+          setSelectedCategory('All');
+          setActiveTab('home');
+        });
         return;
       }
 
-      // 5. Already at Home root
+      // 6. Already at Home root
       if (fromHardwareBack) {
         const now = Date.now();
         if (now - lastRootBackPressRef.current < 2500) {
-          // User intentionally pressed Back twice to exit
           window.history.back();
           return;
         }
@@ -2421,10 +2481,12 @@ export default function App() {
       }
     },
     [
+      accountSidebarOpen,
       ownerUnlockOpen,
       shareVideo,
       commentVideoId,
       weatherModalOpen,
+      samvadSection,
       searchQuery,
       isOwnerAuthenticated,
       activeTab,
@@ -2432,6 +2494,7 @@ export default function App() {
       watchingVideoId,
       viewingChannelHandle,
       selectedCategory,
+      triggerGentleBackTransition,
       showToast,
     ]
   );
@@ -2852,6 +2915,7 @@ export default function App() {
         }
         onSignIn={handleSignIn}
         onOpenProfile={() => handleSelectTab('profile')}
+        onOpenAccountSidebar={() => setAccountSidebarOpen(true)}
         onSearchChange={(q) => {
           setSearchQuery(q);
           if (watchingVideoId) setWatchingVideoId(null);
@@ -2877,19 +2941,65 @@ export default function App() {
         onToggleNotifications={handleToggleNotifications}
       />
 
+      {/* Unified Mobile-Safe Live Notification Banner (works across DarshanDhana & DarshanSamvad) */}
+      {liveBannerAlert && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed top-[68px] left-3 right-3 z-[9970] flex justify-center pointer-events-none"
+        >
+          <div className="pointer-events-auto w-full max-w-md rounded-2xl bg-[#1C040B]/95 border border-amber-400/50 text-white shadow-2xl px-3.5 py-2.5 flex items-start gap-2.5 backdrop-blur-md">
+            <span
+              className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
+                liveBannerAlert.source === 'samvad'
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-[#E11D48] text-white'
+              }`}
+            >
+              <BellRing className="w-4 h-4" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="font-display text-xs font-extrabold text-amber-200 truncate">
+                {liveBannerAlert.title}
+              </div>
+              <p className="text-[11px] text-white/90 leading-snug line-clamp-2 mt-0.5">
+                {liveBannerAlert.body}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setLiveBannerAlert(null)}
+              aria-label="Dismiss notification"
+              className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center shrink-0 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Responsive Robot-Docked Bottom Tab Bar (mobile/tablet) + Left Rail (desktop) */}
       <NavigationChrome
         activeTab={activeTab}
         uiVisible={uiVisible}
         navDockOpen={navDockOpen}
         isOwnerAuthenticated={isOwnerAuthenticated}
+        samvadSection={samvadSection}
         onSelectTab={handleSelectTab}
+        onSelectSamvadSection={(sec) => {
+          setSamvadSection(sec);
+          if (activeTab !== 'samvad') {
+            handleSelectTab('samvad');
+          }
+        }}
         onToggleNavDock={handleToggleNavDock}
       />
 
-      {/* Main Content Stage — Full edge-to-edge on Home/Watch with zero side gaps */}
+      {/* Main Content Stage — Smooth gentle transition when stepping back */}
       <main
-        className={`mx-auto transition-all duration-200 ${
+        className={`mx-auto transition-all duration-300 ease-out ${
+          isSteppingBack ? 'opacity-60 translate-x-2' : 'opacity-100 translate-x-0'
+        } ${
           activeTab === 'home' || watchingVideo
             ? `w-full max-w-full lg:max-w-7xl px-0 ${
                 uiVisible && navDockOpen
@@ -3170,6 +3280,8 @@ export default function App() {
             )}
             onSignIn={handleSignIn}
             onSwitchToDarshanDhana={() => handleSelectTab('home')}
+            activeSection={samvadSection}
+            onSectionChange={setSamvadSection}
             onToast={showToast}
           />
         ) : activeTab === 'wallpapers' ? (
@@ -3383,6 +3495,54 @@ export default function App() {
         onSnooze={handleSnoozeReminder}
         onMuteSound={handleMuteRingingSound}
       />
+
+      {/* Unified Account, Profile ID, Dual Language & Notifications Sidebar Drawer */}
+      <AppAccountSidebar
+        open={accountSidebarOpen}
+        onClose={() => setAccountSidebarOpen(false)}
+        authUser={
+          authUser
+            ? {
+                uid: authUser.uid,
+                displayName: authUser.displayName,
+                email: authUser.email,
+                photoURL: authUser.photoURL,
+                isAnonymous: authUser.isAnonymous,
+              }
+            : null
+        }
+        activeHandle={userChannels.find((c) => c.id === activeChannelId)?.handle}
+        isSamvadActive={activeTab === 'samvad'}
+        notifEnabled={notifEnabled}
+        notifPermission={notifPermission}
+        onSignIn={handleSignIn}
+        onSignOut={() => void handleSignOut()}
+        onOpenProfile={() => handleSelectTab('profile')}
+        onToggleNotifications={() => void handleToggleNotifications()}
+        onSendTestNotification={handleSendTestNotification}
+        onGoHome={() => handleSelectTab('home')}
+        onOpenSamvad={() => handleSelectTab('samvad')}
+        onToast={showToast}
+      />
+
+      {/* Small Gentle Bottom Back Button (dheere-dheere step-by-step back navigation) */}
+      {canGoBack && (
+        <button
+          type="button"
+          data-interactive="true"
+          onClick={() => handleGoBack(false)}
+          aria-label="Go back gently"
+          title="Dheere Back Jaye (Step Back)"
+          className={`fixed z-40 left-3 flex items-center gap-1 h-9 px-3 rounded-full bg-[#4C0519]/90 hover:bg-[#3A0413] text-white border border-amber-300/60 shadow-[0_6px_18px_rgba(0,0,0,0.28)] backdrop-blur-md text-[11px] font-extrabold active:scale-95 transition-all duration-200 cursor-pointer ${
+            uiVisible && navDockOpen
+              ? 'bottom-[82px] lg:bottom-5 lg:left-60'
+              : 'bottom-4 lg:bottom-5 lg:left-5'
+          }`}
+        >
+          <ArrowLeft className="w-3.5 h-3.5 text-[#FDE047] shrink-0" />
+          <span>Back</span>
+        </button>
+      )}
 
       {/* Hidden Private Owner Access Modal (triggered by 5 taps on DarshanDhana logo) */}
       {ownerUnlockModal}

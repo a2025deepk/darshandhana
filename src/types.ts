@@ -1,5 +1,7 @@
 export type TabId = 'home' | 'samvad' | 'shorts' | 'songs' | 'news' | 'kids' | 'wallpapers' | 'reminders' | 'create' | 'shop' | 'profile' | 'owner';
 
+export type SamvadSectionId = 'chats' | 'updates' | 'moments' | 'cards' | 'rooms' | 'notes' | 'locked';
+
 export type SongMood =
   | 'trending'
   | 'flute'

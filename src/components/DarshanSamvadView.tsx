@@ -48,6 +48,12 @@ import {
 import { checkContentSafety } from '../data/initialData';
 import { auth } from '../firebase';
 import {
+  isSystemNotificationPrefEnabled,
+  sendSystemNotification,
+  UNIFIED_NOTIF_CHANGE_EVENT,
+} from '../services/pushNotifications';
+import { SamvadSectionId } from '../types';
+import {
   auditUploadForCopyright,
   COPYRIGHT_REJECT_BANNER,
   inspectFileForCopyright,
@@ -618,6 +624,8 @@ interface DarshanSamvadViewProps {
   onSignIn: () => void;
   onToast: (msg: string) => void;
   onSwitchToDarshanDhana?: () => void;
+  activeSection?: SamvadSectionId;
+  onSectionChange?: (section: SamvadSectionId) => void;
 }
 
 export function DarshanSamvadView({
@@ -626,6 +634,8 @@ export function DarshanSamvadView({
   onSignIn,
   onToast,
   onSwitchToDarshanDhana,
+  activeSection,
+  onSectionChange,
 }: DarshanSamvadViewProps) {
   const { lang, setLang, t } = useAppLanguage();
 
@@ -639,7 +649,8 @@ export function DarshanSamvadView({
 
   const [state, setState] = useState<SamvadState>(() => loadCachedSamvadState());
   const [loading, setLoading] = useState(true);
-  const [subView, setSubView] = useState<'chat' | 'moments' | 'cards'>('chat');
+  const [internalSection, setInternalSection] = useState<SamvadSectionId>('chats');
+  const currentSection: SamvadSectionId = activeSection ?? internalSection;
   const [activeCircleId, setActiveCircleId] = useState<string>('circle-jharkhand-jobs');
   const [mobileChatOpen, setMobileChatOpen] = useState(false);
 
@@ -814,6 +825,42 @@ export function DarshanSamvadView({
     onToast(t('लॉक्ड चैट्स अनलॉक हो गईं।', 'Locked Chats unlocked.'));
   };
 
+  const selectSection = useCallback(
+    (next: SamvadSectionId) => {
+      setInternalSection(next);
+      onSectionChange?.(next);
+    },
+    [onSectionChange]
+  );
+
+  // Keep Chats/Notes/Locked sub-states aligned whenever user switches Samvad category from bottom bar or top tabs
+  useEffect(() => {
+    if (currentSection === 'notes') {
+      setActiveCircleId(PERSONAL_NOTES_CIRCLE_ID);
+      setMobileChatOpen(true);
+      return;
+    }
+    if (currentSection === 'locked') {
+      setMobileChatOpen(false);
+      if (chatLockPin && !lockedChatsUnlocked) {
+        setPendingLockCircleId(null);
+        setPinInput('');
+        setPinError('');
+        setPinModalOpen(true);
+      } else {
+        setChatFilter('locked');
+      }
+      return;
+    }
+    if (currentSection === 'chats') {
+      setChatFilter((prev) => (prev === 'locked' ? 'all' : prev));
+      setActiveCircleId((prev) =>
+        prev === PERSONAL_NOTES_CIRCLE_ID ? 'circle-jharkhand-jobs' : prev
+      );
+      setMobileChatOpen(false);
+    }
+  }, [currentSection, chatLockPin, lockedChatsUnlocked]);
+
   const handleAddPersonalNote = (e: React.FormEvent) => {
     e.preventDefault();
     const clean = personalNoteDraft.trim();
@@ -855,56 +902,27 @@ export function DarshanSamvadView({
     }
   };
 
-  // Samvad Notification ON / OFF preference (persisted per browser)
-  const [notificationsEnabled, setNotificationsEnabled] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return true;
-    try {
-      const saved = window.localStorage.getItem(SAMVAD_NOTIF_PREF_KEY);
-      return saved === null ? true : saved === 'on';
-    } catch {
-      return true;
-    }
-  });
+  // Unified Notification ON / OFF preference synced with the App Sidebar for BOTH apps
+  const [notificationsEnabled, setNotificationsEnabled] = useState<boolean>(() =>
+    isSystemNotificationPrefEnabled()
+  );
+
+  useEffect(() => {
+    const onUnifiedChange = (ev: Event) => {
+      const customEv = ev as CustomEvent<{ enabled?: boolean }>;
+      if (typeof customEv.detail?.enabled === 'boolean') {
+        setNotificationsEnabled(customEv.detail.enabled);
+      } else {
+        setNotificationsEnabled(isSystemNotificationPrefEnabled());
+      }
+    };
+    window.addEventListener(UNIFIED_NOTIF_CHANGE_EVENT, onUnifiedChange);
+    return () => window.removeEventListener(UNIFIED_NOTIF_CHANGE_EVENT, onUnifiedChange);
+  }, []);
 
   const notifBootstrappedRef = useRef(false);
   const seenMsgIdsRef = useRef<Set<string>>(new Set());
   const seenMomentIdsRef = useRef<Set<string>>(new Set());
-
-  const handleToggleNotifications = useCallback(async () => {
-    const next = !notificationsEnabled;
-    setNotificationsEnabled(next);
-    try {
-      window.localStorage.setItem(SAMVAD_NOTIF_PREF_KEY, next ? 'on' : 'off');
-    } catch {
-      // ignore storage errors
-    }
-
-    if (next) {
-      playSamvadNotifChime();
-      if (typeof window !== 'undefined' && 'Notification' in window) {
-        try {
-          if (window.Notification.permission === 'default') {
-            await window.Notification.requestPermission();
-          }
-        } catch {
-          // iframe or browser blocked permission prompt — in-app toast alerts still work
-        }
-      }
-      onToast(
-        t(
-          'संवाद नोटिफिकेशन ON हो गया! नए मैसेज और 24-घंटे मोमेंट्स की सूचना मिलेगी।',
-          'Samvad Notifications turned ON! You will be alerted for new messages & 24-Hr Moments.'
-        )
-      );
-    } else {
-      onToast(
-        t(
-          'संवाद नोटिफिकेशन OFF कर दिया गया है।',
-          'Samvad Notifications turned OFF.'
-        )
-      );
-    }
-  }, [notificationsEnabled, onToast, t]);
 
   const myHandle = useMemo(
     () => getOrCreatePrivateHandle(authUser?.displayName),
@@ -1129,35 +1147,25 @@ export function DarshanSamvadView({
     const latestMoment = freshMoments[0];
 
     if (latestMsg) {
-      playSamvadNotifChime();
       const preview = (latestMsg.text || latestMsg.pollQuestion || t('नई फोटो/वॉइस नोट', 'New photo/voice note')).slice(0, 70);
       const alertText = `${latestMsg.authorName}: ${preview}`;
-      onToast(t(`नया संवाद संदेश — ${alertText}`, `New Samvad Message — ${alertText}`));
-      if (typeof window !== 'undefined' && 'Notification' in window && window.Notification.permission === 'granted') {
-        try {
-          new window.Notification(t('DarshanSamvad नया संदेश', 'New DarshanSamvad Message'), {
-            body: alertText,
-          });
-        } catch {
-          // ignore
-        }
-      }
+      void sendSystemNotification({
+        title: t('DarshanSamvad नया संदेश', 'New DarshanSamvad Message'),
+        body: alertText,
+        tag: `samvad-msg-${latestMsg.id}`,
+        source: 'samvad',
+      });
     } else if (latestMoment) {
-      playSamvadNotifChime();
       const caption = (latestMoment.caption || t('नया 24-घंटे मोमेंट', 'New 24-Hr Moment')).slice(0, 70);
       const alertText = `${latestMoment.authorName}: ${caption}`;
-      onToast(t(`नया 24-घंटे मोमेंट — ${alertText}`, `New 24-Hr Moment — ${alertText}`));
-      if (typeof window !== 'undefined' && 'Notification' in window && window.Notification.permission === 'granted') {
-        try {
-          new window.Notification(t('DarshanSamvad नया मोमेंट', 'New DarshanSamvad Moment'), {
-            body: alertText,
-          });
-        } catch {
-          // ignore
-        }
-      }
+      void sendSystemNotification({
+        title: t('DarshanSamvad नया मोमेंट', 'New DarshanSamvad Moment'),
+        body: alertText,
+        tag: `samvad-moment-${latestMoment.id}`,
+        source: 'samvad',
+      });
     }
-  }, [loading, state.messages, state.moments, notificationsEnabled, myUid, onToast, t]);
+  }, [loading, state.messages, state.moments, notificationsEnabled, myUid, t]);
 
   useEffect(() => {
     return () => {
@@ -2127,7 +2135,7 @@ export function DarshanSamvadView({
       setMomentPhotoUrl('');
       setMomentPhotoName('');
       setMomentModalOpen(false);
-      setSubView('moments');
+      selectSection('moments');
       emitSamvadSync();
       onToast(
         savedMoment.status === 'pending'
@@ -2464,79 +2472,18 @@ export function DarshanSamvadView({
               <button
                 type="button"
                 onClick={onSwitchToDarshanDhana}
-                className="min-h-[44px] px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#4C0519] to-[#881337] hover:brightness-110 text-[#F5D37A] text-xs font-extrabold flex items-center gap-1.5 shadow-sm whitespace-nowrap cursor-pointer"
+                className="min-h-[42px] px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#4C0519] to-[#881337] hover:brightness-110 text-[#F5D37A] text-xs font-extrabold flex items-center gap-1.5 shadow-sm whitespace-nowrap cursor-pointer"
                 title={t('ऐप 1: DarshanDhana पर वापस जाएं', 'Switch to App 1: DarshanDhana')}
               >
                 <ArrowLeft className="w-4 h-4 shrink-0" />
                 <span>{t('DarshanDhana (ऐप 1)', 'DarshanDhana (App 1)')}</span>
               </button>
             )}
-            {/* Explicit Hindi / English Language Button */}
-            <div
-              role="group"
-              aria-label="Language switch Hindi or English"
-              className="inline-flex items-center p-1 rounded-xl bg-white border border-[#FDA4AF] shadow-xs"
-            >
-              <Globe className="w-4 h-4 text-[#BE123C] mx-1.5 shrink-0" />
-              <button
-                type="button"
-                onClick={() => setLang('hi')}
-                className={`min-h-[36px] px-3 rounded-lg text-xs font-extrabold transition-colors whitespace-nowrap cursor-pointer ${
-                  lang === 'hi'
-                    ? 'bg-[#E11D48] text-white shadow-sm'
-                    : 'text-[#881337] hover:bg-[#FFE4E8]'
-                }`}
-              >
-                हिंदी
-              </button>
-              <button
-                type="button"
-                onClick={() => setLang('en')}
-                className={`min-h-[36px] px-3 rounded-lg text-xs font-extrabold transition-colors whitespace-nowrap cursor-pointer ${
-                  lang === 'en'
-                    ? 'bg-[#E11D48] text-white shadow-sm'
-                    : 'text-[#881337] hover:bg-[#FFE4E8]'
-                }`}
-              >
-                English
-              </button>
-            </div>
-
-            <button
-              type="button"
-              role="switch"
-              aria-checked={notificationsEnabled}
-              onClick={() => void handleToggleNotifications()}
-              className={`min-h-[44px] px-3.5 py-2 rounded-xl border text-xs font-extrabold flex items-center gap-2 whitespace-nowrap transition-colors cursor-pointer ${
-                notificationsEnabled
-                  ? 'bg-emerald-50 hover:bg-emerald-100 border-emerald-300 text-emerald-900'
-                  : 'bg-white hover:bg-[#FFE4E8] border-[#FDA4AF] text-[#881337]'
-              }`}
-              title={t('संवाद नोटिफिकेशन ON / OFF करें', 'Toggle Samvad Notifications ON / OFF')}
-            >
-              {notificationsEnabled ? (
-                <Bell className="w-4 h-4 text-emerald-700 shrink-0" />
-              ) : (
-                <BellOff className="w-4 h-4 text-[#9F1239] shrink-0" />
-              )}
-              <span>
-                {notificationsEnabled
-                  ? t('नोटिफिकेशन ON', 'Notifications ON')
-                  : t('नोटिफिकेशन OFF', 'Notifications OFF')}
-              </span>
-              <span
-                className={`inline-flex items-center w-8 h-4.5 rounded-full p-0.5 transition-colors ${
-                  notificationsEnabled ? 'bg-emerald-600 justify-end' : 'bg-[#FDA4AF] justify-start'
-                }`}
-              >
-                <span className="w-3.5 h-3.5 rounded-full bg-white shadow-sm" />
-              </span>
-            </button>
 
             <button
               type="button"
               onClick={() => setSafetyRulesModalOpen(true)}
-              className="min-h-[44px] px-3.5 py-2 rounded-xl bg-white hover:bg-[#FFE4E8] border border-[#FDA4AF] text-[#4C0519] text-xs font-extrabold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+              className="min-h-[42px] px-3.5 py-2 rounded-xl bg-white hover:bg-[#FFE4E8] border border-[#FDA4AF] text-[#4C0519] text-xs font-extrabold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
             >
               <ShieldAlert className="w-4 h-4 text-[#BE123C] shrink-0" />
               <span>{t('सुरक्षा नियम', 'Safety Rules')}</span>
@@ -2568,41 +2515,61 @@ export function DarshanSamvadView({
           </div>
         </div>
 
-        {/* Clean Segmented Workspace Navigation */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#FECDD3]">
-          <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[#FFE4E8] border border-[#FECDD3]">
+        {/* Clean Segmented Samvad Category Strip (synced with bottom bar & desktop rail) */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-3 border-t border-[#FECDD3]">
+          <div className="flex items-center gap-1 p-1 rounded-xl bg-[#FFE4E8] border border-[#FECDD3] overflow-x-auto no-scrollbar">
             {(
               [
                 {
-                  id: 'chat',
+                  id: 'chats',
                   label: t('चैट्स', 'Chats'),
                   icon: MessageCircleHeart,
                 },
                 {
-                  id: 'moments',
-                  label: t(
-                    `अपडेट्स व मोमेंट्स (${approvedMoments.length})`,
-                    `Updates & Moments (${approvedMoments.length})`
-                  ),
+                  id: 'updates',
+                  label: t('अपडेट्स व चैनल', 'Updates'),
                   icon: Megaphone,
+                },
+                {
+                  id: 'moments',
+                  label: t(`मोमेंट्स (${approvedMoments.length})`, `Moments (${approvedMoments.length})`),
+                  icon: Sparkles,
                 },
                 {
                   id: 'cards',
                   label: t('रॉयल कार्ड्स (60)', 'Royal Cards (60)'),
                   icon: Crown,
                 },
+                {
+                  id: 'rooms',
+                  label: t('सीक्रेट रूम', 'Secret Rooms'),
+                  icon: KeyRound,
+                },
+                {
+                  id: 'notes',
+                  label: t('सेव्ड नोट्स', 'Saved Notes'),
+                  icon: BookmarkCheck,
+                },
+                {
+                  id: 'locked',
+                  label:
+                    lockedChatIds.length > 0
+                      ? `${t('लॉक्ड', 'Locked')} (${lockedChatIds.length})`
+                      : t('लॉक्ड चैट्स', 'Locked'),
+                  icon: Lock,
+                },
               ] as const
             ).map((tab) => {
               const Icon = tab.icon;
-              const active = subView === tab.id;
+              const active = currentSection === tab.id;
               return (
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() => setSubView(tab.id)}
-                  className={`min-h-[40px] px-3.5 py-2 rounded-lg text-xs font-extrabold flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
+                  onClick={() => selectSection(tab.id)}
+                  className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-extrabold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     active
-                      ? 'bg-[#4C0519] text-white shadow-sm'
+                      ? 'bg-emerald-700 text-white shadow-sm'
                       : 'text-[#881337] hover:text-[#4C0519]'
                   }`}
                 >
@@ -2613,7 +2580,7 @@ export function DarshanSamvadView({
             })}
           </div>
 
-          <div className="flex items-center gap-2 text-xs font-bold text-[#881337]">
+          <div className="flex items-center gap-2 text-xs font-bold text-[#881337] shrink-0">
             <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
             <span>
               {isAdminUser
@@ -2622,15 +2589,16 @@ export function DarshanSamvadView({
                     'Admin Verified: Your Moments & Posts publish instantly'
                   )
                 : t(
-                    'वेरिफाइड लॉगिन + ऑटो इलीगल/कॉपीराइट ब्लॉक + रिपोर्ट सिस्टम चालू',
-                    'Verified Login + Auto Illegal/Copyright Block + Report Shield Active'
+                    'वेरिफाइड लॉगिन + ऑटो इलीगल/कॉपीराइट ब्लॉक चालू',
+                    'Verified Login + Auto Illegal/Copyright Shield Active'
                   )}
             </span>
           </div>
         </div>
       </section>
 
-      {/* 24-Hr Original Moments Strip */}
+      {/* 24-Hr Original Moments Quick Strip (shown only in Chats view so every category stays clean!) */}
+      {currentSection === 'chats' && (
       <section className="space-y-2.5">
         <div className="flex items-center justify-between px-1">
           <h2 className="font-display text-sm sm:text-base font-extrabold text-[#4C0519]">
@@ -2717,9 +2685,43 @@ export function DarshanSamvadView({
           </div>
         )}
       </section>
+      )}
 
-      {/* VIEW 1: CIRCLES & PRIVATE SECRET ROOMS CHAT WORKSPACE */}
-      {subView === 'chat' && (
+      {/* VIEW 1: CHATS, PERSONAL SAVED NOTES & PIN-LOCKED CHATS */}
+      {(currentSection === 'chats' ||
+        currentSection === 'notes' ||
+        currentSection === 'locked') &&
+        (currentSection === 'locked' && chatLockPin && !lockedChatsUnlocked ? (
+          <section className="rounded-3xl bg-[#FFF5F7]/95 border border-[#FECDD3] p-8 text-center space-y-4 max-w-lg mx-auto">
+            <span className="w-14 h-14 mx-auto rounded-2xl bg-[#4C0519] text-[#FDE047] flex items-center justify-center shadow-md">
+              <Lock className="w-7 h-7" />
+            </span>
+            <div className="space-y-1">
+              <h2 className="font-display text-lg font-extrabold text-[#4C0519]">
+                {t('लॉक्ड चैट्स PIN से सुरक्षित हैं', 'Locked Chats are PIN Protected')}
+              </h2>
+              <p className="text-xs text-[#881337]">
+                {t(
+                  'अपनी प्राइवेट लॉक्ड चैट्स देखने के लिए अपना 4-अंकों का PIN दर्ज करें।',
+                  'Enter your 4-digit private PIN to view your locked chats.'
+                )}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setPendingLockCircleId(null);
+                setPinInput('');
+                setPinError('');
+                setPinModalOpen(true);
+              }}
+              className="min-h-[44px] px-5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold inline-flex items-center gap-2 cursor-pointer shadow-sm"
+            >
+              <Unlock className="w-4 h-4" />
+              <span>{t('4-अंकों का PIN डालकर अनलॉक करें', 'Enter 4-Digit PIN to Unlock')}</span>
+            </button>
+          </section>
+        ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
           {/* LEFT COLUMN: Circles Directory & Secret Room Join */}
           <aside
@@ -3902,11 +3904,208 @@ export function DarshanSamvadView({
             ) : null}
           </section>
         </div>
+        ))}
+
+      {/* VIEW 2: DEDICATED SECRET ROOMS & CREATE CIRCLE HUB */}
+      {currentSection === 'rooms' && (
+        <section className="rounded-3xl bg-[#FFF5F7]/95 border border-[#FECDD3] p-5 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-display text-lg font-extrabold text-[#4C0519] flex items-center gap-2">
+                <KeyRound className="w-5 h-5 text-emerald-700" />
+                <span>{t('प्राइवेट सीक्रेट रूम्स व सर्किल्स', 'Private Secret Rooms & Circles')}</span>
+              </h2>
+              <p className="text-xs text-[#881337] mt-0.5">
+                {t(
+                  '6-अंकों के कोड से किसी प्राइवेट रूम में जुड़ें या अपना नया प्राइवेट / पब्लिक चैट सर्किल बनाएं।',
+                  'Join a private secret room with a 6-digit code or create your own private secret room / public circle.'
+                )}
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={isBannedUser}
+              onClick={() => {
+                if (!isVerifiedMember) {
+                  onSignIn();
+                  return;
+                }
+                setCreateCircleOpen((v) => !v);
+              }}
+              className="min-h-[42px] px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>{t('नया रूम / सर्किल बनाएं', 'Create Room / Circle')}</span>
+            </button>
+          </div>
+
+          {/* Join by 6-Digit Secret Code */}
+          <form onSubmit={handleJoinSecretRoom} className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+            <div className="relative flex-1">
+              <KeyRound className="w-4 h-4 text-[#9F1239] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                value={joinCodeInput}
+                onChange={(e) => setJoinCodeInput(e.target.value.replace(/\D/g, ''))}
+                placeholder={t('6-अंकों का प्राइवेट सीक्रेट रूम कोड डालें...', 'Enter 6-digit private secret room code...')}
+                className="w-full h-11 pl-10 pr-3 rounded-xl bg-white border border-[#FDA4AF] text-xs font-mono-num text-[#4C0519]"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={isBannedUser}
+              className="h-11 px-5 rounded-xl bg-[#4C0519] hover:bg-[#3A0413] disabled:opacity-50 text-white text-xs font-extrabold whitespace-nowrap cursor-pointer"
+            >
+              {t('सीक्रेट रूम में जुड़ें', 'Join Secret Room')}
+            </button>
+          </form>
+
+          {/* Create Circle / Private Secret Room Form */}
+          {createCircleOpen && isVerifiedMember && !isBannedUser && (
+            <form
+              onSubmit={handleCreateCircle}
+              className="rounded-2xl bg-white border border-[#FDA4AF] p-4 space-y-3"
+            >
+              <div className="flex items-center justify-between">
+                <span className="font-display text-xs sm:text-sm font-extrabold text-[#4C0519]">
+                  {t('नया सर्किल या प्राइवेट सीक्रेट रूम बनाएं', 'Create New Circle or Private Secret Room')}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setCreateCircleOpen(false)}
+                  className="w-7 h-7 rounded-lg bg-[#FFE4E8] text-[#881337] flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <input
+                  type="text"
+                  value={newCircleName}
+                  onChange={(e) => setNewCircleName(e.target.value)}
+                  placeholder={t('रूम या सर्किल का नाम...', 'Room or Circle name...')}
+                  className="w-full h-10 px-3 rounded-xl bg-[#FFF5F7] border border-[#FECDD3] text-xs text-[#4C0519]"
+                />
+                <input
+                  type="text"
+                  value={newCircleTopic}
+                  onChange={(e) => setNewCircleTopic(e.target.value)}
+                  placeholder={t('विषय (जैसे: परिवार, दोस्त, लोकल ग्रुप)...', 'Topic (e.g. Family, Friends, Local Group)...')}
+                  className="w-full h-10 px-3 rounded-xl bg-[#FFF5F7] border border-[#FECDD3] text-xs text-[#4C0519]"
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setNewCirclePrivate(true)}
+                  className={`flex-1 h-9 rounded-xl text-xs font-extrabold cursor-pointer border ${
+                    newCirclePrivate
+                      ? 'bg-[#4C0519] text-white border-[#4C0519]'
+                      : 'bg-white text-[#881337] border-[#FECDD3]'
+                  }`}
+                >
+                  {t('🔒 प्राइवेट सीक्रेट रूम (6-डिजिट कोड)', '🔒 Private Secret Room (6-Digit Code)')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setNewCirclePrivate(false)}
+                  className={`flex-1 h-9 rounded-xl text-xs font-extrabold cursor-pointer border ${
+                    !newCirclePrivate
+                      ? 'bg-[#4C0519] text-white border-[#4C0519]'
+                      : 'bg-white text-[#881337] border-[#FECDD3]'
+                  }`}
+                >
+                  {t('🌐 पब्लिक सर्किल', '🌐 Public Circle')}
+                </button>
+              </div>
+              {!acceptedTerms && (
+                <label className="flex items-start gap-2 rounded-xl bg-amber-50 border border-amber-300 p-2.5 text-[11px] font-bold text-amber-950 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={acceptedTerms}
+                    onChange={(e) => handleToggleAcceptTerms(e.target.checked)}
+                    className="mt-0.5 w-4 h-4 accent-[#BE123C] shrink-0"
+                  />
+                  <span>
+                    {t(
+                      'मैं मानता हूँ कि इस रूम और मेरी पोस्ट की पूरी कानूनी ज़िम्मेदारी मेरी अपनी है।',
+                      'I accept full legal responsibility for this room & my posts.'
+                    )}
+                  </span>
+                </label>
+              )}
+              {circleError && <p className="text-xs font-bold text-red-700">{circleError}</p>}
+              <button
+                type="submit"
+                className="w-full h-10 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold cursor-pointer"
+              >
+                {newCirclePrivate
+                  ? t('प्राइवेट सीक्रेट रूम बनाएं', 'Create Private Secret Room')
+                  : t('पब्लिक सर्किल बनाएं', 'Create Public Circle')}
+              </button>
+            </form>
+          )}
+
+          {/* Grid of Active Secret Rooms & Public Circles */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {visibleCircles.map((circle) => (
+              <button
+                key={circle.id}
+                type="button"
+                onClick={() => {
+                  setActiveCircleId(circle.id);
+                  markCircleRead(circle.id);
+                  setMobileChatOpen(true);
+                  selectSection('chats');
+                }}
+                className="rounded-2xl bg-white border border-[#FECDD3] hover:border-emerald-500 p-4 text-left transition-all shadow-xs cursor-pointer flex items-start gap-3"
+              >
+                <span
+                  className="w-11 h-11 rounded-xl text-white font-display text-xs font-extrabold flex items-center justify-center shrink-0"
+                  style={{ backgroundColor: circle.accentColor }}
+                >
+                  {circle.isPrivate ? <Lock className="w-4 h-4" /> : circle.name.slice(0, 2).toUpperCase()}
+                </span>
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="font-display text-sm font-extrabold text-[#4C0519] truncate">
+                    {getCircleName(circle)}
+                  </div>
+                  <p className="text-[11px] text-[#881337] line-clamp-2">{getCircleTopic(circle)}</p>
+                  <div className="flex items-center gap-2 text-[10px] font-bold">
+                    {circle.isPrivate ? (
+                      <span className="px-2 py-0.5 rounded-lg bg-amber-100 text-amber-900 font-mono-num">
+                        {t('कोड:', 'Code:')} {circle.joinCode}
+                      </span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-800">
+                        {circle.memberCount.toLocaleString('en-IN')} {t('सदस्य', 'members')}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </button>
+            ))}
+          </div>
+        </section>
       )}
 
-      {/* VIEW 2: UPDATES, CHANNELS & 24-HR MOMENTS GALLERY */}
-      {subView === 'moments' && (
-        <div className="space-y-4">
+      {/* VIEW 3: DEDICATED BROADCAST UPDATES & CHANNELS */}
+      {currentSection === 'updates' && (
+        <SamvadUpdatesChannelsPanel
+          isVerifiedMember={isVerifiedMember}
+          isAdminUser={isAdminUser}
+          isBannedUser={isBannedUser}
+          myUid={myUid}
+          myName={myName}
+          onSignIn={onSignIn}
+          onToast={onToast}
+        />
+      )}
+
+      {/* VIEW 4: DEDICATED 24-HR ORIGINAL MOMENTS GALLERY */}
+      {currentSection === 'moments' && (
         <section className="rounded-3xl bg-[#FFF5F7]/95 border border-[#FECDD3] p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -4046,20 +4245,10 @@ export function DarshanSamvadView({
             ))}
           </div>
         </section>
-
-        <SamvadUpdatesChannelsPanel
-          isVerifiedMember={isVerifiedMember}
-          isAdminUser={isAdminUser}
-          isBannedUser={isBannedUser}
-          myUid={myUid}
-          myName={myName}
-          onSignIn={onSignIn}
-          onToast={onToast}
-        />
-        </div>
       )}
 
-      {subView === 'cards' && (
+      {/* VIEW 5: PUBLIC ROYAL CARDS GALLERY (60 CARDS) */}
+      {currentSection === 'cards' && (
         <SamvadRoyalCardsGallery
           onToast={onToast}
           onShareCardToMoment={(cardDataUrl, caption) => {

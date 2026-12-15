@@ -1,34 +1,110 @@
-// Real Outside-the-App Phone & Browser System Notifications via Service Worker + Notification API
+// Unified Mobile-Safe Notifications for BOTH DarshanDhana & DarshanSamvad
+// Combines instant In-App Mobile Banner + Gentle Audio Chime with optional OS-level Service Worker Notifications
+
+import darshanDualAppLogo from '../assets/images/darshan_dual_app_logo_1797351566415.jpg';
 
 export type SystemNotifPermission = 'granted' | 'denied' | 'default' | 'unsupported';
 
-const APP_LOGO_URL = '/assets/aistudio/Screenshot_20261210_132047_f9f792fb.jpg';
 const PREF_STORAGE_KEY = 'darshandhana_sys_notif_enabled_v1';
+const SAMVAD_NOTIF_MIRROR_KEY = 'darshandhana_samvad_notif_enabled_v1';
+export const UNIFIED_NOTIF_CHANGE_EVENT = 'darshandhana_unified_notif_changed';
+export const IN_APP_NOTIF_BANNER_EVENT = 'darshandhana_in_app_notif_banner';
 
 let swRegPromise: Promise<ServiceWorkerRegistration | null> | null = null;
 const recentTagTimestamps = new Map<string, number>();
+
+export interface InAppBannerAlert {
+  id: string;
+  title: string;
+  body: string;
+  source?: 'darshandhana' | 'samvad';
+}
 
 export function getSystemNotificationPermission(): SystemNotifPermission {
   if (typeof window === 'undefined' || !('Notification' in window)) {
     return 'unsupported';
   }
-  return Notification.permission as SystemNotifPermission;
+  try {
+    return Notification.permission as SystemNotifPermission;
+  } catch {
+    return 'unsupported';
+  }
 }
 
 export function isSystemNotificationPrefEnabled(): boolean {
+  if (typeof window === 'undefined') return true;
   try {
     const raw = window.localStorage.getItem(PREF_STORAGE_KEY);
-    return raw === null ? true : raw === '1';
+    if (raw === '0' || raw === 'off') return false;
+    if (raw === '1' || raw === 'on') return true;
+    const mirror = window.localStorage.getItem(SAMVAD_NOTIF_MIRROR_KEY);
+    if (mirror === 'off' || mirror === '0') return false;
+    return true;
   } catch {
     return true;
   }
 }
 
 export function setSystemNotificationPrefEnabled(enabled: boolean): void {
+  if (typeof window === 'undefined') return;
   try {
     window.localStorage.setItem(PREF_STORAGE_KEY, enabled ? '1' : '0');
+    window.localStorage.setItem(SAMVAD_NOTIF_MIRROR_KEY, enabled ? 'on' : 'off');
+    window.dispatchEvent(
+      new CustomEvent(UNIFIED_NOTIF_CHANGE_EVENT, { detail: { enabled } })
+    );
   } catch {
     // Ignore storage errors
+  }
+}
+
+export function playGentleNotificationChime(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(660, ctx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.14);
+    gain.gain.setValueAtTime(0.001, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.08, ctx.currentTime + 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.24);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.25);
+    window.setTimeout(() => {
+      void ctx.close().catch(() => {});
+    }, 350);
+  } catch {
+    // Ignore blocked audio context
+  }
+}
+
+export function dispatchInAppNotificationBanner(
+  title: string,
+  body: string,
+  source: 'darshandhana' | 'samvad' = 'darshandhana'
+): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.dispatchEvent(
+      new CustomEvent<InAppBannerAlert>(IN_APP_NOTIF_BANNER_EVENT, {
+        detail: {
+          id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          title,
+          body,
+          source,
+        },
+      })
+    );
+  } catch {
+    // Ignore event dispatch errors
   }
 }
 
@@ -53,20 +129,16 @@ export async function requestSystemNotificationPermission(): Promise<{
     return { permission: 'unsupported', registered: false };
   }
 
-  let permission = Notification.permission as SystemNotifPermission;
+  let permission = getSystemNotificationPermission();
   if (permission === 'default') {
     try {
       permission = (await Notification.requestPermission()) as SystemNotifPermission;
     } catch {
-      permission = Notification.permission as SystemNotifPermission;
+      permission = getSystemNotificationPermission();
     }
   }
 
   const reg = await registerNotificationServiceWorker();
-  if (permission === 'granted') {
-    setSystemNotificationPrefEnabled(true);
-  }
-
   return {
     permission,
     registered: Boolean(reg),
@@ -83,15 +155,14 @@ export interface SystemNotificationPayload {
   requireInteraction?: boolean;
   vibrate?: number[];
   reminderId?: string;
+  source?: 'darshandhana' | 'samvad';
+  silentInApp?: boolean;
 }
 
 export async function sendSystemNotification(
   payload: SystemNotificationPayload
 ): Promise<boolean> {
-  if (typeof window === 'undefined' || !('Notification' in window)) {
-    return false;
-  }
-  if (Notification.permission !== 'granted') {
+  if (typeof window === 'undefined') {
     return false;
   }
   if (!payload.force && !isSystemNotificationPrefEnabled()) {
@@ -102,7 +173,7 @@ export async function sendSystemNotification(
   const dedupeKey = payload.tag || `${payload.title}::${payload.body}`;
   const now = Date.now();
   const prevTs = recentTagTimestamps.get(dedupeKey) ?? 0;
-  if (!payload.force && now - prevTs < 5000) {
+  if (!payload.force && now - prevTs < 4000) {
     return false;
   }
   recentTagTimestamps.set(dedupeKey, now);
@@ -110,6 +181,21 @@ export async function sendSystemNotification(
     for (const [k, ts] of recentTagTimestamps.entries()) {
       if (now - ts > 15000) recentTagTimestamps.delete(k);
     }
+  }
+
+  // 1. Always fire reliable Mobile-Safe In-App Notification Banner + Gentle Chime!
+  if (!payload.silentInApp) {
+    playGentleNotificationChime();
+    dispatchInAppNotificationBanner(
+      payload.title,
+      payload.body,
+      payload.source ?? 'darshandhana'
+    );
+  }
+
+  // 2. Also fire Phone / OS System Notification when browser permission is granted
+  if (!('Notification' in window) || getSystemNotificationPermission() !== 'granted') {
+    return true;
   }
 
   const safeImage =
@@ -127,8 +213,8 @@ export async function sendSystemNotification(
     actions?: Array<{ action: string; title: string }>;
   } = {
     body: payload.body,
-    icon: APP_LOGO_URL,
-    badge: APP_LOGO_URL,
+    icon: darshanDualAppLogo,
+    badge: darshanDualAppLogo,
     tag: payload.tag || 'darshandhana-alert',
     renotify: true,
     requireInteraction: Boolean(payload.requireInteraction),
@@ -148,7 +234,6 @@ export async function sendSystemNotification(
     notifOptions.image = safeImage;
   }
 
-  // 1. Prefer Service Worker showNotification — works in Android Chrome notification shade outside the app!
   try {
     if ('serviceWorker' in navigator) {
       const reg =
@@ -167,11 +252,10 @@ export async function sendSystemNotification(
     // Fall through to window Notification fallback
   }
 
-  // 2. Desktop browser fallback
   try {
     const n = new Notification(payload.title, {
       body: payload.body,
-      icon: APP_LOGO_URL,
+      icon: darshanDualAppLogo,
       tag: payload.tag || 'darshandhana-alert',
       requireInteraction: Boolean(payload.requireInteraction),
     });
@@ -181,7 +265,7 @@ export async function sendSystemNotification(
     };
     return true;
   } catch {
-    return false;
+    return true;
   }
 }
 
@@ -209,4 +293,3 @@ export async function syncRemindersWithServiceWorker(
     // Ignore SW sync errors
   }
 }
-

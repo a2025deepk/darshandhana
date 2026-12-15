@@ -1,4 +1,4 @@
-import { Bell, BellOff, BellRing, LogIn, MessageCircleHeart, PlaySquare, RefreshCw, Search, X } from 'lucide-react';
+import { Menu, MessageCircleHeart, PlaySquare, RefreshCw, Search, X } from 'lucide-react';
 import { useRef, useState } from 'react';
 import darshanDualAppLogo from '../assets/images/darshan_dual_app_logo_1797351566415.jpg';
 import { useAppLanguage } from '../context/LanguageContext';
@@ -24,6 +24,7 @@ interface TopBarProps {
   authUser: TopBarUser | null;
   onSignIn: () => void;
   onOpenProfile: () => void;
+  onOpenAccountSidebar: () => void;
   onSearchChange: (q: string) => void;
   onSearchSubmit?: (q: string) => void;
   onOpenWeather: () => void;
@@ -45,8 +46,7 @@ export function TopBar({
   isWeatherLoading = false,
   searchQuery,
   authUser,
-  onSignIn,
-  onOpenProfile,
+  onOpenAccountSidebar,
   onSearchChange,
   onSearchSubmit,
   onOpenWeather,
@@ -54,11 +54,9 @@ export function TopBar({
   onGoHome,
   onOpenSamvad,
   isSamvadActive = false,
-  notifPermission = 'default',
   notifEnabled = false,
-  onToggleNotifications,
 }: TopBarProps) {
-  const { lang, setLang, t } = useAppLanguage();
+  const { t } = useAppLanguage();
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const logoTapRef = useRef<{ count: number; lastTap: number }>({ count: 0, lastTap: 0 });
 
@@ -84,14 +82,14 @@ export function TopBar({
   return (
     <header
       aria-hidden={!uiVisible}
-      className={`fixed top-0 left-0 right-0 z-40 px-3 pt-2.5 sm:px-6 transition-all duration-200 ease-out ${
+      className={`fixed top-0 left-0 right-0 z-40 px-2.5 pt-2.5 sm:px-6 transition-all duration-200 ease-out ${
         uiVisible
           ? 'opacity-100 translate-y-0 pointer-events-auto'
           : 'opacity-0 -translate-y-full pointer-events-none'
       }`}
     >
       <div
-        className="mx-auto max-w-7xl rounded-2xl backdrop-blur-md shadow-[0_8px_24px_rgba(0,0,0,0.12)] border border-black/10 px-2.5 sm:px-5 py-2 flex items-center justify-between gap-1.5 sm:gap-2.5 transition-colors duration-300"
+        className="mx-auto max-w-7xl rounded-2xl backdrop-blur-md shadow-[0_8px_24px_rgba(0,0,0,0.12)] border border-black/10 px-2.5 sm:px-4 py-2 flex items-center justify-between gap-1.5 sm:gap-2.5 transition-colors duration-300"
         style={{ backgroundColor: 'color-mix(in srgb, var(--dd-surface, #FFF3F5) 95%, transparent)' }}
       >
         {/* Brand Wordmark */}
@@ -101,10 +99,8 @@ export function TopBar({
             onClick={handleBrandClick}
             className="flex items-center gap-1.5 sm:gap-2 min-h-[38px] shrink-0 text-left focus-visible:outline-2 focus-visible:outline-[#BE123C] rounded-xl pr-0.5 cursor-pointer"
           >
-            {/* 100% Original 2-in-1 Dual-App Logo (DarshanDhana + DarshanSamvad) */}
-            <span
-              className="w-8 h-8 sm:w-10 sm:h-10 rounded-full overflow-hidden bg-[#1a0208] ring-2 ring-amber-400/90 shadow-sm shrink-0 flex items-center justify-center"
-            >
+            {/* 100% Original 2-in-1 Dual-App Logo */}
+            <span className="w-8 h-8 sm:w-10 sm:h-10 rounded-full overflow-hidden bg-[#1a0208] ring-2 ring-amber-400/90 shadow-sm shrink-0 flex items-center justify-center">
               <img
                 src={darshanDualAppLogo}
                 alt="DarshanDhana & DarshanSamvad 2-in-1 Logo"
@@ -125,27 +121,28 @@ export function TopBar({
           </button>
         ) : null}
 
-        {/* Search Input Form (Live YouTube + App Search!) */}
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            const q = searchQuery.trim();
-            if (q) {
-              onSearchSubmit?.(q);
-            }
-          }}
-          className={`${
-            mobileSearchOpen ? 'flex flex-1 gap-1.5' : 'hidden md:flex flex-1 max-w-md gap-1.5'
-          } items-center`}
-        >
-          <div className="relative flex-1 flex items-center">
-            <Search className="w-4 h-4 text-[#9F1239] absolute left-3 pointer-events-none" />
-            <input
-              type="search"
-              enterKeyHint="search"
-              autoFocus={mobileSearchOpen}
-              value={searchQuery}
-              onChange={(e) => onSearchChange(e.target.value)}
+        {/* Search Input Form (DarshanDhana Live Search) */}
+        {!isSamvadActive && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const q = searchQuery.trim();
+              if (q) {
+                onSearchSubmit?.(q);
+              }
+            }}
+            className={`${
+              mobileSearchOpen ? 'flex flex-1 gap-1.5' : 'hidden md:flex flex-1 max-w-md gap-1.5'
+            } items-center`}
+          >
+            <div className="relative flex-1 flex items-center">
+              <Search className="w-4 h-4 text-[#9F1239] absolute left-3 pointer-events-none" />
+              <input
+                type="search"
+                enterKeyHint="search"
+                autoFocus={mobileSearchOpen}
+                value={searchQuery}
+                onChange={(e) => onSearchChange(e.target.value)}
                 placeholder={t(
                   'कॉपीराइट-फ्री वीडियो, संगीत, शायरी या न्यूज़ खोजें...',
                   'Search copyright-free videos, music, shayari, news...'
@@ -173,89 +170,59 @@ export function TopBar({
               {t('खोजें', 'Search')}
             </button>
           </form>
+        )}
 
-          {/* Right Controls: Hindi/EN Toggle, Samvad, Search (mobile), Manual Weather, Google Login */}
-          {!mobileSearchOpen && (
-            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-              {/* Dual Language Toggle Button: हिंदी / EN */}
+        {/* Right Controls: Clean 2-in-1 Switcher + Search (Home mobile) + Weather (Home) + Unified Account Sidebar Trigger */}
+        {!mobileSearchOpen && (
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onOpenSamvad && (
               <div
                 role="group"
-                aria-label="Switch app language between Hindi and English"
+                aria-label={t('2-इन-1 ऐप स्विचर', '2-in-1 Dual App Switcher')}
                 className="inline-flex items-center p-0.5 rounded-xl bg-[#FFE4E8] border border-[#FDA4AF] shrink-0"
               >
                 <button
                   type="button"
-                  onClick={() => setLang('hi')}
-                  className={`min-h-[30px] sm:min-h-[34px] px-1.5 sm:px-2.5 rounded-lg text-[10px] sm:text-xs font-extrabold transition-colors whitespace-nowrap cursor-pointer ${
-                    lang === 'hi'
-                      ? 'bg-[#4C0519] text-white shadow-sm'
+                  onClick={onGoHome}
+                  title={t('ऐप 1: दर्शनधना', 'App 1: DarshanDhana')}
+                  className={`flex items-center justify-center gap-1 min-h-[32px] sm:min-h-[34px] px-2 sm:px-2.5 rounded-lg text-[10px] sm:text-xs font-extrabold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    !isSamvadActive
+                      ? 'bg-[#E11D48] text-white shadow-sm'
                       : 'text-[#881337] hover:text-[#4C0519]'
                   }`}
                 >
-                  हिंदी
+                  <PlaySquare className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden sm:inline">{t('दर्शन', 'Darshan')}</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => setLang('en')}
-                  className={`min-h-[30px] sm:min-h-[34px] px-1.5 sm:px-2.5 rounded-lg text-[10px] sm:text-xs font-extrabold transition-colors whitespace-nowrap cursor-pointer ${
-                    lang === 'en'
-                      ? 'bg-[#4C0519] text-white shadow-sm'
-                      : 'text-[#881337] hover:text-[#4C0519]'
+                  onClick={onOpenSamvad}
+                  title={t('ऐप 2: दर्शनसंवाद', 'App 2: DarshanSamvad')}
+                  className={`flex items-center justify-center gap-1 min-h-[32px] sm:min-h-[34px] px-2 sm:px-2.5 rounded-lg text-[10px] sm:text-xs font-extrabold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    isSamvadActive
+                      ? 'bg-emerald-700 text-white shadow-sm'
+                      : 'text-[#065F46] hover:bg-emerald-50'
                   }`}
                 >
-                  EN
+                  <MessageCircleHeart className="w-3.5 h-3.5 shrink-0" />
+                  <span>{t('संवाद', 'Samvad')}</span>
                 </button>
               </div>
+            )}
 
-              {onOpenSamvad && (
-                <div
-                  role="group"
-                  aria-label={t('2-इन-1 ऐप स्विचर', '2-in-1 Dual App Switcher')}
-                  className="inline-flex items-center p-0.5 rounded-xl bg-[#FFE4E8] border border-[#FDA4AF] shrink-0"
-                >
-                  <button
-                    type="button"
-                    onClick={onGoHome}
-                    title={t('ऐप 1: दर्शनधना — वीडियो, न्यूज़, शॉप, रिमाइंडर', 'App 1: DarshanDhana — Videos, News, Shop, Reminders')}
-                    className={`flex items-center justify-center gap-1 min-h-[30px] sm:min-h-[34px] px-2 sm:px-2.5 rounded-lg text-[10px] sm:text-xs font-extrabold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      !isSamvadActive
-                        ? 'bg-[#E11D48] text-white shadow-sm'
-                        : 'text-[#881337] hover:text-[#4C0519]'
-                    }`}
-                  >
-                    <PlaySquare className="w-3.5 h-3.5 shrink-0" />
-                    <span className="hidden sm:inline">{t('दर्शन', 'Darshan')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onOpenSamvad}
-                    title={t(
-                      'ऐप 2: दर्शनसंवाद — सुरक्षित चैट, अपडेट्स, चैनल्स, 24-Hr मोमेंट्स और रॉयल कार्ड्स',
-                      'App 2: DarshanSamvad — Safe Chats, Updates, Channels, 24-Hr Moments & Royal Cards'
-                    )}
-                    className={`flex items-center justify-center gap-1 min-h-[30px] sm:min-h-[34px] px-2 sm:px-2.5 rounded-lg text-[10px] sm:text-xs font-extrabold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      isSamvadActive
-                        ? 'bg-emerald-700 text-white shadow-sm'
-                        : 'text-[#065F46] hover:bg-emerald-50'
-                    }`}
-                  >
-                    <MessageCircleHeart className="w-3.5 h-3.5 shrink-0" />
-                    <span>{t('संवाद', 'Samvad')}</span>
-                  </button>
-                </div>
-              )}
+            {!isSamvadActive && (
+              <button
+                type="button"
+                onClick={() => setMobileSearchOpen(true)}
+                aria-label="Search videos"
+                style={{ color: 'var(--dd-text, #4C0519)' }}
+                className="md:hidden w-8 h-8 flex items-center justify-center rounded-xl hover:bg-white/20 transition-colors cursor-pointer shrink-0"
+              >
+                <Search className="w-4 h-4" />
+              </button>
+            )}
 
-            <button
-              type="button"
-              onClick={() => setMobileSearchOpen(true)}
-              aria-label="Search videos"
-              style={{ color: 'var(--dd-text, #FFF1F2)' }}
-              className="md:hidden w-8 h-8 flex items-center justify-center rounded-xl hover:bg-white/15 transition-colors cursor-pointer shrink-0"
-            >
-              <Search className="w-4 h-4" />
-            </button>
-
-            {/* Live City Weather Widget */}
+            {/* Live City Weather Widget (hidden on narrow mobile when inside Samvad to keep header spotless) */}
             <button
               type="button"
               onClick={onOpenWeather}
@@ -264,22 +231,24 @@ export function TopBar({
                   ? `Live Weather (${weather.updatedAt}) — tap for GPS & forecast`
                   : 'Live Weather — tap for GPS & forecast'
               }
-              className="flex items-center gap-1 sm:gap-1.5 min-h-[34px] sm:min-h-[38px] px-2 sm:px-2.5 py-1 rounded-xl bg-[#FFE4E8] hover:bg-[#FECDD3] border border-[#FDA4AF]/70 transition-colors text-left cursor-pointer shrink-0"
+              className={`${
+                isSamvadActive ? 'hidden md:flex' : 'hidden sm:flex'
+              } items-center gap-1.5 min-h-[34px] sm:min-h-[38px] px-2.5 py-1 rounded-xl bg-[#FFE4E8] hover:bg-[#FECDD3] border border-[#FDA4AF]/70 transition-colors text-left cursor-pointer shrink-0`}
             >
               <span className="relative shrink-0 flex items-center justify-center">
                 {isWeatherLoading ? (
-                  <RefreshCw className="w-4 h-4 sm:w-5 sm:h-5 text-[#BE123C] animate-spin" />
+                  <RefreshCw className="w-4 h-4 text-[#BE123C] animate-spin" />
                 ) : weather.iconUrl ? (
                   <img
                     src={weather.iconUrl}
                     alt={weather.condition}
-                    className="w-4 h-4 sm:w-5 sm:h-5 object-contain"
+                    className="w-4 h-4 object-contain"
                     onError={(e) => {
                       e.currentTarget.style.display = 'none';
                     }}
                   />
                 ) : (
-                  <WeatherIcon condition={weather.condition} className="w-4 h-4 sm:w-5 sm:h-5" />
+                  <WeatherIcon condition={weather.condition} className="w-4 h-4" />
                 )}
                 {weather.isLive && !isWeatherLoading && (
                   <span
@@ -288,98 +257,42 @@ export function TopBar({
                   />
                 )}
               </span>
-              <div className="leading-tight max-w-[66px] sm:max-w-[126px]">
-                <div className="flex items-center gap-1">
-                  <span className="text-[10px] sm:text-xs font-bold text-[#4C0519] truncate">
-                    {weather.city}
-                  </span>
-                </div>
-                <div className="font-mono-num text-[9px] sm:text-[11px] font-semibold text-[#881337] whitespace-nowrap truncate">
+              <div className="leading-tight max-w-[110px]">
+                <div className="text-[11px] font-bold text-[#4C0519] truncate">{weather.city}</div>
+                <div className="font-mono-num text-[10px] font-semibold text-[#881337] whitespace-nowrap truncate">
                   {weather.tempC}°C {weather.condition}
                 </div>
               </div>
             </button>
 
-            {/* Outside-the-App Phone Notification Bell */}
-            {onToggleNotifications && notifPermission !== 'unsupported' && (
-              <button
-                type="button"
-                onClick={onToggleNotifications}
-                aria-label={
-                  notifPermission === 'granted' && notifEnabled
-                    ? 'Phone notifications ON'
-                    : 'Enable phone notifications'
-                }
-                title={
-                  notifPermission === 'granted' && notifEnabled
-                    ? 'Phone Notifications ON (tap to mute)'
-                    : notifPermission === 'denied'
-                      ? 'Notifications blocked in browser settings'
-                      : 'Tap to enable outside-the-app phone notifications'
-                }
-                className={`relative w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center rounded-xl border transition-colors shrink-0 cursor-pointer ${
-                  notifPermission === 'granted' && notifEnabled
-                    ? 'bg-[#FFE4E8] border-[#FB7185] text-[#BE123C]'
-                    : 'bg-white/80 hover:bg-[#FFE4E8] border-[#FDA4AF]/70 text-[#881337]'
-                }`}
-              >
-                {notifPermission === 'granted' && notifEnabled ? (
-                  <>
-                    <BellRing className="w-4 h-4" />
-                    <span
-                      aria-hidden="true"
-                      className="absolute top-1 right-1 w-2 h-2 rounded-full bg-emerald-500 ring-1 ring-white"
-                    />
-                  </>
-                ) : notifPermission === 'denied' || (notifPermission === 'granted' && !notifEnabled) ? (
-                  <BellOff className="w-4 h-4 opacity-75" />
-                ) : (
-                  <>
-                    <Bell className="w-4 h-4" />
-                    <span
-                      aria-hidden="true"
-                      className="absolute top-1 right-1 w-2 h-2 rounded-full bg-[#E11D48] ring-1 ring-white animate-pulse"
-                    />
-                  </>
-                )}
-              </button>
-            )}
-
-            {/* Google Account / Sign In */}
-            {authUser ? (
-              <button
-                type="button"
-                onClick={onOpenProfile}
-                title="Private Profile"
-                className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl overflow-hidden border-2 border-[#E11D48] bg-[#E11D48] text-white font-display text-xs font-extrabold flex items-center justify-center shrink-0 cursor-pointer"
-              >
-                {authUser.photoURL ? (
-                  <img
-                    src={authUser.photoURL}
-                    alt="Profile"
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <span>
-                    {(authUser.displayName || 'U').slice(0, 2).toUpperCase()}
-                  </span>
-                )}
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={onSignIn}
-                title={t(
-                  'दोनों ऐप्स (दर्शनधना + संवाद) के लिए Google Sign In / Sign Up करें',
-                  'Google Sign In / Sign Up for both DarshanDhana & DarshanSamvad'
-                )}
-                className="flex items-center justify-center gap-1.5 w-8 h-8 sm:w-auto sm:min-h-[38px] sm:px-3 sm:py-1.5 rounded-xl bg-[#4C0519] hover:bg-[#3A0413] text-white text-xs font-extrabold shadow-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <LogIn className="w-4 h-4 shrink-0 text-[#FDE047]" />
-                <span className="hidden sm:inline">{t('Google लॉगिन', 'Google Sign In')}</span>
-              </button>
-            )}
+            {/* Unified Account, Profile ID, Dual Language & Notifications Sidebar Button */}
+            <button
+              type="button"
+              onClick={onOpenAccountSidebar}
+              aria-label={t('मेनू, प्रोफ़ाइल ID, भाषा व नोटिफिकेशन खोलें', 'Open Account, Language & Notifications Sidebar')}
+              title={t('लॉगिन, प्रोफ़ाइल ID, भाषा व नोटिफिकेशन साइडबार', 'Login, Profile ID, Language & Notifications Sidebar')}
+              className="relative flex items-center gap-1.5 min-h-[36px] sm:min-h-[38px] px-2 sm:px-2.5 py-1 rounded-xl bg-[#4C0519] hover:bg-[#3A0413] text-white shadow-sm transition-colors cursor-pointer shrink-0"
+            >
+              {authUser?.photoURL ? (
+                <img
+                  src={authUser.photoURL}
+                  alt="Profile"
+                  referrerPolicy="no-referrer"
+                  className="w-6 h-6 rounded-lg object-cover ring-1 ring-amber-300 shrink-0"
+                />
+              ) : (
+                <Menu className="w-4 h-4 text-[#FDE047] shrink-0" />
+              )}
+              <span className="text-[11px] sm:text-xs font-extrabold whitespace-nowrap">
+                {authUser ? t('मेनू', 'Menu') : t('लॉगिन / मेनू', 'Sign In')}
+              </span>
+              {notifEnabled && (
+                <span
+                  aria-hidden="true"
+                  className="w-2 h-2 rounded-full bg-emerald-400 ring-1 ring-[#4C0519] shrink-0"
+                />
+              )}
+            </button>
           </div>
         )}
       </div>

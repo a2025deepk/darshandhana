@@ -1,7 +1,6 @@
 import {
   Check,
   Copy,
-  Download,
   Image as ImageIcon,
   Maximize2,
   Quote,
@@ -298,7 +297,6 @@ export function WallpapersView({
   const [previewItem, setPreviewItem] = useState<HistoricalWallpaper | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
-  const [savingId, setSavingId] = useState<string | null>(null);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
@@ -365,106 +363,6 @@ export function WallpapersView({
     utter.onerror = () => setSpeakingId(null);
     setSpeakingId(item.id);
     window.speechSynthesis.speak(utter);
-  };
-
-  const handleSaveWallpaper = async (item: HistoricalWallpaper) => {
-    setSavingId(item.id);
-    try {
-      const canvas = document.createElement('canvas');
-      canvas.width = 1080;
-      canvas.height = 1920;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error('Canvas unavailable');
-
-      // Rich royal background gradient
-      const bgGrad = ctx.createLinearGradient(0, 0, 0, canvas.height);
-      bgGrad.addColorStop(0, item.accentFrom);
-      bgGrad.addColorStop(0.55, '#0F172A');
-      bgGrad.addColorStop(1, item.accentTo);
-      ctx.fillStyle = bgGrad;
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-      // Draw Public Domain portrait with CORS support
-      try {
-        const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-          const el = new Image();
-          el.crossOrigin = 'anonymous';
-          el.referrerPolicy = 'no-referrer';
-          el.onload = () => resolve(el);
-          el.onerror = () => reject(new Error('Image load failed'));
-          el.src = item.imageUrl;
-        });
-
-        const scale = Math.max(canvas.width / img.naturalWidth, canvas.height / img.naturalHeight);
-        const drawW = img.naturalWidth * scale;
-        const drawH = img.naturalHeight * scale;
-        const dx = (canvas.width - drawW) / 2;
-        const dy = (canvas.height - drawH) * 0.22;
-        ctx.drawImage(img, dx, dy, drawW, drawH);
-      } catch {
-        // Stylized golden monogram fallback if network blocks CORS image
-        ctx.fillStyle = 'rgba(251, 191, 36, 0.14)';
-        ctx.beginPath();
-        ctx.arc(540, 720, 260, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // Dramatic dark vignette for readable wallpaper typography
-      const vignette = ctx.createLinearGradient(0, 0, 0, canvas.height);
-      vignette.addColorStop(0, 'rgba(0,0,0,0.28)');
-      vignette.addColorStop(0.45, 'rgba(0,0,0,0.12)');
-      vignette.addColorStop(0.72, 'rgba(9,13,22,0.78)');
-      vignette.addColorStop(1, 'rgba(5,7,14,0.96)');
-      ctx.fillStyle = vignette;
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-      // Subtle museum gold border frame
-      ctx.strokeStyle = 'rgba(251, 191, 36, 0.45)';
-      ctx.lineWidth = 4;
-      ctx.strokeRect(42, 42, canvas.width - 84, canvas.height - 84);
-
-      if (showQuoteOverlay) {
-        const quoteText = quoteLang === 'hi' ? item.quoteHi : item.quoteEn;
-        ctx.textAlign = 'center';
-        ctx.fillStyle = '#FCD34D';
-        ctx.font = 'bold 74px Georgia, serif';
-        ctx.fillText('“', 540, 1275);
-
-        ctx.fillStyle = '#FFFFFF';
-        ctx.font = 'bold 46px system-ui, -apple-system, sans-serif';
-        const lines = wrapCanvasText(ctx, quoteText, 900);
-        let y = 1350;
-        for (const line of lines.slice(0, 4)) {
-          ctx.fillText(line, 540, y);
-          y += 66;
-        }
-
-        // Golden divider
-        ctx.fillStyle = '#F59E0B';
-        ctx.fillRect(450, y + 18, 180, 4);
-
-        ctx.fillStyle = '#FDE68A';
-        ctx.font = 'bold 42px system-ui, -apple-system, sans-serif';
-        ctx.fillText(quoteLang === 'hi' ? item.hindiName : item.name, 540, y + 90);
-
-        ctx.fillStyle = 'rgba(255,255,255,0.72)';
-        ctx.font = '600 28px system-ui, -apple-system, sans-serif';
-        ctx.fillText(`${item.era} · ${item.role}`, 540, y + 138);
-      }
-
-      const dataUrl = canvas.toDataURL('image/png');
-      const link = document.createElement('a');
-      link.href = dataUrl;
-      link.download = `${item.id}-wallpaper-hd.png`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      onToast?.(`${item.name} HD Wallpaper save ho gaya! (100% Free · No Copyright)`);
-    } catch {
-      onToast?.('Wallpaper preview ko long-press karke save karein.');
-    } finally {
-      setSavingId(null);
-    }
   };
 
   return (
@@ -796,14 +694,11 @@ export function WallpapersView({
                 <div className="p-2 flex items-center gap-1.5 bg-[#1B1620] border-t border-white/10">
                   <button
                     type="button"
-                    onClick={() => handleSaveWallpaper(item)}
-                    disabled={savingId === item.id}
-                    className="flex-1 h-8 px-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-extrabold flex items-center justify-center gap-1 cursor-pointer transition-colors disabled:opacity-60"
+                    onClick={() => setPreviewItem(item)}
+                    className="flex-1 h-8 px-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#1C1219] text-[11px] font-extrabold flex items-center justify-center gap-1 cursor-pointer transition-colors"
                   >
-                    <Download className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">
-                      {savingId === item.id ? 'Saving...' : 'Save HD'}
-                    </span>
+                    <Maximize2 className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">Full View</span>
                   </button>
                   <button
                     type="button"
@@ -891,26 +786,19 @@ export function WallpapersView({
             <div className="p-3.5 flex items-center gap-2 bg-[#1A1420] border-t border-white/10">
               <button
                 type="button"
-                onClick={() => handleSaveWallpaper(previewItem)}
-                disabled={savingId === previewItem.id}
-                className="flex-1 h-10 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+                onClick={() => handleCopyQuote(previewItem)}
+                className="flex-1 h-10 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#1C1219] text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <Download className="w-4 h-4" />
-                <span>{savingId === previewItem.id ? 'Creating HD...' : 'Save HD Wallpaper (PNG)'}</span>
+                {copiedId === previewItem.id ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                <span>{copiedId === previewItem.id ? 'Quote Copied!' : 'Copy Motivational Quote'}</span>
               </button>
               <button
                 type="button"
                 onClick={() => handleSpeakQuote(previewItem)}
-                className="h-10 px-3 rounded-xl bg-white/10 hover:bg-white/20 text-amber-200 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                className="h-10 px-3.5 rounded-xl bg-white/10 hover:bg-white/20 text-amber-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
               >
                 {speakingId === previewItem.id ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-              </button>
-              <button
-                type="button"
-                onClick={() => handleCopyQuote(previewItem)}
-                className="h-10 px-3 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
-              >
-                {copiedId === previewItem.id ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+                <span>{speakingId === previewItem.id ? 'Stop' : 'Listen'}</span>
               </button>
             </div>
           </div>
