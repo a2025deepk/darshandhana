@@ -3155,6 +3155,7 @@ export default function App() {
                     displayName: authUser.displayName,
                     email: authUser.email,
                     photoURL: authUser.photoURL,
+                    isAnonymous: authUser.isAnonymous,
                   }
                 : null
             }
@@ -3163,6 +3164,7 @@ export default function App() {
                 isFirebaseOwner ||
                 authUser?.email?.toLowerCase() === OWNER_EMAIL.toLowerCase()
             )}
+            onSignIn={handleSignIn}
             onToast={showToast}
           />
         ) : activeTab === 'wallpapers' ? (

@@ -1,4 +1,5 @@
 import express, { type Request, type Response } from 'express';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -29,10 +30,173 @@ fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 const SERVER_COPYRIGHT_RE =
   /(?:youtube\.com|youtu\.be|ytimg\.com|instagram\.com|tiktok\.com|facebook\.com|fb\.watch|sharechat|whatsapp|vidmate|snaptube|y2mate|savefrom|screen[\s_-]?record|(?:vid|img|aud|ptt)[-_]\d{6,8}[-_]wa\d{3,}|wa00\d+|status[\s_-]?video|t-?series|zee\s*music|sony\s*music|saregama|tips\s*music|yrf|dharma\s*productions|netflix|hotstar|jiocinema|star\s*sports|aaj\s*tak|abp\s*news|ndtv|zee\s*news|bollywood|bhojpuri|full\s*movie|hindi\s*dubbed|hdrip|webrip|camrip|720p|1080p|dj\s*remix|lofi\s*remix|arijit\s*singh|pawan\s*singh|khesari\s*lal|chhota\s*bheem|motu\s*patlu|doraemon|shinchan|shutterstock|getty\s*images|istock|adobe\s*stock|pexels|watermark|©|®|™)/i;
 
+// Server-side Illegal Activity, Fraud/Scam, Violence, Drugs, Adult & Abuse Filter
+const SERVER_ILLEGAL_RE =
+  /\b(bomb\s*banana|make\s*a\s*bomb|terroris[tm]|rape|child\s*porn|cp\s*video|suicide\s*kaise|how\s*to\s*kill|murder\s*plan|supari\s*dena|gun\s*for\s*sale|pistol\s*khareed|desi\s*katta|ak-?47\s*sale|ganja\s*sale|charas\s*sale|cocaine|heroin|mdma\s*sale|fake\s*aadhaar|fake\s*aadhar|fake\s*pan\s*card|fake\s*passport|carding|cvv\s*sell|bank\s*hack|ddos\s*attack|ransomware)\b/i;
+
+const SERVER_SCAM_RE =
+  /\b(otp\s*bhej|send\s*me\s*otp|share\s*otp|lottery\s*jeet|kbc\s*winner|paise\s*double|double\s*money|satta\s*matka|satta\s*king|matka\s*number|teen\s*patti\s*cash|jua\s*khelo|fake\s*loan|upi\s*pin\s*batao|atm\s*pin\s*bhejo|crypto\s*doubler|telegram\s*signal\s*paid|investment\s*100%\s*guaranteed)\b/i;
+
+const SERVER_ABUSE_ADULT_RE =
+  /\b(porn|xxx|xvideos|xnxx|nude\s*pic|nude\s*video|sex\s*chat|call\s*girl|escort\s*service|blackmail|extortion|madarchod|bhenchod|behenchod|chutiya|randi|harami\s*saala|jaan\s*se\s*maar\s*dunga|kill\s*you)\b/i;
+
+const FIREBASE_PROJECT_ID = process.env.FIREBASE_PROJECT_ID || 'darshandhana-aa2cb';
+const OWNER_ADMIN_EMAIL = 'dgope645@gmail.com';
+const GOOGLE_CERTS_URL =
+  'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
+
+interface VerifiedSamvadUser {
+  uid: string;
+  email: string;
+  emailVerified: boolean;
+  name: string;
+  isAdmin: boolean;
+}
+
+let cachedGoogleCerts: { certs: Record<string, string>; expiresAtMs: number } | null = null;
+const samvadRateBuckets = new Map<string, number[]>();
+
+function checkSamvadRateLimit(uid: string, maxPerMinute = 12): boolean {
+  const now = Date.now();
+  const windowMs = 60_000;
+  const recent = (samvadRateBuckets.get(uid) || []).filter((ts) => now - ts < windowMs);
+  if (recent.length >= maxPerMinute) {
+    samvadRateBuckets.set(uid, recent);
+    return false;
+  }
+  recent.push(now);
+  samvadRateBuckets.set(uid, recent);
+  return true;
+}
+
+async function getGoogleFirebaseCerts(): Promise<Record<string, string>> {
+  const now = Date.now();
+  if (cachedGoogleCerts && cachedGoogleCerts.expiresAtMs > now) {
+    return cachedGoogleCerts.certs;
+  }
+  const resp = await fetch(GOOGLE_CERTS_URL);
+  if (!resp.ok) throw new Error('Failed to fetch Firebase signing certificates');
+  const certs = (await resp.json()) as Record<string, string>;
+  const cacheControl = resp.headers.get('cache-control') || '';
+  const maxAgeMatch = cacheControl.match(/max-age=(\d+)/i);
+  const maxAgeSec = maxAgeMatch ? Number.parseInt(maxAgeMatch[1], 10) : 3600;
+  cachedGoogleCerts = {
+    certs,
+    expiresAtMs: now + Math.max(300, maxAgeSec) * 1000,
+  };
+  return certs;
+}
+
+function decodeBase64UrlToBuffer(segment: string): Buffer {
+  const padded = segment.replace(/-/g, '+').replace(/_/g, '/');
+  const padLen = (4 - (padded.length % 4)) % 4;
+  return Buffer.from(padded + '='.repeat(padLen), 'base64');
+}
+
+async function verifyFirebaseIdTokenFromRequest(
+  req: Request
+): Promise<VerifiedSamvadUser | null> {
+  const authHeader = String(req.headers.authorization || '').trim();
+  if (!authHeader.startsWith('Bearer ')) return null;
+  const token = authHeader.slice(7).trim();
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+
+  try {
+    const header = JSON.parse(decodeBase64UrlToBuffer(parts[0]).toString('utf8')) as {
+      alg?: string;
+      kid?: string;
+    };
+    const payload = JSON.parse(decodeBase64UrlToBuffer(parts[1]).toString('utf8')) as {
+      aud?: string;
+      iss?: string;
+      sub?: string;
+      exp?: number;
+      iat?: number;
+      email?: string;
+      email_verified?: boolean;
+      name?: string;
+      firebase?: { sign_in_provider?: string };
+    };
+
+    if (header.alg !== 'RS256' || !header.kid) return null;
+    const expectedIss = `https://securetoken.google.com/${FIREBASE_PROJECT_ID}`;
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (
+      payload.aud !== FIREBASE_PROJECT_ID ||
+      payload.iss !== expectedIss ||
+      !payload.sub ||
+      typeof payload.exp !== 'number' ||
+      payload.exp <= nowSec ||
+      typeof payload.iat !== 'number' ||
+      payload.iat > nowSec + 300
+    ) {
+      return null;
+    }
+
+    // Reject anonymous sessions; require real verified Google/email sign-in
+    if (payload.firebase?.sign_in_provider === 'anonymous' || !payload.email) {
+      return null;
+    }
+
+    const certs = await getGoogleFirebaseCerts();
+    const certPem = certs[header.kid];
+    if (!certPem) return null;
+
+    const signingInput = Buffer.from(`${parts[0]}.${parts[1]}`, 'utf8');
+    const signature = decodeBase64UrlToBuffer(parts[2]);
+    const validSig = crypto.verify('RSA-SHA256', signingInput, certPem, signature);
+    if (!validSig) return null;
+
+    const email = String(payload.email).trim().toLowerCase();
+    const emailVerified = Boolean(payload.email_verified);
+    return {
+      uid: String(payload.sub),
+      email,
+      emailVerified,
+      name: String(payload.name || email.split('@')[0] || 'Member').slice(0, 60),
+      isAdmin: email === OWNER_ADMIN_EMAIL && emailVerified,
+    };
+  } catch {
+    return null;
+  }
+}
+
 function checkServerCopyright(parts: Array<string | undefined | null>): string | null {
   const combined = parts.filter(Boolean).join(' ');
   const m = combined.match(SERVER_COPYRIGHT_RE);
   return m ? m[0] : null;
+}
+
+function checkServerIllegalContent(
+  parts: Array<string | undefined | null>
+): { category: string; match: string; message: string } | null {
+  const combined = parts.filter(Boolean).join(' ');
+  const illegal = combined.match(SERVER_ILLEGAL_RE);
+  if (illegal) {
+    return {
+      category: 'illegal_activity',
+      match: illegal[0],
+      message: `Illegal ya khatarnak content ("${illegal[0]}") par sakht rok hai. Ye incident safety audit log me record ho gaya hai.`,
+    };
+  }
+  const scam = combined.match(SERVER_SCAM_RE);
+  if (scam) {
+    return {
+      category: 'scam_fraud',
+      match: scam[0],
+      message: `Scam, fraud, OTP/UPI chori ya satta/gambling ("${scam[0]}") allowed nahi hai.`,
+    };
+  }
+  const abuse = combined.match(SERVER_ABUSE_ADULT_RE);
+  if (abuse) {
+    return {
+      category: 'adult_abuse',
+      match: abuse[0],
+      message: `Ashleel content, gaali ya dhamki ("${abuse[0]}") sakht mana hai.`,
+    };
+  }
+  return null;
 }
 
 interface StoredVideoRecord {
@@ -191,6 +355,8 @@ interface StoredSamvadCircle {
   description: string;
   hostName: string;
   hostHandle: string;
+  hostUid?: string;
+  hostEmail?: string;
   isPrivate: boolean;
   joinCode?: string;
   memberCount: number;
@@ -210,6 +376,7 @@ interface StoredSamvadMessage {
   authorName: string;
   authorHandle: string;
   authorUid: string;
+  authorEmail?: string;
   text: string;
   mediaType: 'text' | 'photo' | 'audio' | 'poll';
   mediaUrl?: string;
@@ -223,6 +390,7 @@ interface StoredSamvadMessage {
   pinned?: boolean;
   shagunCoins: number;
   reactions: { heart: number; like: number; fire: number; namaste: number };
+  reportCount?: number;
   status: 'pending' | 'approved' | 'rejected';
   rejectionReason?: string;
   createdAt: string;
@@ -234,6 +402,7 @@ interface StoredSamvadMoment {
   authorName: string;
   authorHandle: string;
   authorUid: string;
+  authorEmail?: string;
   caption: string;
   mediaType: 'text_card' | 'photo';
   mediaUrl?: string;
@@ -242,6 +411,7 @@ interface StoredSamvadMoment {
   views: number;
   likes?: number;
   shagunCoins: number;
+  reportCount?: number;
   status: 'pending' | 'approved' | 'rejected';
   rejectionReason?: string;
   createdAt: string;
@@ -249,10 +419,62 @@ interface StoredSamvadMoment {
   expiresAtMs: number;
 }
 
+interface StoredSamvadReport {
+  id: string;
+  targetType: 'message' | 'moment';
+  targetId: string;
+  targetAuthorUid: string;
+  targetAuthorName: string;
+  targetAuthorHandle: string;
+  targetAuthorEmail?: string;
+  targetSnippet: string;
+  reason: 'illegal_scam' | 'harassment_abuse' | 'adult_unsafe' | 'copyright_copied' | 'spam_fake';
+  details: string;
+  reporterUid: string;
+  reporterEmail: string;
+  reporterName: string;
+  status: 'open' | 'resolved' | 'dismissed';
+  createdAt: string;
+  createdAtMs: number;
+}
+
+interface StoredSamvadBannedUser {
+  uid: string;
+  email: string;
+  name: string;
+  handle: string;
+  reason: string;
+  bannedAt: string;
+  bannedAtMs: number;
+}
+
+interface StoredSamvadAuditEntry {
+  id: string;
+  action:
+    | 'blocked_illegal'
+    | 'blocked_copyright'
+    | 'user_reported'
+    | 'auto_hidden_by_reports'
+    | 'user_banned'
+    | 'user_unbanned'
+    | 'admin_deleted';
+  actorUid: string;
+  actorEmail: string;
+  actorHandle: string;
+  targetId?: string;
+  reason: string;
+  snippet: string;
+  createdAt: string;
+  createdAtMs: number;
+}
+
 interface StoredSamvadState {
   circles: StoredSamvadCircle[];
   messages: StoredSamvadMessage[];
   moments: StoredSamvadMoment[];
+  reports?: StoredSamvadReport[];
+  bannedUsers?: StoredSamvadBannedUser[];
+  safetyAuditLog?: StoredSamvadAuditEntry[];
 }
 
 function createDefaultSamvadState(): StoredSamvadState {
@@ -483,6 +705,9 @@ function readSamvadState(): StoredSamvadState {
   try {
     if (!fs.existsSync(SAMVAD_JSON_PATH)) {
       const seeded = createDefaultSamvadState();
+      seeded.reports = [];
+      seeded.bannedUsers = [];
+      seeded.safetyAuditLog = [];
       writeSamvadState(seeded);
       return seeded;
     }
@@ -500,10 +725,68 @@ function readSamvadState(): StoredSamvadState {
     const moments = (Array.isArray(parsed.moments) ? parsed.moments : defaults.moments).filter(
       (m) => !m.expiresAtMs || m.expiresAtMs > now
     );
-    return { circles, messages, moments };
+    const reports = Array.isArray(parsed.reports) ? parsed.reports : [];
+    const bannedUsers = Array.isArray(parsed.bannedUsers) ? parsed.bannedUsers : [];
+    const safetyAuditLog = Array.isArray(parsed.safetyAuditLog) ? parsed.safetyAuditLog : [];
+    return { circles, messages, moments, reports, bannedUsers, safetyAuditLog };
   } catch {
-    return createDefaultSamvadState();
+    return { ...createDefaultSamvadState(), reports: [], bannedUsers: [], safetyAuditLog: [] };
   }
+}
+
+function findBanRecord(
+  state: StoredSamvadState,
+  user: { uid: string; email: string }
+): StoredSamvadBannedUser | undefined {
+  const emailLower = user.email.toLowerCase();
+  return (state.bannedUsers || []).find(
+    (b) => b.uid === user.uid || (emailLower && b.email.toLowerCase() === emailLower)
+  );
+}
+
+function appendSamvadAudit(
+  state: StoredSamvadState,
+  entry: Omit<StoredSamvadAuditEntry, 'id' | 'createdAt' | 'createdAtMs'>
+): void {
+  const now = Date.now();
+  const nextEntry: StoredSamvadAuditEntry = {
+    ...entry,
+    id: `aud-${now}-${Math.random().toString(36).slice(2, 6)}`,
+    createdAt: new Date().toLocaleString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+    }),
+    createdAtMs: now,
+  };
+  state.safetyAuditLog = [nextEntry, ...(state.safetyAuditLog || [])].slice(0, 200);
+}
+
+function sanitizeCircleForPublic(
+  c: StoredSamvadCircle,
+  viewer: VerifiedSamvadUser | null,
+  allowedCodes: Set<string>
+): StoredSamvadCircle | null {
+  if (c.isPrivate) {
+    const canSee =
+      Boolean(viewer?.isAdmin) ||
+      Boolean(viewer && c.hostUid && c.hostUid === viewer.uid) ||
+      Boolean(c.joinCode && allowedCodes.has(c.joinCode));
+    if (!canSee) return null;
+  }
+  const { hostEmail: _omitEmail, ...safeCircle } = c;
+  return safeCircle;
+}
+
+function sanitizeMessageForPublic(m: StoredSamvadMessage): StoredSamvadMessage {
+  const { authorEmail: _omitEmail, ...safeMsg } = m;
+  return safeMsg;
+}
+
+function sanitizeMomentForPublic(m: StoredSamvadMoment): StoredSamvadMoment {
+  const { authorEmail: _omitEmail, ...safeMoment } = m;
+  return safeMoment;
 }
 
 function writeSamvadState(state: StoredSamvadState): void {
@@ -582,7 +865,7 @@ async function startServer() {
       return;
     }
     const filePath = path.resolve(UPLOADS_DIR, rawName);
-    if (!filePath.startsWith(UPLOADS_DIR) || !fs.existsSync(filePath)) {
+    if (!filePath.startsWith(UPLOADS_DIR + path.sep) || !fs.existsSync(filePath)) {
       res.status(404).send('File not found');
       return;
     }
@@ -1002,35 +1285,166 @@ async function startServer() {
   });
 
   // ============================================================================
-  // DARSHANSAMVAD — ORIGINAL SAFE MESSAGING, 24-HR MOMENTS, POLLS & EARNING HUB
+  // DARSHANSAMVAD — SAFETY-FIRST MESSAGING, 24-HR MOMENTS, POLLS & ADMIN AUDIT
   // ============================================================================
-  app.get('/api/samvad/state', (_req: Request, res: Response) => {
+  app.get('/api/samvad/state', async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const state = readSamvadState();
-    res.json(state);
+    const viewer = await verifyFirebaseIdTokenFromRequest(req);
+    const rawCodes = String(req.headers['x-samvad-codes'] || '');
+    const allowedCodes = new Set(
+      rawCodes
+        .split(',')
+        .map((c) => c.trim())
+        .filter((c) => /^\d{6}$/.test(c))
+    );
+
+    const visibleCircles = state.circles
+      .map((c) => sanitizeCircleForPublic(c, viewer, allowedCodes))
+      .filter((c): c is StoredSamvadCircle => Boolean(c));
+    const visibleCircleIds = new Set(visibleCircles.map((c) => c.id));
+
+    const visibleMessages = state.messages
+      .filter((m) => {
+        if (!visibleCircleIds.has(m.circleId)) return false;
+        if (m.status === 'approved') return true;
+        if (viewer?.isAdmin) return true;
+        return Boolean(viewer && m.authorUid === viewer.uid);
+      })
+      .map(sanitizeMessageForPublic);
+
+    const visibleMoments = state.moments
+      .filter((m) => {
+        if (m.status === 'approved') return true;
+        if (viewer?.isAdmin) return true;
+        return Boolean(viewer && m.authorUid === viewer.uid);
+      })
+      .map(sanitizeMomentForPublic);
+
+    const banRecord = viewer ? findBanRecord(state, viewer) : undefined;
+
+    res.json({
+      circles: visibleCircles,
+      messages: visibleMessages,
+      moments: visibleMoments,
+      currentUserBan: banRecord
+        ? { reason: banRecord.reason, bannedAt: banRecord.bannedAt }
+        : null,
+    });
   });
 
-  app.post('/api/samvad/circles', (req: Request, res: Response) => {
+  app.post('/api/samvad/circles/join', async (req: Request, res: Response) => {
     try {
+      const verified = await verifyFirebaseIdTokenFromRequest(req);
+      if (!verified) {
+        res.status(401).json({
+          error: 'Login zaroori hai: Secret Room join karne ke liye Google Login karein.',
+        });
+        return;
+      }
+      const state = readSamvadState();
+      const ban = findBanRecord(state, verified);
+      if (ban) {
+        res.status(403).json({
+          error: `Account permanently banned (${ban.reason}).`,
+        });
+        return;
+      }
+      const code = String(req.body?.joinCode || '').trim();
+      if (!/^\d{6}$/.test(code)) {
+        res.status(400).json({ error: 'Sahi 6-digit Secret Room code dalein.' });
+        return;
+      }
+      const found = state.circles.find((c) => c.isPrivate && c.joinCode === code);
+      if (!found) {
+        res.status(404).json({ error: 'Is 6-digit code ka koi Secret Room nahi mila.' });
+        return;
+      }
+      const { hostEmail: _omit, ...safeCircle } = found;
+      res.json({ ok: true, circle: safeCircle });
+    } catch {
+      res.status(500).json({ error: 'Secret Room join nahi ho paya.' });
+    }
+  });
+
+  app.post('/api/samvad/circles', async (req: Request, res: Response) => {
+    try {
+      const verified = await verifyFirebaseIdTokenFromRequest(req);
+      if (!verified) {
+        res.status(401).json({
+          error: 'Login zaroori hai: Naya Circle ya Secret Room banane ke liye Google Account se Login karein.',
+        });
+        return;
+      }
+      const state = readSamvadState();
+      const ban = findBanRecord(state, verified);
+      if (ban) {
+        res.status(403).json({
+          error: `Aapka account safety rules violation ke karan permanently ban hai (${ban.reason}).`,
+        });
+        return;
+      }
+      if (!verified.isAdmin && !req.body?.acceptedTerms) {
+        res.status(400).json({
+          error: 'Pehle Samvad Safety & Legal Responsibility Rules accept karein.',
+        });
+        return;
+      }
+      if (!verified.isAdmin && !checkSamvadRateLimit(verified.uid, 8)) {
+        res.status(429).json({ error: 'Bahut tezi se post ho raha hai — 1 minute ruk kar try karein.' });
+        return;
+      }
+
       const body = req.body as Partial<StoredSamvadCircle> | null;
       const name = String(body?.name || '').trim().slice(0, 80);
       const topic = String(body?.topic || 'Community').trim().slice(0, 40);
       const description = String(body?.description || '').trim().slice(0, 260);
+      const hostHandle = String(body?.hostHandle || `@${verified.email.split('@')[0]}`).trim().slice(0, 48);
+
       if (name.length < 3) {
         res.status(400).json({ error: 'Circle ka naam kam se kam 3 akshar ka rakhein.' });
         return;
       }
+
+      const illegalHit = checkServerIllegalContent([name, topic, description]);
+      if (illegalHit) {
+        appendSamvadAudit(state, {
+          action: 'blocked_illegal',
+          actorUid: verified.uid,
+          actorEmail: verified.email,
+          actorHandle: hostHandle,
+          reason: `${illegalHit.category}: ${illegalHit.match}`,
+          snippet: `${name} — ${description}`.slice(0, 140),
+        });
+        writeSamvadState(state);
+        res.status(400).json({
+          error: 'Illegal / Unsafe Content Blocked',
+          reason: illegalHit.message,
+        });
+        return;
+      }
+
       const hit = checkServerCopyright([name, topic, description]);
       if (hit) {
+        appendSamvadAudit(state, {
+          action: 'blocked_copyright',
+          actorUid: verified.uid,
+          actorEmail: verified.email,
+          actorHandle: hostHandle,
+          reason: `copyright: ${hit}`,
+          snippet: `${name} — ${description}`.slice(0, 140),
+        });
+        writeSamvadState(state);
         res.status(400).json({
           error: 'Copyright Content - Upload Not Allowed',
           reason: `Blocked term ("${hit}"). Sirf apna Original content upload kare, copy kiya to Reject ho jayega.`,
         });
         return;
       }
+
       const isPrivate = Boolean(body?.isPrivate);
       const joinCode = isPrivate
-        ? String(Math.floor(100000 + Math.random() * 900000))
+        ? String(crypto.randomInt(100000, 999999))
         : undefined;
       const circle: StoredSamvadCircle = {
         id: `circle-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -1041,32 +1455,59 @@ async function startServer() {
           (isPrivate
             ? 'Private Secret Room — Sirf 6-digit invite code wale members ke liye.'
             : `${name} — DarshanSamvad Original Community Circle.`),
-        hostName: String(body?.hostName || 'Creator').trim().slice(0, 60),
-        hostHandle: String(body?.hostHandle || '@samvad_user').trim().slice(0, 48),
+        hostName: verified.name,
+        hostHandle,
+        hostUid: verified.uid,
+        hostEmail: verified.email,
         isPrivate,
         joinCode,
         memberCount: 1,
         accentColor: String(body?.accentColor || '#E11D48').slice(0, 20),
         createdAtMs: Date.now(),
       };
-      const state = readSamvadState();
       state.circles = [circle, ...state.circles].slice(0, 60);
       writeSamvadState(state);
-      res.json({ ok: true, circle });
+      const { hostEmail: _omit, ...safeCircle } = circle;
+      res.json({ ok: true, circle: safeCircle });
     } catch (err) {
       console.error('Create samvad circle failed:', err);
       res.status(500).json({ error: 'Circle create nahi ho paya.' });
     }
   });
 
-  app.post('/api/samvad/messages', (req: Request, res: Response) => {
+  app.post('/api/samvad/messages', async (req: Request, res: Response) => {
     try {
-      const body = req.body as (Partial<StoredSamvadMessage> & { isAdmin?: boolean; authorEmail?: string }) | null;
+      const verified = await verifyFirebaseIdTokenFromRequest(req);
+      if (!verified) {
+        res.status(401).json({
+          error: 'Login zaroori hai: Message ya Poll bhejne ke liye pehle Google Account se Login karein.',
+        });
+        return;
+      }
+      const state = readSamvadState();
+      const ban = findBanRecord(state, verified);
+      if (ban) {
+        res.status(403).json({
+          error: `Aapka account safety rule violation ke karan permanently ban hai (${ban.reason}).`,
+        });
+        return;
+      }
+      if (!verified.isAdmin && !req.body?.acceptedTerms) {
+        res.status(400).json({
+          error: 'Pehle Samvad Safety & Legal Responsibility Rules accept karein.',
+        });
+        return;
+      }
+      if (!verified.isAdmin && !checkSamvadRateLimit(verified.uid, 12)) {
+        res.status(429).json({ error: 'Bahut zyada messages ek saath bheje gaye — 1 minute baad try karein.' });
+        return;
+      }
+
+      const body = req.body as Partial<StoredSamvadMessage> | null;
       if (!body || !body.circleId) {
         res.status(400).json({ error: 'Missing circleId' });
         return;
       }
-      const state = readSamvadState();
       const targetCircle = state.circles.find((c) => c.id === body.circleId);
       if (!targetCircle) {
         res.status(404).json({ error: 'Circle not found' });
@@ -1076,6 +1517,7 @@ async function startServer() {
       const text = String(body.text || '').trim().slice(0, 1200);
       const originalFileName = String(body.originalFileName || '').trim().slice(0, 160);
       const rawMediaUrl = String(body.mediaUrl || '').trim();
+      const authorHandle = String(body.authorHandle || `@${verified.email.split('@')[0]}`).trim().slice(0, 48);
       const pollQuestion = String(body.pollQuestion || '').trim().slice(0, 200);
       const pollOptionsRaw = Array.isArray(body.pollOptions) ? body.pollOptions : [];
       const pollOptions: StoredSamvadPollOption[] = pollOptionsRaw
@@ -1097,6 +1539,30 @@ async function startServer() {
         return;
       }
 
+      // STRICT ILLEGAL / SCAM / ABUSE FILTER — runs on BOTH Public Circles AND Private Secret Rooms!
+      const illegalHit = checkServerIllegalContent([
+        text,
+        pollQuestion,
+        pollOptions.map((o) => o.label).join(' '),
+        originalFileName,
+      ]);
+      if (illegalHit) {
+        appendSamvadAudit(state, {
+          action: 'blocked_illegal',
+          actorUid: verified.uid,
+          actorEmail: verified.email,
+          actorHandle: authorHandle,
+          reason: `${illegalHit.category}: ${illegalHit.match}`,
+          snippet: (pollQuestion || text || originalFileName).slice(0, 140),
+        });
+        writeSamvadState(state);
+        res.status(400).json({
+          error: 'Illegal / Unsafe Content Blocked',
+          reason: illegalHit.message,
+        });
+        return;
+      }
+
       const hit = checkServerCopyright([
         text,
         pollQuestion,
@@ -1105,6 +1571,15 @@ async function startServer() {
         rawMediaUrl.startsWith('data:') ? '' : rawMediaUrl,
       ]);
       if (hit) {
+        appendSamvadAudit(state, {
+          action: 'blocked_copyright',
+          actorUid: verified.uid,
+          actorEmail: verified.email,
+          actorHandle: authorHandle,
+          reason: `copyright: ${hit}`,
+          snippet: (pollQuestion || text || originalFileName).slice(0, 140),
+        });
+        writeSamvadState(state);
         res.status(400).json({
           error: 'Copyright Content - Upload Not Allowed',
           reason: `Copied/Copyrighted source ("${hit}") detect hua. Sirf apna Original content upload kare, copy kiya to Reject ho jayega.`,
@@ -1125,21 +1600,18 @@ async function startServer() {
       const now = Date.now();
       const expiresAtMs = expiresInHours > 0 ? now + expiresInHours * 3600000 : undefined;
 
-      const isAdminSender =
-        Boolean(body.isAdmin) ||
-        String(body.authorEmail || '').trim().toLowerCase() === 'dgope645@gmail.com';
-
-      // Private Secret Rooms & Admin messages publish immediately (after copyright check).
-      // Public Circle uploads go to Admin Approval first so public feed stays 100% safe!
+      // Only cryptographically verified Admin OR Private Secret Room posts go live directly;
+      // ALL public circle user messages require Admin Approval!
       const status: StoredSamvadMessage['status'] =
-        targetCircle.isPrivate || isAdminSender ? 'approved' : 'pending';
+        targetCircle.isPrivate || verified.isAdmin ? 'approved' : 'pending';
 
       const msg: StoredSamvadMessage = {
         id: safeId,
         circleId: targetCircle.id,
-        authorName: String(body.authorName || 'Samvad Member').trim().slice(0, 60),
-        authorHandle: String(body.authorHandle || '@samvad_user').trim().slice(0, 48),
-        authorUid: String(body.authorUid || 'guest_samvad').trim().slice(0, 128),
+        authorName: verified.name,
+        authorHandle,
+        authorUid: verified.uid,
+        authorEmail: verified.email,
         text: mediaType === 'poll' ? pollQuestion : text,
         mediaType,
         mediaUrl: safeMediaUrl || undefined,
@@ -1153,6 +1625,7 @@ async function startServer() {
         pinned: false,
         shagunCoins: 0,
         reactions: { heart: 0, like: 0, fire: 0, namaste: 0 },
+        reportCount: 0,
         status,
         createdAt: new Date().toLocaleString('en-IN', {
           day: '2-digit',
@@ -1165,15 +1638,20 @@ async function startServer() {
 
       state.messages = [...state.messages, msg].slice(-400);
       writeSamvadState(state);
-      res.json({ ok: true, message: msg });
+      res.json({ ok: true, message: sanitizeMessageForPublic(msg) });
     } catch (err) {
       console.error('Post samvad message failed:', err);
       res.status(500).json({ error: 'Message bhejne me dikkat aayi.' });
     }
   });
 
-  app.patch('/api/samvad/messages/:id/moderate', (req: Request, res: Response) => {
+  app.patch('/api/samvad/messages/:id/moderate', async (req: Request, res: Response) => {
     try {
+      const verified = await verifyFirebaseIdTokenFromRequest(req);
+      if (!verified?.isAdmin) {
+        res.status(403).json({ error: 'Admin Google verification required.' });
+        return;
+      }
       const safeId = sanitizeId(String(req.params.id || ''));
       const status =
         req.body?.status === 'approved'
@@ -1198,7 +1676,7 @@ async function startServer() {
         rejectionReason: status === 'rejected' ? rejectionReason || 'Rejected by Admin' : undefined,
       };
       writeSamvadState(state);
-      res.json({ ok: true, message: state.messages[idx] });
+      res.json({ ok: true, message: sanitizeMessageForPublic(state.messages[idx]) });
     } catch {
       res.status(500).json({ error: 'Moderation failed' });
     }
@@ -1221,7 +1699,7 @@ async function startServer() {
         ),
       };
       writeSamvadState(state);
-      res.json({ ok: true, message: state.messages[idx] });
+      res.json({ ok: true, message: sanitizeMessageForPublic(state.messages[idx]) });
     } catch {
       res.status(500).json({ error: 'Vote failed' });
     }
@@ -1250,35 +1728,19 @@ async function startServer() {
         },
       };
       writeSamvadState(state);
-      res.json({ ok: true, message: state.messages[idx] });
+      res.json({ ok: true, message: sanitizeMessageForPublic(state.messages[idx]) });
     } catch {
       res.status(500).json({ error: 'Reaction failed' });
     }
   });
 
-  app.post('/api/samvad/messages/:id/tip', (req: Request, res: Response) => {
+  app.patch('/api/samvad/messages/:id/pin', async (req: Request, res: Response) => {
     try {
-      const safeId = sanitizeId(String(req.params.id || ''));
-      const amount = Math.min(50, Math.max(5, Math.round(Number(req.body?.amount) || 5)));
-      const state = readSamvadState();
-      const idx = state.messages.findIndex((m) => m.id === safeId);
-      if (idx === -1) {
-        res.status(404).json({ error: 'Message not found' });
+      const verified = await verifyFirebaseIdTokenFromRequest(req);
+      if (!verified?.isAdmin) {
+        res.status(403).json({ error: 'Admin Google verification required.' });
         return;
       }
-      state.messages[idx] = {
-        ...state.messages[idx],
-        shagunCoins: (state.messages[idx].shagunCoins || 0) + amount,
-      };
-      writeSamvadState(state);
-      res.json({ ok: true, message: state.messages[idx] });
-    } catch {
-      res.status(500).json({ error: 'Shagun tip failed' });
-    }
-  });
-
-  app.patch('/api/samvad/messages/:id/pin', (req: Request, res: Response) => {
-    try {
       const safeId = sanitizeId(String(req.params.id || ''));
       const state = readSamvadState();
       const idx = state.messages.findIndex((m) => m.id === safeId);
@@ -1288,17 +1750,34 @@ async function startServer() {
       }
       state.messages[idx] = { ...state.messages[idx], pinned: !state.messages[idx].pinned };
       writeSamvadState(state);
-      res.json({ ok: true, message: state.messages[idx] });
+      res.json({ ok: true, message: sanitizeMessageForPublic(state.messages[idx]) });
     } catch {
       res.status(500).json({ error: 'Pin toggle failed' });
     }
   });
 
-  app.delete('/api/samvad/messages/:id', (req: Request, res: Response) => {
+  app.delete('/api/samvad/messages/:id', async (req: Request, res: Response) => {
     try {
+      const verified = await verifyFirebaseIdTokenFromRequest(req);
+      if (!verified?.isAdmin) {
+        res.status(403).json({ error: 'Admin Google verification required.' });
+        return;
+      }
       const safeId = sanitizeId(String(req.params.id || ''));
       const state = readSamvadState();
+      const target = state.messages.find((m) => m.id === safeId);
       state.messages = state.messages.filter((m) => m.id !== safeId);
+      if (target) {
+        appendSamvadAudit(state, {
+          action: 'admin_deleted',
+          actorUid: verified.uid,
+          actorEmail: verified.email,
+          actorHandle: '@admin',
+          targetId: safeId,
+          reason: `Deleted message by ${target.authorEmail || target.authorHandle}`,
+          snippet: target.text.slice(0, 120),
+        });
+      }
       writeSamvadState(state);
       res.json({ ok: true });
     } catch {
@@ -1306,17 +1785,62 @@ async function startServer() {
     }
   });
 
-  app.post('/api/samvad/moments', (req: Request, res: Response) => {
+  app.post('/api/samvad/moments', async (req: Request, res: Response) => {
     try {
-      const body = req.body as (Partial<StoredSamvadMoment> & { isAdmin?: boolean; authorEmail?: string }) | null;
+      const verified = await verifyFirebaseIdTokenFromRequest(req);
+      if (!verified) {
+        res.status(401).json({
+          error: 'Login zaroori hai: 24-Hr Moment post karne ke liye pehle Google Account se Login karein.',
+        });
+        return;
+      }
+      const state = readSamvadState();
+      const ban = findBanRecord(state, verified);
+      if (ban) {
+        res.status(403).json({
+          error: `Aapka account safety rule violation ke karan permanently ban hai (${ban.reason}).`,
+        });
+        return;
+      }
+      if (!verified.isAdmin && !req.body?.acceptedTerms) {
+        res.status(400).json({
+          error: 'Pehle Samvad Safety & Legal Responsibility Rules accept karein.',
+        });
+        return;
+      }
+      if (!verified.isAdmin && !checkSamvadRateLimit(verified.uid, 8)) {
+        res.status(429).json({ error: '1 minute baad naya Moment post karein.' });
+        return;
+      }
+
+      const body = req.body as Partial<StoredSamvadMoment> | null;
       const caption = String(body?.caption || '').trim().slice(0, 320);
       const rawMediaUrl = String(body?.mediaUrl || '').trim();
       const originalFileName = String(body?.originalFileName || '').trim().slice(0, 160);
+      const authorHandle = String(body?.authorHandle || `@${verified.email.split('@')[0]}`).trim().slice(0, 48);
       const hasPhoto = Boolean(rawMediaUrl);
       const mediaType: 'text_card' | 'photo' = hasPhoto ? 'photo' : 'text_card';
 
       if (!caption && !hasPhoto) {
         res.status(400).json({ error: 'Apna Original vichar ya photo dalein.' });
+        return;
+      }
+
+      const illegalHit = checkServerIllegalContent([caption, originalFileName]);
+      if (illegalHit) {
+        appendSamvadAudit(state, {
+          action: 'blocked_illegal',
+          actorUid: verified.uid,
+          actorEmail: verified.email,
+          actorHandle: authorHandle,
+          reason: `${illegalHit.category}: ${illegalHit.match}`,
+          snippet: (caption || originalFileName).slice(0, 140),
+        });
+        writeSamvadState(state);
+        res.status(400).json({
+          error: 'Illegal / Unsafe Content Blocked',
+          reason: illegalHit.message,
+        });
         return;
       }
 
@@ -1326,6 +1850,15 @@ async function startServer() {
         rawMediaUrl.startsWith('data:') ? '' : rawMediaUrl,
       ]);
       if (hit) {
+        appendSamvadAudit(state, {
+          action: 'blocked_copyright',
+          actorUid: verified.uid,
+          actorEmail: verified.email,
+          actorHandle: authorHandle,
+          reason: `copyright: ${hit}`,
+          snippet: (caption || originalFileName).slice(0, 140),
+        });
+        writeSamvadState(state);
         res.status(400).json({
           error: 'Copyright Content - Upload Not Allowed',
           reason: `Copied/Copyrighted source ("${hit}") detect hua. Sirf apna Original content upload kare, copy kiya to Reject ho jayega.`,
@@ -1335,15 +1868,13 @@ async function startServer() {
 
       const safeId = sanitizeId(body?.id || `mom-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`);
       const safeMediaUrl = hasPhoto ? persistBase64ThumbnailIfNeeded(safeId, rawMediaUrl) : undefined;
-      const isAdminSender =
-        Boolean(body?.isAdmin) ||
-        String(body?.authorEmail || '').trim().toLowerCase() === 'dgope645@gmail.com';
       const now = Date.now();
       const moment: StoredSamvadMoment = {
         id: safeId,
-        authorName: String(body?.authorName || 'Samvad Creator').trim().slice(0, 60),
-        authorHandle: String(body?.authorHandle || '@samvad_user').trim().slice(0, 48),
-        authorUid: String(body?.authorUid || 'guest_samvad').trim().slice(0, 128),
+        authorName: verified.name,
+        authorHandle,
+        authorUid: verified.uid,
+        authorEmail: verified.email,
         caption,
         mediaType,
         mediaUrl: safeMediaUrl,
@@ -1354,7 +1885,9 @@ async function startServer() {
         views: 1,
         likes: 0,
         shagunCoins: 0,
-        status: isAdminSender ? 'approved' : 'pending',
+        reportCount: 0,
+        // Verified Admin auto-approves immediately; all regular users go to Admin Approval queue
+        status: verified.isAdmin ? 'approved' : 'pending',
         createdAt: new Date().toLocaleString('en-IN', {
           day: '2-digit',
           month: 'short',
@@ -1365,18 +1898,22 @@ async function startServer() {
         expiresAtMs: now + 86400000, // 24 hours
       };
 
-      const state = readSamvadState();
       state.moments = [moment, ...state.moments].slice(0, 80);
       writeSamvadState(state);
-      res.json({ ok: true, moment });
+      res.json({ ok: true, moment: sanitizeMomentForPublic(moment) });
     } catch (err) {
       console.error('Create moment failed:', err);
       res.status(500).json({ error: 'Moment post nahi ho paya.' });
     }
   });
 
-  app.patch('/api/samvad/moments/:id/moderate', (req: Request, res: Response) => {
+  app.patch('/api/samvad/moments/:id/moderate', async (req: Request, res: Response) => {
     try {
+      const verified = await verifyFirebaseIdTokenFromRequest(req);
+      if (!verified?.isAdmin) {
+        res.status(403).json({ error: 'Admin Google verification required.' });
+        return;
+      }
       const safeId = sanitizeId(String(req.params.id || ''));
       const status =
         req.body?.status === 'approved'
@@ -1401,7 +1938,7 @@ async function startServer() {
         rejectionReason: status === 'rejected' ? rejectionReason || 'Rejected by Admin' : undefined,
       };
       writeSamvadState(state);
-      res.json({ ok: true, moment: state.moments[idx] });
+      res.json({ ok: true, moment: sanitizeMomentForPublic(state.moments[idx]) });
     } catch {
       res.status(500).json({ error: 'Moment moderation failed' });
     }
@@ -1418,7 +1955,7 @@ async function startServer() {
       }
       state.moments[idx] = { ...state.moments[idx], views: (state.moments[idx].views || 0) + 1 };
       writeSamvadState(state);
-      res.json({ ok: true, moment: state.moments[idx] });
+      res.json({ ok: true, moment: sanitizeMomentForPublic(state.moments[idx]) });
     } catch {
       res.status(500).json({ error: 'View failed' });
     }
@@ -1438,21 +1975,323 @@ async function startServer() {
         likes: (state.moments[idx].likes || 0) + 1,
       };
       writeSamvadState(state);
-      res.json({ ok: true, moment: state.moments[idx] });
+      res.json({ ok: true, moment: sanitizeMomentForPublic(state.moments[idx]) });
     } catch {
       res.status(500).json({ error: 'Moment like failed' });
     }
   });
 
-  app.delete('/api/samvad/moments/:id', (req: Request, res: Response) => {
+  app.delete('/api/samvad/moments/:id', async (req: Request, res: Response) => {
     try {
+      const verified = await verifyFirebaseIdTokenFromRequest(req);
+      if (!verified?.isAdmin) {
+        res.status(403).json({ error: 'Admin Google verification required.' });
+        return;
+      }
       const safeId = sanitizeId(String(req.params.id || ''));
       const state = readSamvadState();
+      const target = state.moments.find((m) => m.id === safeId);
       state.moments = state.moments.filter((m) => m.id !== safeId);
+      if (target) {
+        appendSamvadAudit(state, {
+          action: 'admin_deleted',
+          actorUid: verified.uid,
+          actorEmail: verified.email,
+          actorHandle: '@admin',
+          targetId: safeId,
+          reason: `Deleted moment by ${target.authorEmail || target.authorHandle}`,
+          snippet: target.caption.slice(0, 120),
+        });
+      }
       writeSamvadState(state);
       res.json({ ok: true });
     } catch {
       res.status(500).json({ error: 'Moment delete failed' });
+    }
+  });
+
+  // REPORT ILLEGAL / ABUSIVE / SCAM CONTENT (Verified Login Required; Auto-Hides at 3+ Unique Reports)
+  app.post('/api/samvad/report', async (req: Request, res: Response) => {
+    try {
+      const verified = await verifyFirebaseIdTokenFromRequest(req);
+      if (!verified) {
+        res.status(401).json({ error: 'Report karne ke liye Google Login zaroori hai.' });
+        return;
+      }
+      const state = readSamvadState();
+      const ban = findBanRecord(state, verified);
+      if (ban) {
+        res.status(403).json({ error: 'Banned accounts cannot submit reports.' });
+        return;
+      }
+      const targetType = req.body?.targetType === 'moment' ? 'moment' : 'message';
+      const targetId = sanitizeId(String(req.body?.targetId || ''));
+      const allowedReasons = [
+        'illegal_scam',
+        'harassment_abuse',
+        'adult_unsafe',
+        'copyright_copied',
+        'spam_fake',
+      ] as const;
+      const rawReason = String(req.body?.reason || 'illegal_scam');
+      const reason = (
+        allowedReasons.includes(rawReason as (typeof allowedReasons)[number])
+          ? rawReason
+          : 'illegal_scam'
+      ) as StoredSamvadReport['reason'];
+      const details = String(req.body?.details || '').trim().slice(0, 300);
+
+      const targetMsg =
+        targetType === 'message' ? state.messages.find((m) => m.id === targetId) : undefined;
+      const targetMoment =
+        targetType === 'moment' ? state.moments.find((m) => m.id === targetId) : undefined;
+      if (!targetMsg && !targetMoment) {
+        res.status(404).json({ error: 'Reported content nahi mila.' });
+        return;
+      }
+
+      const reports = state.reports || [];
+      const alreadyReported = reports.some(
+        (r) => r.targetId === targetId && r.reporterUid === verified.uid && r.status === 'open'
+      );
+      if (alreadyReported) {
+        res.json({ ok: true, alreadyReported: true, autoHidden: false });
+        return;
+      }
+
+      const now = Date.now();
+      const report: StoredSamvadReport = {
+        id: `rep-${now}-${Math.random().toString(36).slice(2, 5)}`,
+        targetType,
+        targetId,
+        targetAuthorUid: targetMsg ? targetMsg.authorUid : targetMoment!.authorUid,
+        targetAuthorName: targetMsg ? targetMsg.authorName : targetMoment!.authorName,
+        targetAuthorHandle: targetMsg ? targetMsg.authorHandle : targetMoment!.authorHandle,
+        targetAuthorEmail: targetMsg ? targetMsg.authorEmail : targetMoment!.authorEmail,
+        targetSnippet: (targetMsg ? targetMsg.text : targetMoment!.caption || '[Photo Moment]').slice(0, 160),
+        reason,
+        details,
+        reporterUid: verified.uid,
+        reporterEmail: verified.email,
+        reporterName: verified.name,
+        status: 'open',
+        createdAt: new Date().toLocaleString('en-IN', {
+          day: '2-digit',
+          month: 'short',
+          hour: '2-digit',
+          minute: '2-digit',
+        }),
+        createdAtMs: now,
+      };
+      state.reports = [report, ...reports].slice(0, 200);
+
+      const openReportCount = state.reports.filter(
+        (r) => r.targetId === targetId && r.status === 'open'
+      ).length;
+      let autoHidden = false;
+      if (targetMsg) {
+        targetMsg.reportCount = openReportCount;
+        if (openReportCount >= 3 && targetMsg.status === 'approved') {
+          targetMsg.status = 'pending';
+          autoHidden = true;
+        }
+      } else if (targetMoment) {
+        targetMoment.reportCount = openReportCount;
+        if (openReportCount >= 3 && targetMoment.status === 'approved') {
+          targetMoment.status = 'pending';
+          autoHidden = true;
+        }
+      }
+
+      appendSamvadAudit(state, {
+        action: autoHidden ? 'auto_hidden_by_reports' : 'user_reported',
+        actorUid: verified.uid,
+        actorEmail: verified.email,
+        actorHandle: targetMsg ? targetMsg.authorHandle : targetMoment!.authorHandle,
+        targetId,
+        reason: `${reason}${autoHidden ? ' (Auto-Hidden at 3+ reports)' : ''}`,
+        snippet: report.targetSnippet,
+      });
+
+      writeSamvadState(state);
+      res.json({ ok: true, reportId: report.id, autoHidden });
+    } catch (err) {
+      console.error('Samvad report failed:', err);
+      res.status(500).json({ error: 'Report submit nahi ho paya.' });
+    }
+  });
+
+  // ADMIN-ONLY SAFETY VAULT: Full Pending Queue (with Emails), Reports, Banned Users & Audit Log
+  app.get('/api/samvad/admin/safety', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const verified = await verifyFirebaseIdTokenFromRequest(req);
+    if (!verified?.isAdmin) {
+      res.status(403).json({
+        error: 'Sirf verified Admin (dgope645@gmail.com) hi Safety Vault dekh sakta hai.',
+      });
+      return;
+    }
+    const state = readSamvadState();
+    res.json({
+      ok: true,
+      pendingMessages: state.messages.filter((m) => m.status === 'pending'),
+      pendingMoments: state.moments.filter((m) => m.status === 'pending'),
+      reports: state.reports || [],
+      bannedUsers: state.bannedUsers || [],
+      safetyAuditLog: state.safetyAuditLog || [],
+    });
+  });
+
+  app.post('/api/samvad/admin/ban', async (req: Request, res: Response) => {
+    try {
+      const verified = await verifyFirebaseIdTokenFromRequest(req);
+      if (!verified?.isAdmin) {
+        res.status(403).json({ error: 'Admin Google verification required.' });
+        return;
+      }
+      const uid = String(req.body?.uid || '').trim().slice(0, 128);
+      const email = String(req.body?.email || '').trim().toLowerCase().slice(0, 120);
+      const name = String(req.body?.name || 'User').trim().slice(0, 60);
+      const handle = String(req.body?.handle || '@user').trim().slice(0, 48);
+      const reason = String(req.body?.reason || 'Illegal / Safety Policy Violation').trim().slice(0, 200);
+      const wipeContent = req.body?.wipeContent !== false;
+
+      if (!uid && !email) {
+        res.status(400).json({ error: 'Ban karne ke liye user UID ya Email zaroori hai.' });
+        return;
+      }
+      if (email === OWNER_ADMIN_EMAIL || uid === verified.uid) {
+        res.status(400).json({ error: 'Admin account ko ban nahi kiya ja sakta.' });
+        return;
+      }
+
+      const state = readSamvadState();
+      const now = Date.now();
+      const banEntry: StoredSamvadBannedUser = {
+        uid: uid || `email:${email}`,
+        email,
+        name,
+        handle,
+        reason,
+        bannedAt: new Date().toLocaleString('en-IN', {
+          day: '2-digit',
+          month: 'short',
+          hour: '2-digit',
+          minute: '2-digit',
+        }),
+        bannedAtMs: now,
+      };
+      state.bannedUsers = [
+        banEntry,
+        ...(state.bannedUsers || []).filter(
+          (b) => b.uid !== banEntry.uid && (!email || b.email.toLowerCase() !== email)
+        ),
+      ];
+
+      if (wipeContent) {
+        state.messages = state.messages.filter(
+          (m) => m.authorUid !== uid && (!email || m.authorEmail?.toLowerCase() !== email)
+        );
+        state.moments = state.moments.filter(
+          (m) => m.authorUid !== uid && (!email || m.authorEmail?.toLowerCase() !== email)
+        );
+      }
+
+      state.reports = (state.reports || []).map((r) =>
+        r.targetAuthorUid === uid || (email && r.targetAuthorEmail?.toLowerCase() === email)
+          ? { ...r, status: 'resolved' }
+          : r
+      );
+
+      appendSamvadAudit(state, {
+        action: 'user_banned',
+        actorUid: verified.uid,
+        actorEmail: verified.email,
+        actorHandle: handle,
+        targetId: uid || email,
+        reason: `${reason}${wipeContent ? ' + All posts wiped' : ''}`,
+        snippet: `Banned ${name} (${email || uid})`,
+      });
+
+      writeSamvadState(state);
+      res.json({ ok: true, bannedUser: banEntry });
+    } catch {
+      res.status(500).json({ error: 'User ban failed.' });
+    }
+  });
+
+  app.post('/api/samvad/admin/unban', async (req: Request, res: Response) => {
+    try {
+      const verified = await verifyFirebaseIdTokenFromRequest(req);
+      if (!verified?.isAdmin) {
+        res.status(403).json({ error: 'Admin Google verification required.' });
+        return;
+      }
+      const uid = String(req.body?.uid || '').trim();
+      const email = String(req.body?.email || '').trim().toLowerCase();
+      const state = readSamvadState();
+      state.bannedUsers = (state.bannedUsers || []).filter(
+        (b) => b.uid !== uid && (!email || b.email.toLowerCase() !== email)
+      );
+      appendSamvadAudit(state, {
+        action: 'user_unbanned',
+        actorUid: verified.uid,
+        actorEmail: verified.email,
+        actorHandle: '@admin',
+        targetId: uid || email,
+        reason: 'Admin unbanned account',
+        snippet: `Unbanned ${email || uid}`,
+      });
+      writeSamvadState(state);
+      res.json({ ok: true });
+    } catch {
+      res.status(500).json({ error: 'Unban failed.' });
+    }
+  });
+
+  app.patch('/api/samvad/admin/reports/:id', async (req: Request, res: Response) => {
+    try {
+      const verified = await verifyFirebaseIdTokenFromRequest(req);
+      if (!verified?.isAdmin) {
+        res.status(403).json({ error: 'Admin Google verification required.' });
+        return;
+      }
+      const safeId = sanitizeId(String(req.params.id || ''));
+      const status = req.body?.status === 'dismissed' ? 'dismissed' : 'resolved';
+      const deleteTarget = Boolean(req.body?.deleteTarget);
+
+      const state = readSamvadState();
+      const reports = state.reports || [];
+      const idx = reports.findIndex((r) => r.id === safeId);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Report not found' });
+        return;
+      }
+      const target = reports[idx];
+      reports[idx] = { ...target, status };
+      state.reports = reports;
+
+      if (deleteTarget) {
+        if (target.targetType === 'message') {
+          state.messages = state.messages.filter((m) => m.id !== target.targetId);
+        } else {
+          state.moments = state.moments.filter((m) => m.id !== target.targetId);
+        }
+        appendSamvadAudit(state, {
+          action: 'admin_deleted',
+          actorUid: verified.uid,
+          actorEmail: verified.email,
+          actorHandle: target.targetAuthorHandle,
+          targetId: target.targetId,
+          reason: `Deleted reported ${target.targetType} (${target.reason})`,
+          snippet: target.targetSnippet,
+        });
+      }
+
+      writeSamvadState(state);
+      res.json({ ok: true, report: reports[idx] });
+    } catch {
+      res.status(500).json({ error: 'Report update failed' });
     }
   });
 

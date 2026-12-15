@@ -293,7 +293,7 @@ export function OwnerPanel({
       {(activeSubTab === 'all' || activeSubTab === 'updates') && (
         <div className="space-y-4">
           <AdminChannelUpdatesModerationCard onToast={onToast} />
-          <AdminSamvadModerationCard onToast={onToast} />
+          <AdminSamvadModerationCard onSignIn={onSignIn} onToast={onToast} />
         </div>
       )}
 

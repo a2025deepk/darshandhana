@@ -1,25 +1,31 @@
 import {
+  AlertTriangle,
   ArrowLeft,
   Ban,
   BarChart3,
   CheckCircle2,
   Copy,
+  Flag,
   Globe,
   Heart,
   Image as ImageIcon,
   KeyRound,
   Lock,
+  LogIn,
   MessageCircleHeart,
   Mic,
   Pin,
   Plus,
   Reply,
+  ScrollText,
   Send,
+  ShieldAlert,
   ShieldCheck,
   Sparkles,
   Square,
   Timer,
   Trash2,
+  UserX,
   Users,
   Volume2,
   X,
@@ -32,6 +38,7 @@ import {
   useAppLanguage,
 } from '../context/LanguageContext';
 import { checkContentSafety } from '../data/initialData';
+import { auth } from '../firebase';
 import {
   auditUploadForCopyright,
   COPYRIGHT_REJECT_BANNER,
@@ -39,6 +46,7 @@ import {
   ORIGINAL_UPLOAD_WARNING,
   recordBlockedCopyrightAttempt,
 } from '../utils/copyrightGuard';
+import { auditSamvadSafety, SAMVAD_REPORT_REASONS } from '../utils/safetyGuard';
 
 export interface SamvadCircle {
   id: string;
@@ -47,6 +55,7 @@ export interface SamvadCircle {
   description: string;
   hostName: string;
   hostHandle: string;
+  hostUid?: string;
   isPrivate: boolean;
   joinCode?: string;
   memberCount: number;
@@ -66,6 +75,7 @@ export interface SamvadMessage {
   authorName: string;
   authorHandle: string;
   authorUid: string;
+  authorEmail?: string;
   text: string;
   mediaType: 'text' | 'photo' | 'audio' | 'poll';
   mediaUrl?: string;
@@ -77,6 +87,7 @@ export interface SamvadMessage {
   expiresInHours?: 0 | 1 | 24;
   expiresAtMs?: number;
   pinned?: boolean;
+  reportCount?: number;
   reactions: { heart: number; like: number; fire: number; namaste: number };
   status: 'pending' | 'approved' | 'rejected';
   rejectionReason?: string;
@@ -89,6 +100,7 @@ export interface SamvadMoment {
   authorName: string;
   authorHandle: string;
   authorUid: string;
+  authorEmail?: string;
   caption: string;
   mediaType: 'text_card' | 'photo';
   mediaUrl?: string;
@@ -96,6 +108,7 @@ export interface SamvadMoment {
   originalFileName?: string;
   views: number;
   likes?: number;
+  reportCount?: number;
   status: 'pending' | 'approved' | 'rejected';
   rejectionReason?: string;
   createdAt: string;
@@ -107,14 +120,65 @@ interface SamvadState {
   circles: SamvadCircle[];
   messages: SamvadMessage[];
   moments: SamvadMoment[];
+  currentUserBan?: { reason: string; bannedAt: string } | null;
+}
+
+interface SamvadReportItem {
+  id: string;
+  targetType: 'message' | 'moment';
+  targetId: string;
+  targetAuthorUid: string;
+  targetAuthorName: string;
+  targetAuthorHandle: string;
+  targetAuthorEmail?: string;
+  targetSnippet: string;
+  reason: 'illegal_scam' | 'harassment_abuse' | 'adult_unsafe' | 'copyright_copied' | 'spam_fake';
+  details: string;
+  reporterUid: string;
+  reporterEmail: string;
+  reporterName: string;
+  status: 'open' | 'resolved' | 'dismissed';
+  createdAt: string;
+  createdAtMs: number;
+}
+
+interface SamvadBannedUserItem {
+  uid: string;
+  email: string;
+  name: string;
+  handle: string;
+  reason: string;
+  bannedAt: string;
+  bannedAtMs: number;
+}
+
+interface SamvadAuditEntryItem {
+  id: string;
+  action:
+    | 'blocked_illegal'
+    | 'blocked_copyright'
+    | 'user_reported'
+    | 'auto_hidden_by_reports'
+    | 'user_banned'
+    | 'user_unbanned'
+    | 'admin_deleted';
+  actorUid: string;
+  actorEmail: string;
+  actorHandle: string;
+  targetId?: string;
+  reason: string;
+  snippet: string;
+  createdAt: string;
+  createdAtMs: number;
 }
 
 const OWNER_ADMIN_EMAIL = 'dgope645@gmail.com';
 const SAMVAD_SYNC_EVENT = 'darshandhana:samvad-state-changed';
-const SAMVAD_CACHE_KEY = 'darshandhana_samvad_state_cache_v2';
+const SAMVAD_CACHE_KEY = 'darshandhana_samvad_state_cache_v3';
 const JOINED_CODES_KEY = 'darshandhana_samvad_joined_codes_v1';
 const VOTED_POLLS_KEY = 'darshandhana_samvad_voted_polls_v1';
 const HANDLE_KEY = 'darshandhana_samvad_handle_v1';
+const TERMS_KEY_PREFIX = 'darshandhana_samvad_terms_accepted_v1_';
 
 const MOMENT_GRADIENTS = [
   { label: 'Crimson Gold', css: 'linear-gradient(135deg, #BE123C 0%, #E11D48 52%, #F59E0B 100%)' },
@@ -134,6 +198,22 @@ const CIRCLE_TOPICS: Array<{ value: string; hi: string; en: string }> = [
   { value: 'Health & Yoga', hi: 'सेहत और योग', en: 'Health & Yoga' },
   { value: 'Local News & Help', hi: 'लोकल समाचार व मदद', en: 'Local News & Help' },
 ];
+
+async function getFirebaseAuthHeaders(extra?: Record<string, string>): Promise<Record<string, string>> {
+  const headers: Record<string, string> = { ...(extra || {}) };
+  try {
+    const user = auth.currentUser;
+    if (user && !user.isAnonymous) {
+      const token = await user.getIdToken();
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+    }
+  } catch {
+    // Token retrieval failed; server will return 401 on protected routes
+  }
+  return headers;
+}
 
 function createFallbackSamvadState(): SamvadState {
   const now = Date.now();
@@ -290,6 +370,7 @@ function createFallbackSamvadState(): SamvadState {
         expiresAtMs: now + 86400000 * 365,
       },
     ],
+    currentUserBan: null,
   };
 }
 
@@ -313,6 +394,7 @@ function loadCachedSamvadState(): SamvadState {
         Array.isArray(parsed.moments) && parsed.moments.length > 0
           ? parsed.moments.filter((m) => !m.expiresAtMs || m.expiresAtMs > now)
           : fallback.moments,
+      currentUserBan: null,
     };
   } catch {
     return createFallbackSamvadState();
@@ -322,45 +404,17 @@ function loadCachedSamvadState(): SamvadState {
 function saveCachedSamvadState(state: SamvadState): void {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(SAMVAD_CACHE_KEY, JSON.stringify(state));
+    window.localStorage.setItem(
+      SAMVAD_CACHE_KEY,
+      JSON.stringify({
+        circles: state.circles,
+        messages: state.messages,
+        moments: state.moments,
+      })
+    );
   } catch {
-    // Ignore storage quota errors (e.g. large base64 photo)
+    // Ignore storage quota errors
   }
-}
-
-function mergeSamvadStates(serverState: SamvadState, localState: SamvadState): SamvadState {
-  const now = Date.now();
-  const circleMap = new Map<string, SamvadCircle>();
-  for (const c of serverState.circles) circleMap.set(c.id, c);
-  for (const c of localState.circles) {
-    if (!circleMap.has(c.id)) circleMap.set(c.id, c);
-  }
-
-  const msgMap = new Map<string, SamvadMessage>();
-  for (const m of serverState.messages) msgMap.set(m.id, m);
-  for (const m of localState.messages) {
-    if (!msgMap.has(m.id) && m.id.startsWith('sm-local-')) {
-      msgMap.set(m.id, m);
-    }
-  }
-
-  const momentMap = new Map<string, SamvadMoment>();
-  for (const m of serverState.moments) momentMap.set(m.id, m);
-  for (const m of localState.moments) {
-    if (!momentMap.has(m.id) && m.id.startsWith('mom-local-')) {
-      momentMap.set(m.id, m);
-    }
-  }
-
-  return {
-    circles: Array.from(circleMap.values()),
-    messages: Array.from(msgMap.values())
-      .filter((m) => !m.expiresAtMs || m.expiresAtMs > now)
-      .sort((a, b) => (a.createdAtMs || 0) - (b.createdAtMs || 0)),
-    moments: Array.from(momentMap.values())
-      .filter((m) => !m.expiresAtMs || m.expiresAtMs > now)
-      .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0)),
-  };
 }
 
 function emitSamvadSync(): void {
@@ -369,8 +423,11 @@ function emitSamvadSync(): void {
   }
 }
 
-async function fetchSamvadState(): Promise<SamvadState> {
-  const res = await fetch('/api/samvad/state', { cache: 'no-store' });
+async function fetchSamvadState(joinedCodes: string[]): Promise<SamvadState> {
+  const headers = await getFirebaseAuthHeaders(
+    joinedCodes.length > 0 ? { 'X-Samvad-Codes': joinedCodes.join(',') } : undefined
+  );
+  const res = await fetch('/api/samvad/state', { cache: 'no-store', headers });
   if (!res.ok) throw new Error('Failed to load Samvad');
   const ct = res.headers.get('content-type') || '';
   if (!ct.includes('application/json')) throw new Error('Invalid Samvad response');
@@ -470,22 +527,27 @@ interface DarshanSamvadViewProps {
     displayName: string | null;
     email: string | null;
     photoURL: string | null;
+    isAnonymous?: boolean;
   } | null;
   isOwnerAuthenticated: boolean;
+  onSignIn: () => void;
   onToast: (msg: string) => void;
 }
 
 export function DarshanSamvadView({
   authUser,
   isOwnerAuthenticated,
+  onSignIn,
   onToast,
 }: DarshanSamvadViewProps) {
   const { lang, setLang, t } = useAppLanguage();
 
-  // Admin is automatically recognized if Owner Panel is unlocked OR signed in with Owner email
+  // Verified Google / Email account (guests & anonymous sessions are strictly read-only)
+  const isVerifiedMember = Boolean(authUser && authUser.email && !authUser.isAnonymous);
   const isAdminUser = Boolean(
-    isOwnerAuthenticated ||
-      authUser?.email?.trim().toLowerCase() === OWNER_ADMIN_EMAIL.toLowerCase()
+    isVerifiedMember &&
+      (isOwnerAuthenticated ||
+        authUser?.email?.trim().toLowerCase() === OWNER_ADMIN_EMAIL.toLowerCase())
   );
 
   const [state, setState] = useState<SamvadState>(() => loadCachedSamvadState());
@@ -498,9 +560,43 @@ export function DarshanSamvadView({
     () => getOrCreatePrivateHandle(authUser?.displayName),
     [authUser?.displayName]
   );
-  const myUid = authUser?.uid || 'guest_samvad';
-  const myEmail = authUser?.email || '';
+  const myUid = authUser?.uid || '';
   const myName = authUser?.displayName || (isAdminUser ? 'Admin' : t('दर्शन मित्र', 'Darshan Mitra'));
+
+  // Mandatory User Responsibility & Safety Rules agreement (persisted per verified UID)
+  const [acceptedTerms, setAcceptedTerms] = useState<boolean>(false);
+  useEffect(() => {
+    if (isAdminUser) {
+      setAcceptedTerms(true);
+      return;
+    }
+    if (!myUid || !isVerifiedMember) {
+      setAcceptedTerms(false);
+      return;
+    }
+    try {
+      setAcceptedTerms(window.localStorage.getItem(`${TERMS_KEY_PREFIX}${myUid}`) === 'accepted');
+    } catch {
+      setAcceptedTerms(false);
+    }
+  }, [myUid, isVerifiedMember, isAdminUser]);
+
+  const handleToggleAcceptTerms = (checked: boolean) => {
+    setAcceptedTerms(checked);
+    if (myUid) {
+      try {
+        if (checked) {
+          window.localStorage.setItem(`${TERMS_KEY_PREFIX}${myUid}`, 'accepted');
+        } else {
+          window.localStorage.removeItem(`${TERMS_KEY_PREFIX}${myUid}`);
+        }
+      } catch {
+        // ignore
+      }
+    }
+  };
+
+  const [safetyRulesModalOpen, setSafetyRulesModalOpen] = useState(false);
 
   const [joinedCodes, setJoinedCodes] = useState<string[]>(() => {
     try {
@@ -559,13 +655,27 @@ export function DarshanSamvadView({
   const [momentSaving, setMomentSaving] = useState(false);
   const [viewingMoment, setViewingMoment] = useState<SamvadMoment | null>(null);
 
+  // Report Content Modal State
+  const [reportTarget, setReportTarget] = useState<{
+    targetType: 'message' | 'moment';
+    targetId: string;
+    authorName: string;
+    snippet: string;
+  } | null>(null);
+  const [reportReason, setReportReason] = useState<
+    'illegal_scam' | 'harassment_abuse' | 'adult_unsafe' | 'copyright_copied' | 'spam_fake'
+  >('illegal_scam');
+  const [reportDetails, setReportDetails] = useState('');
+  const [reportSubmitting, setReportSubmitting] = useState(false);
+
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const momentPhotoInputRef = useRef<HTMLInputElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const voiceChunksRef = useRef<Blob[]>([]);
   const voiceTimerRef = useRef<number | null>(null);
 
-  // Helpers to localize seeded Circle, Message, Poll & Moment cards cleanly
+  const isBannedUser = Boolean(state.currentUserBan);
+
   const getCircleName = useCallback(
     (c: SamvadCircle) => SAMVAD_CIRCLE_I18N[c.id]?.name[lang] ?? c.name,
     [lang]
@@ -599,17 +709,13 @@ export function DarshanSamvadView({
 
   const reloadState = useCallback(async () => {
     try {
-      const serverData = await fetchSamvadState();
-      setState((prev) => {
-        const merged = mergeSamvadStates(serverData, prev);
-        saveCachedSamvadState(merged);
-        return merged;
-      });
+      const serverData = await fetchSamvadState(joinedCodes);
+      setState(serverData);
+      saveCachedSamvadState(serverData);
       setActiveCircleId((prev) =>
         serverData.circles.some((c) => c.id === prev) ? prev : serverData.circles[0]?.id || prev
       );
     } catch {
-      // Keep cached/default state so Circles & 24-Hr Moments never drop to (0)
       setState((prev) => {
         if (prev.circles.length > 0 && prev.moments.length > 0) return prev;
         return loadCachedSamvadState();
@@ -617,14 +723,14 @@ export function DarshanSamvadView({
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [joinedCodes]);
 
   useEffect(() => {
     void reloadState();
     const onSync = () => void reloadState();
     window.addEventListener(SAMVAD_SYNC_EVENT, onSync);
     return () => window.removeEventListener(SAMVAD_SYNC_EVENT, onSync);
-  }, [reloadState]);
+  }, [reloadState, authUser?.uid]);
 
   useEffect(() => {
     return () => {
@@ -633,15 +739,7 @@ export function DarshanSamvadView({
     };
   }, [draftAudioPreview]);
 
-  const visibleCircles = useMemo(() => {
-    return state.circles.filter((c) => {
-      if (!c.isPrivate) return true;
-      if (isAdminUser) return true;
-      if (c.hostHandle === myHandle) return true;
-      if (c.joinCode && joinedCodes.includes(c.joinCode)) return true;
-      return false;
-    });
-  }, [state.circles, isAdminUser, myHandle, joinedCodes]);
+  const visibleCircles = state.circles;
 
   const activeCircle = useMemo(
     () => visibleCircles.find((c) => c.id === activeCircleId) ?? visibleCircles[0] ?? null,
@@ -650,13 +748,8 @@ export function DarshanSamvadView({
 
   const activeCircleMessages = useMemo(() => {
     if (!activeCircle) return [];
-    return state.messages.filter((m) => {
-      if (m.circleId !== activeCircle.id) return false;
-      if (m.status === 'approved') return true;
-      if (isAdminUser) return true;
-      return m.authorUid === myUid || m.authorHandle === myHandle;
-    });
-  }, [state.messages, activeCircle, isAdminUser, myUid, myHandle]);
+    return state.messages.filter((m) => m.circleId === activeCircle.id);
+  }, [state.messages, activeCircle]);
 
   const pinnedMessages = useMemo(
     () => activeCircleMessages.filter((m) => m.pinned && m.status === 'approved'),
@@ -671,46 +764,101 @@ export function DarshanSamvadView({
   const myPendingMoments = useMemo(
     () =>
       state.moments.filter(
-        (m) => m.status !== 'approved' && (m.authorUid === myUid || m.authorHandle === myHandle)
+        (m) => m.status !== 'approved' && Boolean(myUid) && m.authorUid === myUid
       ),
-    [state.moments, myUid, myHandle]
+    [state.moments, myUid]
   );
 
-  const handleJoinSecretRoom = (e: React.FormEvent) => {
+  const requireVerifiedAccount = useCallback((): boolean => {
+    if (!isVerifiedMember) {
+      onToast(
+        t(
+          'सुरक्षा नियम: पोस्ट करने या जुड़ने के लिए पहले Google से Login / Sign Up करें।',
+          'Safety Rule: Please Login / Sign Up with Google first.'
+        )
+      );
+      return false;
+    }
+    if (isBannedUser) {
+      onToast(
+        t(
+          'आपका खाता सुरक्षा नियमों के उल्लंघन के कारण स्थायी रूप से बंद है।',
+          'Your account is permanently banned for safety policy violation.'
+        )
+      );
+      return false;
+    }
+    return true;
+  }, [isVerifiedMember, isBannedUser, onToast, t]);
+
+  const handleJoinSecretRoom = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!requireVerifiedAccount()) return;
     const code = joinCodeInput.trim();
     if (!/^\d{6}$/.test(code)) {
       onToast(t('सही 6-अंकों का सीक्रेट रूम कोड डालें।', 'Enter a valid 6-digit Secret Room code.'));
       return;
     }
-    const found = state.circles.find((c) => c.isPrivate && c.joinCode === code);
-    if (!found) {
-      onToast(
-        t('इस 6-अंकों के कोड का कोई सीक्रेट रूम नहीं मिला।', 'No Secret Room found for this 6-digit code.')
-      );
-      return;
-    }
-    const nextCodes = Array.from(new Set([...joinedCodes, code]));
-    setJoinedCodes(nextCodes);
     try {
-      window.localStorage.setItem(JOINED_CODES_KEY, JSON.stringify(nextCodes));
+      const headers = await getFirebaseAuthHeaders({ 'Content-Type': 'application/json' });
+      const res = await fetch('/api/samvad/circles/join', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ joinCode: code }),
+      });
+      const data = (await res.json()) as { ok?: boolean; circle?: SamvadCircle; error?: string };
+      if (!res.ok || !data.ok || !data.circle) {
+        onToast(
+          data.error ||
+            t('इस 6-अंकों के कोड का कोई सीक्रेट रूम नहीं मिला।', 'No Secret Room found for this 6-digit code.')
+        );
+        return;
+      }
+      const nextCodes = Array.from(new Set([...joinedCodes, code]));
+      setJoinedCodes(nextCodes);
+      try {
+        window.localStorage.setItem(JOINED_CODES_KEY, JSON.stringify(nextCodes));
+      } catch {
+        // ignore
+      }
+      setState((prev) => ({
+        ...prev,
+        circles: [data.circle!, ...prev.circles.filter((c) => c.id !== data.circle!.id)],
+      }));
+      setActiveCircleId(data.circle.id);
+      setMobileChatOpen(true);
+      setJoinCodeInput('');
+      emitSamvadSync();
+      onToast(
+        t(
+          `सीक्रेट रूम "${data.circle.name}" में सुरक्षित एंट्री मिल गई!`,
+          `Joined Secret Room "${data.circle.name}" safely!`
+        )
+      );
     } catch {
-      // ignore
+      onToast(t('सीक्रेट रूम जॉइन करने में त्रुटि आई।', 'Could not join Secret Room.'));
     }
-    setActiveCircleId(found.id);
-    setMobileChatOpen(true);
-    setJoinCodeInput('');
-    onToast(
-      t(
-        `सीक्रेट रूम "${found.name}" में सुरक्षित एंट्री मिल गई!`,
-        `Joined Secret Room "${found.name}" safely!`
-      )
-    );
   };
 
   const handleCreateCircle = async (e: React.FormEvent) => {
     e.preventDefault();
     setCircleError(null);
+    if (!requireVerifiedAccount()) return;
+    if (!isAdminUser && !acceptedTerms) {
+      setCircleError(
+        t(
+          'कृपया पहले नीचे दिए गए सुरक्षा और कानूनी ज़िम्मेदारी नियम स्वीकार (Tick) करें।',
+          'Please accept the Safety & Legal Responsibility Rules first.'
+        )
+      );
+      return;
+    }
+
+    const illegalAudit = auditSamvadSafety([newCircleName, newCircleTopic, newCircleDesc]);
+    if (!illegalAudit.safe) {
+      setCircleError(`${illegalAudit.banner} — ${illegalAudit.reason}`);
+      return;
+    }
     const audit = auditUploadForCopyright({
       textParts: [newCircleName, newCircleTopic, newCircleDesc],
     });
@@ -718,23 +866,34 @@ export function DarshanSamvadView({
       setCircleError(`${COPYRIGHT_REJECT_BANNER} — ${audit.reason}`);
       return;
     }
+
     try {
+      const headers = await getFirebaseAuthHeaders({ 'Content-Type': 'application/json' });
       const res = await fetch('/api/samvad/circles', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           name: newCircleName,
           topic: newCircleTopic,
           description: newCircleDesc,
           isPrivate: newCirclePrivate,
-          hostName: myName,
           hostHandle: myHandle,
           accentColor: newCirclePrivate ? '#7C3AED' : '#E11D48',
+          acceptedTerms: true,
         }),
       });
-      const data = (await res.json()) as { ok?: boolean; circle?: SamvadCircle; error?: string };
+      const data = (await res.json()) as {
+        ok?: boolean;
+        circle?: SamvadCircle;
+        error?: string;
+        reason?: string;
+      };
       if (!res.ok || !data.ok || !data.circle) {
-        setCircleError(data.error || t('सर्किल बन नहीं पाया।', 'Could not create circle.'));
+        setCircleError(
+          data.reason
+            ? `${data.error}: ${data.reason}`
+            : data.error || t('सर्किल बन नहीं पाया।', 'Could not create circle.')
+        );
         return;
       }
       if (data.circle.joinCode) {
@@ -772,6 +931,7 @@ export function DarshanSamvadView({
   };
 
   const toggleVoiceRecording = async () => {
+    if (!requireVerifiedAccount()) return;
     if (isRecordingVoice) {
       mediaRecorderRef.current?.stop();
       if (voiceTimerRef.current) {
@@ -832,6 +992,10 @@ export function DarshanSamvadView({
   const handlePickChatPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (!requireVerifiedAccount()) {
+      e.target.value = '';
+      return;
+    }
     setCopyrightReject(null);
     if (!file.type.startsWith('image/')) {
       onToast(t('सिर्फ ओरिजिनल फोटो (JPG/PNG/WebP) चुनें।', 'Please select a valid photo (JPG/PNG/WebP).'));
@@ -869,6 +1033,17 @@ export function DarshanSamvadView({
     setCopyrightReject(null);
     setMsgNotice(null);
 
+    if (!requireVerifiedAccount()) return;
+    if (!isAdminUser && !acceptedTerms) {
+      setMsgNotice(
+        t(
+          'मैसेज भेजने से पहले कृपया नीचे दिए गए सुरक्षा और कानूनी ज़िम्मेदारी नियम पर टिक (✓) करें।',
+          'Please check the Safety & Legal Responsibility Rules box before posting.'
+        )
+      );
+      return;
+    }
+
     const cleanText = draftText.trim();
     const isPoll = composerMode === 'poll';
     const pollOpts = [pollOpt1, pollOpt2, pollOpt3]
@@ -893,13 +1068,25 @@ export function DarshanSamvadView({
       return;
     }
 
-    const safety = checkContentSafety(
-      isPoll ? `${pollQuestion} ${pollOpts.map((o) => o.label).join(' ')}` : cleanText
-    );
+    const combinedText = isPoll
+      ? `${pollQuestion} ${pollOpts.map((o) => o.label).join(' ')}`
+      : cleanText;
+
+    const illegalCheck = auditSamvadSafety([combinedText, draftPhotoName]);
+    if (!illegalCheck.safe) {
+      setCopyrightReject({ banner: illegalCheck.banner, reason: illegalCheck.reason });
+      onToast(illegalCheck.banner);
+      return;
+    }
+
+    const safety = checkContentSafety(combinedText);
     if (!safety.safe) {
-      setMsgNotice(
-        safety.reason || t('असुरक्षित या भ्रामक संदेश की अनुमति नहीं है।', 'Unsafe or misleading content is not allowed.')
-      );
+      setCopyrightReject({
+        banner: t('सुरक्षा नियम उल्लंघन', 'Safety Policy Violation'),
+        reason:
+          safety.reason ||
+          t('असुरक्षित या भ्रामक संदेश की अनुमति नहीं है।', 'Unsafe or misleading content is not allowed.'),
+      });
       return;
     }
 
@@ -934,16 +1121,14 @@ export function DarshanSamvadView({
         mediaUrl = await uploadVoiceBlobToServer(msgId, draftAudioBlob);
       }
 
+      const headers = await getFirebaseAuthHeaders({ 'Content-Type': 'application/json' });
       const res = await fetch('/api/samvad/messages', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           id: msgId,
           circleId: activeCircle.id,
-          authorName: myName,
           authorHandle: myHandle,
-          authorUid: myUid,
-          authorEmail: myEmail,
           text: isPoll ? pollQuestion.trim() : cleanText,
           mediaType,
           mediaUrl,
@@ -955,7 +1140,7 @@ export function DarshanSamvadView({
             ? `${replyingTo.authorName}: ${getMsgText(replyingTo).slice(0, 65)}`
             : undefined,
           expiresInHours,
-          isAdmin: isAdminUser,
+          acceptedTerms: true,
         }),
       });
       const data = (await res.json()) as {
@@ -965,12 +1150,15 @@ export function DarshanSamvadView({
         reason?: string;
       };
       if (!res.ok || !data.ok || !data.message) {
-        if (data.error === COPYRIGHT_REJECT_BANNER) {
+        if (
+          data.error === COPYRIGHT_REJECT_BANNER ||
+          data.error === 'Illegal / Unsafe Content Blocked'
+        ) {
           setCopyrightReject({
-            banner: COPYRIGHT_REJECT_BANNER,
+            banner: data.error,
             reason: data.reason || ORIGINAL_UPLOAD_WARNING,
           });
-          onToast(COPYRIGHT_REJECT_BANNER);
+          onToast(data.error);
         } else {
           setMsgNotice(data.error || t('मैसेज भेजा नहीं जा सका।', 'Could not send message.'));
         }
@@ -1073,15 +1261,16 @@ export function DarshanSamvadView({
 
   const handleModerateMsg = async (id: string, status: 'approved' | 'rejected') => {
     try {
+      const headers = await getFirebaseAuthHeaders({ 'Content-Type': 'application/json' });
       const res = await fetch(`/api/samvad/messages/${encodeURIComponent(id)}/moderate`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           status,
           rejectionReason: status === 'rejected' ? COPYRIGHT_REJECT_BANNER : undefined,
         }),
       });
-      const data = (await res.json()) as { ok?: boolean; message?: SamvadMessage };
+      const data = (await res.json()) as { ok?: boolean; message?: SamvadMessage; error?: string };
       if (res.ok && data.message) {
         setState((prev) => ({
           ...prev,
@@ -1093,6 +1282,8 @@ export function DarshanSamvadView({
             ? t('संवाद पोस्ट अप्रूव हो गई! पब्लिक को लाइव दिखेगी।', 'Samvad post approved! Now live for public.')
             : t('संवाद पोस्ट रिजेक्ट कर दी गई!', 'Samvad post rejected!')
         );
+      } else {
+        onToast(data.error || t('मॉडरेशन विफल रहा।', 'Moderation failed.'));
       }
     } catch {
       onToast(t('मॉडरेशन विफल रहा।', 'Moderation failed.'));
@@ -1101,8 +1292,10 @@ export function DarshanSamvadView({
 
   const handleTogglePin = async (id: string) => {
     try {
+      const headers = await getFirebaseAuthHeaders();
       const res = await fetch(`/api/samvad/messages/${encodeURIComponent(id)}/pin`, {
         method: 'PATCH',
+        headers,
       });
       const data = (await res.json()) as { ok?: boolean; message?: SamvadMessage };
       if (res.ok && data.message) {
@@ -1118,7 +1311,15 @@ export function DarshanSamvadView({
 
   const handleDeleteMsg = async (id: string) => {
     try {
-      await fetch(`/api/samvad/messages/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      const headers = await getFirebaseAuthHeaders();
+      const res = await fetch(`/api/samvad/messages/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        headers,
+      });
+      if (!res.ok) {
+        onToast(t('सिर्फ वेरिफाइड एडमिन डिलीट कर सकता है।', 'Verified Admin login required to delete.'));
+        return;
+      }
       setState((prev) => {
         const next = { ...prev, messages: prev.messages.filter((m) => m.id !== id) };
         saveCachedSamvadState(next);
@@ -1134,6 +1335,10 @@ export function DarshanSamvadView({
   const handlePickMomentPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (!requireVerifiedAccount()) {
+      e.target.value = '';
+      return;
+    }
     setMomentReject(null);
     if (!file.type.startsWith('image/')) {
       onToast(t('सिर्फ ओरिजिनल फोटो चुनें।', 'Please select a valid original photo.'));
@@ -1167,10 +1372,21 @@ export function DarshanSamvadView({
   const handleCreateMoment = async (e: React.FormEvent) => {
     e.preventDefault();
     setMomentReject(null);
+    if (!requireVerifiedAccount()) return;
+    if (!isAdminUser && !acceptedTerms) {
+      setMomentReject({
+        banner: t('सुरक्षा नियम स्वीकार करें', 'Accept Safety Rules'),
+        reason: t(
+          'मोमेंट पोस्ट करने से पहले कृपया सुरक्षा और कानूनी ज़िम्मेदारी नियम पर टिक (✓) करें।',
+          'Please check the Safety & Legal Responsibility Rules box before posting.'
+        ),
+      });
+      return;
+    }
+
     const cleanCaption = momentCaption.trim();
     const hasPhoto = Boolean(momentPhotoUrl);
 
-    // Allow Text-Only (no photo), Photo-Only, OR Photo + Text!
     if (!cleanCaption && !hasPhoto) {
       setMomentReject({
         banner: t('टेक्स्ट या फोटो डालें', 'Add Text or Photo'),
@@ -1182,11 +1398,18 @@ export function DarshanSamvadView({
       return;
     }
 
+    const illegalAudit = auditSamvadSafety([cleanCaption, momentPhotoName]);
+    if (!illegalAudit.safe) {
+      setMomentReject({ banner: illegalAudit.banner, reason: illegalAudit.reason });
+      onToast(illegalAudit.banner);
+      return;
+    }
+
     if (cleanCaption) {
       const safety = checkContentSafety(cleanCaption);
       if (!safety.safe) {
         setMomentReject({
-          banner: t('पॉलिसी उल्लंघन', 'Policy Violation'),
+          banner: t('सुरक्षा नियम उल्लंघन', 'Safety Policy Violation'),
           reason: safety.reason || t('असुरक्षित कंटेंट की अनुमति नहीं है।', 'Unsafe content is not allowed.'),
         });
         return;
@@ -1213,11 +1436,47 @@ export function DarshanSamvadView({
     const selectedGradient = MOMENT_GRADIENTS[momentGradientIdx].css;
     setMomentSaving(true);
 
-    const applySavedMoment = (saved: SamvadMoment) => {
+    try {
+      const headers = await getFirebaseAuthHeaders({ 'Content-Type': 'application/json' });
+      const res = await fetch('/api/samvad/moments', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          authorHandle: myHandle,
+          caption: cleanCaption,
+          mediaType: hasPhoto ? 'photo' : 'text_card',
+          mediaUrl: hasPhoto ? momentPhotoUrl : '',
+          bgGradient: selectedGradient,
+          originalFileName: momentPhotoName,
+          acceptedTerms: true,
+        }),
+      });
+
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        throw new Error('Server returned unexpected response');
+      }
+
+      const data = (await res.json()) as {
+        ok?: boolean;
+        moment?: SamvadMoment;
+        error?: string;
+        reason?: string;
+      };
+
+      if (!res.ok || !data.ok || !data.moment) {
+        setMomentReject({
+          banner: data.error || t('मोमेंट पोस्ट नहीं हुआ', 'Could Not Post Moment'),
+          reason: data.reason || data.error || t('कृपया दोबारा प्रयास करें।', 'Please try again.'),
+        });
+        onToast(data.error || t('मोमेंट पोस्ट नहीं हुआ।', 'Could not post moment.'));
+        return;
+      }
+
       setState((prev) => {
         const next = {
           ...prev,
-          moments: [saved, ...prev.moments.filter((x) => x.id !== saved.id)],
+          moments: [data.moment!, ...prev.moments.filter((x) => x.id !== data.moment!.id)],
         };
         saveCachedSamvadState(next);
         return next;
@@ -1229,91 +1488,21 @@ export function DarshanSamvadView({
       setSubView('moments');
       emitSamvadSync();
       onToast(
-        saved.status === 'pending'
+        data.moment.status === 'pending'
           ? t(
               '24-घंटे का मोमेंट एडमिन अप्रूवल के लिए भेज दिया गया! अप्रूव होते ही सबको दिखेगा।',
               '24-Hr Moment sent for Admin approval! Once approved, it will be visible to everyone.'
             )
           : t('24-घंटे का मोमेंट तुरंत लाइव हो गया!', '24-Hr Moment is now live!')
       );
-    };
-
-    try {
-      const res = await fetch('/api/samvad/moments', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          authorName: myName,
-          authorHandle: myHandle,
-          authorUid: myUid,
-          authorEmail: myEmail,
-          caption: cleanCaption,
-          mediaType: hasPhoto ? 'photo' : 'text_card',
-          mediaUrl: hasPhoto ? momentPhotoUrl : '',
-          bgGradient: selectedGradient,
-          originalFileName: momentPhotoName,
-          isAdmin: isAdminUser,
-        }),
-      });
-
-      const contentType = res.headers.get('content-type') || '';
-      if (!contentType.includes('application/json')) {
-        throw new Error('Non-JSON server response');
-      }
-
-      const data = (await res.json()) as {
-        ok?: boolean;
-        moment?: SamvadMoment;
-        error?: string;
-        reason?: string;
-      };
-
-      if (!res.ok || !data.ok || !data.moment) {
-        if (data.error === COPYRIGHT_REJECT_BANNER) {
-          setMomentReject({
-            banner: COPYRIGHT_REJECT_BANNER,
-            reason: data.reason || ORIGINAL_UPLOAD_WARNING,
-          });
-          onToast(COPYRIGHT_REJECT_BANNER);
-          return;
-        }
-        if (res.status >= 400 && res.status < 500) {
-          setMomentReject({
-            banner: t('मोमेंट पोस्ट नहीं हुआ', 'Could Not Post Moment'),
-            reason: data.error || t('कृपया दोबारा प्रयास करें।', 'Please try again.'),
-          });
-          return;
-        }
-        throw new Error(data.error || 'Server error');
-      }
-
-      applySavedMoment(data.moment);
     } catch {
-      // Seamless local fallback if server is transiently restarting/unreachable so Moment NEVER fails to post
-      const now = Date.now();
-      const localMoment: SamvadMoment = {
-        id: `mom-local-${now}-${Math.random().toString(36).slice(2, 5)}`,
-        authorName: myName,
-        authorHandle: myHandle,
-        authorUid: myUid,
-        caption: cleanCaption,
-        mediaType: hasPhoto ? 'photo' : 'text_card',
-        mediaUrl: hasPhoto ? momentPhotoUrl : undefined,
-        bgGradient: selectedGradient,
-        originalFileName: momentPhotoName || undefined,
-        views: 1,
-        likes: 0,
-        status: isAdminUser ? 'approved' : 'pending',
-        createdAt: new Date().toLocaleString('en-IN', {
-          day: '2-digit',
-          month: 'short',
-          hour: '2-digit',
-          minute: '2-digit',
-        }),
-        createdAtMs: now,
-        expiresAtMs: now + 86400000,
-      };
-      applySavedMoment(localMoment);
+      setMomentReject({
+        banner: t('नेटवर्क त्रुटि', 'Network Error'),
+        reason: t(
+          'सर्वर से कनेक्ट नहीं हो पाया। कृपया Google Login चेक करें और दोबारा प्रयास करें।',
+          'Could not reach server. Please verify your Google Login and try again.'
+        ),
+      });
     } finally {
       setMomentSaving(false);
     }
@@ -1325,7 +1514,6 @@ export function DarshanSamvadView({
       ...prev,
       moments: prev.moments.map((x) => (x.id === m.id ? { ...x, views: (x.views || 0) + 1 } : x)),
     }));
-    if (m.id.startsWith('mom-local-')) return;
     void fetch(`/api/samvad/moments/${encodeURIComponent(m.id)}/view`, { method: 'POST' })
       .then((r) => r.json())
       .then((d: { ok?: boolean; moment?: SamvadMoment }) => {
@@ -1351,7 +1539,6 @@ export function DarshanSamvadView({
     });
     setViewingMoment((cur) => (cur && cur.id === m.id ? bumpLikes(cur) : cur));
 
-    if (m.id.startsWith('mom-local-')) return;
     try {
       const res = await fetch(`/api/samvad/moments/${encodeURIComponent(m.id)}/like`, {
         method: 'POST',
@@ -1370,26 +1557,105 @@ export function DarshanSamvadView({
   };
 
   const handleDeleteMoment = async (id: string) => {
-    setState((prev) => {
-      const next = { ...prev, moments: prev.moments.filter((x) => x.id !== id) };
-      saveCachedSamvadState(next);
-      return next;
-    });
-    if (viewingMoment?.id === id) setViewingMoment(null);
-    if (!id.startsWith('mom-local-')) {
-      try {
-        await fetch(`/api/samvad/moments/${encodeURIComponent(id)}`, { method: 'DELETE' });
-      } catch {
-        // ignore
+    try {
+      const headers = await getFirebaseAuthHeaders();
+      const res = await fetch(`/api/samvad/moments/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        headers,
+      });
+      if (!res.ok) {
+        onToast(t('सिर्फ वेरिफाइड एडमिन डिलीट कर सकता है।', 'Verified Admin login required to delete.'));
+        return;
       }
+      setState((prev) => {
+        const next = { ...prev, moments: prev.moments.filter((x) => x.id !== id) };
+        saveCachedSamvadState(next);
+        return next;
+      });
+      if (viewingMoment?.id === id) setViewingMoment(null);
+      emitSamvadSync();
+      onToast(t('मोमेंट डिलीट कर दिया गया।', 'Moment deleted.'));
+    } catch {
+      onToast(t('डिलीट विफल रहा।', 'Delete failed.'));
     }
-    emitSamvadSync();
-    onToast(t('मोमेंट डिलीट कर दिया गया।', 'Moment deleted.'));
+  };
+
+  const handleSubmitReport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reportTarget) return;
+    if (!requireVerifiedAccount()) return;
+
+    setReportSubmitting(true);
+    try {
+      const headers = await getFirebaseAuthHeaders({ 'Content-Type': 'application/json' });
+      const res = await fetch('/api/samvad/report', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          targetType: reportTarget.targetType,
+          targetId: reportTarget.targetId,
+          reason: reportReason,
+          details: reportDetails.trim(),
+        }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        alreadyReported?: boolean;
+        autoHidden?: boolean;
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        onToast(data.error || t('रिपोर्ट सबमिट नहीं हो पाई।', 'Could not submit report.'));
+        return;
+      }
+      setReportTarget(null);
+      setReportDetails('');
+      emitSamvadSync();
+      if (data.autoHidden) {
+        onToast(
+          t(
+            'रिपोर्ट दर्ज हो गई! 3+ रिपोर्ट होने के कारण यह पोस्ट ऑटो-हाइड कर दी गई है।',
+            'Report submitted! This post was automatically hidden after 3+ reports.'
+          )
+        );
+      } else if (data.alreadyReported) {
+        onToast(t('आप पहले ही इस पोस्ट को रिपोर्ट कर चुके हैं।', 'You already reported this post.'));
+      } else {
+        onToast(
+          t(
+            'रिपोर्ट एडमिन सेफ्टी वॉल्ट में भेज दी गई है। धन्यवाद!',
+            'Report sent to Admin Safety Vault. Thank you!'
+          )
+        );
+      }
+    } catch {
+      onToast(t('नेटवर्क त्रुटि: रिपोर्ट नहीं भेजी जा सकी।', 'Network error submitting report.'));
+    } finally {
+      setReportSubmitting(false);
+    }
   };
 
   return (
     <div className="space-y-5">
-      {/* Top DarshanSamvad Workspace Header with Prominent Hindi / English Toggle */}
+      {/* Permanent Ban Warning Banner */}
+      {isBannedUser && state.currentUserBan && (
+        <section className="rounded-2xl bg-red-700 text-white p-4 shadow-md flex items-start gap-3">
+          <UserX className="w-6 h-6 shrink-0 mt-0.5" />
+          <div className="space-y-1">
+            <h2 className="font-display text-sm sm:text-base font-extrabold">
+              {t(
+                'आपका संवाद खाता स्थायी रूप से बंद (Permanently Banned) कर दिया गया है',
+                'Your Samvad Account is Permanently Banned'
+              )}
+            </h2>
+            <p className="text-xs text-red-100">
+              {t('कारण:', 'Reason:')} {state.currentUserBan.reason} · {state.currentUserBan.bannedAt}
+            </p>
+          </div>
+        </section>
+      )}
+
+      {/* Top DarshanSamvad Workspace Header with Language Toggle, Safety Rules & Verified Login */}
       <section className="rounded-3xl bg-[#FFF5F7]/95 border border-[#FECDD3] p-4 sm:p-6 shadow-sm space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1 max-w-2xl">
@@ -1397,8 +1663,8 @@ export function DarshanSamvadView({
               <MessageCircleHeart className="w-4 h-4 shrink-0" />
               <span>
                 {t(
-                  'दर्शनसंवाद · 100% ओरिजिनल और बिना फोन नंबर सुरक्षित',
-                  'DarshanSamvad · 100% Original & Phone-Number-Free'
+                  'दर्शनसंवाद · 100% सत्यापित, कॉपीराइट-फ्री और कानूनी रूप से सुरक्षित',
+                  'DarshanSamvad · 100% Verified, Copyright-Free & Legally Safe'
                 )}
               </span>
             </div>
@@ -1409,17 +1675,31 @@ export function DarshanSamvadView({
               )}
             </h1>
             <p className="text-xs sm:text-sm text-[#6B122B]">
-              {t('आपकी प्राइवेट ID:', 'Your Private ID:')}{' '}
-              <strong className="font-mono-num text-[#4C0519]">{myHandle}</strong>{' '}
-              <span aria-hidden="true">·</span>{' '}
-              {t('फोन नंबर कभी पब्लिक नहीं होगा', 'Phone Number Never Exposed')}{' '}
-              <span aria-hidden="true">·</span>{' '}
-              {t('ऑटो कॉपीराइट शील्ड चालू', 'Auto Copyright Shield Active')}
+              {isVerifiedMember ? (
+                <>
+                  <strong className="text-emerald-800">
+                    {t('✓ सत्यापित खाता:', '✓ Verified Account:')}
+                  </strong>{' '}
+                  <strong className="font-mono-num text-[#4C0519]">{myHandle}</strong>{' '}
+                  <span aria-hidden="true">·</span>{' '}
+                  {t('फोन नंबर कभी पब्लिक नहीं होगा', 'Phone Number Never Exposed')}
+                </>
+              ) : (
+                <>
+                  <strong className="text-[#BE123C]">
+                    {t('गेस्ट व्यू (सिर्फ पढ़ने के लिए):', 'Guest View (Read-Only):')}
+                  </strong>{' '}
+                  {t(
+                    'पोस्ट, मोमेंट या रूम बनाने के लिए Google Login ज़रूरी है',
+                    'Google Login is required to post Messages, Moments, or Rooms'
+                  )}
+                </>
+              )}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {/* Explicit Hindi / English Language Button right inside Samvad Header */}
+            {/* Explicit Hindi / English Language Button */}
             <div
               role="group"
               aria-label="Language switch Hindi or English"
@@ -1452,19 +1732,40 @@ export function DarshanSamvadView({
 
             <button
               type="button"
-              onClick={() => {
-                setMomentReject(null);
-                setMomentModalOpen(true);
-              }}
-              className="min-h-[44px] px-4 py-2 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] text-white text-xs font-extrabold flex items-center gap-1.5 shadow-sm whitespace-nowrap cursor-pointer"
+              onClick={() => setSafetyRulesModalOpen(true)}
+              className="min-h-[44px] px-3.5 py-2 rounded-xl bg-white hover:bg-[#FFE4E8] border border-[#FDA4AF] text-[#4C0519] text-xs font-extrabold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
             >
-              <Plus className="w-4 h-4 shrink-0" />
-              <span>{t('24-घंटे मोमेंट डालें', 'Post 24-Hr Moment')}</span>
+              <ShieldAlert className="w-4 h-4 text-[#BE123C] shrink-0" />
+              <span>{t('सुरक्षा नियम', 'Safety Rules')}</span>
             </button>
+
+            {!isVerifiedMember ? (
+              <button
+                type="button"
+                onClick={onSignIn}
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-[#4C0519] hover:bg-[#881337] text-white text-xs font-extrabold flex items-center gap-1.5 shadow-sm whitespace-nowrap cursor-pointer"
+              >
+                <LogIn className="w-4 h-4 shrink-0" />
+                <span>{t('Google से Login / Sign Up', 'Google Login / Sign Up')}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={isBannedUser}
+                onClick={() => {
+                  setMomentReject(null);
+                  setMomentModalOpen(true);
+                }}
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] disabled:opacity-50 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-sm whitespace-nowrap cursor-pointer"
+              >
+                <Plus className="w-4 h-4 shrink-0" />
+                <span>{t('24-घंटे मोमेंट डालें', 'Post 24-Hr Moment')}</span>
+              </button>
+            )}
           </div>
         </div>
 
-        {/* Clean Segmented Workspace Navigation (Circles & 24-Hr Moments — No Coin/Rs tabs) */}
+        {/* Clean Segmented Workspace Navigation */}
         <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#FECDD3]">
           <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[#FFE4E8] border border-[#FECDD3]">
             {(
@@ -1508,8 +1809,14 @@ export function DarshanSamvadView({
             <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
             <span>
               {isAdminUser
-                ? t('एडमिन मोड: आपके मोमेंट और पोस्ट तुरंत लाइव होंगे', 'Admin Mode: Your Moments & Posts publish instantly')
-                : t('100% कॉपीराइट-सुरक्षित ओरिजिनल कम्युनिटी', '100% Copyright-Safe Original Community')}
+                ? t(
+                    'एडमिन वेरिफाइड: आपके मोमेंट और पोस्ट तुरंत लाइव होंगे',
+                    'Admin Verified: Your Moments & Posts publish instantly'
+                  )
+                : t(
+                    'वेरिफाइड लॉगिन + ऑटो इलीगल/कॉपीराइट ब्लॉक + रिपोर्ट सिस्टम चालू',
+                    'Verified Login + Auto Illegal/Copyright Block + Report Shield Active'
+                  )}
             </span>
           </div>
         </div>
@@ -1532,17 +1839,24 @@ export function DarshanSamvadView({
         <div className="flex items-stretch gap-3 overflow-x-auto no-scrollbar pb-1">
           <button
             type="button"
+            disabled={isBannedUser}
             onClick={() => {
+              if (!isVerifiedMember) {
+                onSignIn();
+                return;
+              }
               setMomentReject(null);
               setMomentModalOpen(true);
             }}
-            className="w-36 sm:w-40 shrink-0 rounded-2xl bg-[#FFF5F7] border-2 border-dashed border-[#FDA4AF] hover:border-[#E11D48] p-3.5 flex flex-col items-center justify-center text-center gap-2 cursor-pointer transition-colors"
+            className="w-36 sm:w-40 shrink-0 rounded-2xl bg-[#FFF5F7] border-2 border-dashed border-[#FDA4AF] hover:border-[#E11D48] disabled:opacity-50 p-3.5 flex flex-col items-center justify-center text-center gap-2 cursor-pointer transition-colors"
           >
             <span className="w-11 h-11 rounded-2xl bg-[#E11D48] text-white flex items-center justify-center shadow-sm">
-              <Plus className="w-5 h-5" />
+              {isVerifiedMember ? <Plus className="w-5 h-5" /> : <LogIn className="w-5 h-5" />}
             </span>
             <span className="font-display text-xs font-extrabold text-[#4C0519]">
-              {t('अपना मोमेंट डालें', 'Add Your Moment')}
+              {isVerifiedMember
+                ? t('अपना मोमेंट डालें', 'Add Your Moment')
+                : t('लॉगिन कर मोमेंट डालें', 'Login to Post')}
             </span>
             <span className="text-[11px] text-[#881337]">
               {t('टेक्स्ट या फोटो मोमेंट', 'Text or Photo Moment')}
@@ -1611,8 +1925,15 @@ export function DarshanSamvadView({
               </h2>
               <button
                 type="button"
-                onClick={() => setCreateCircleOpen((v) => !v)}
-                className="min-h-[40px] px-3 py-1.5 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] text-white text-xs font-extrabold flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                disabled={isBannedUser}
+                onClick={() => {
+                  if (!isVerifiedMember) {
+                    onSignIn();
+                    return;
+                  }
+                  setCreateCircleOpen((v) => !v);
+                }}
+                className="min-h-[40px] px-3 py-1.5 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] disabled:opacity-50 text-white text-xs font-extrabold flex items-center gap-1 whitespace-nowrap cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>{t('नया सर्किल', 'New Circle')}</span>
@@ -1635,14 +1956,15 @@ export function DarshanSamvadView({
               </div>
               <button
                 type="submit"
-                className="h-11 px-3.5 rounded-xl bg-[#4C0519] hover:bg-[#881337] text-white text-xs font-extrabold whitespace-nowrap cursor-pointer"
+                disabled={isBannedUser}
+                className="h-11 px-3.5 rounded-xl bg-[#4C0519] hover:bg-[#881337] disabled:opacity-50 text-white text-xs font-extrabold whitespace-nowrap cursor-pointer"
               >
                 {t('जुड़ें', 'Join')}
               </button>
             </form>
 
             {/* Create Circle / Private Secret Room Form */}
-            {createCircleOpen && (
+            {createCircleOpen && isVerifiedMember && !isBannedUser && (
               <form
                 onSubmit={handleCreateCircle}
                 className="rounded-2xl bg-white border border-[#FDA4AF] p-3.5 space-y-3"
@@ -1704,6 +2026,23 @@ export function DarshanSamvadView({
                   </span>
                 </label>
 
+                {!isAdminUser && (
+                  <label className="flex items-start gap-2 rounded-xl bg-amber-50 border border-amber-300 p-2.5 text-[11px] font-semibold text-amber-950 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={acceptedTerms}
+                      onChange={(e) => handleToggleAcceptTerms(e.target.checked)}
+                      className="mt-0.5 w-4 h-4 accent-[#BE123C] shrink-0"
+                    />
+                    <span>
+                      {t(
+                        'मैं मानता हूँ कि इस रूम और मेरी पोस्ट की पूरी कानूनी ज़िम्मेदारी मेरी अपनी है (गैर-कानूनी/अश्लील/स्कैम पर अकाउंट बैन होगा)।',
+                        'I accept full legal responsibility for this room & my posts (illegal, scam, or abusive content leads to permanent ban).'
+                      )}
+                    </span>
+                  </label>
+                )}
+
                 {circleError && <p className="text-xs font-bold text-red-700">{circleError}</p>}
 
                 <button
@@ -1717,7 +2056,7 @@ export function DarshanSamvadView({
               </form>
             )}
 
-            {/* Circle List Cards (Localized in Hindi & English) */}
+            {/* Circle List Cards */}
             <div className="divide-y divide-[#FFE4E8] rounded-2xl bg-white border border-[#FECDD3] overflow-hidden">
               {loading && visibleCircles.length === 0 ? (
                 <div className="p-4 text-xs text-[#881337]">
@@ -1773,7 +2112,7 @@ export function DarshanSamvadView({
             </div>
           </aside>
 
-          {/* RIGHT COLUMN: Active Circle Chat Stream + Advanced Composer */}
+          {/* RIGHT COLUMN: Active Circle Chat Stream + Safety-Gated Composer */}
           <section
             className={`lg:col-span-8 rounded-3xl bg-[#FFF5F7]/95 border border-[#FECDD3] overflow-hidden flex flex-col ${
               mobileChatOpen ? 'block' : 'hidden lg:flex'
@@ -1858,7 +2197,7 @@ export function DarshanSamvadView({
                     </div>
                   ) : (
                     activeCircleMessages.map((msg) => {
-                      const isMine = msg.authorUid === myUid || msg.authorHandle === myHandle;
+                      const isMine = Boolean(myUid) && msg.authorUid === myUid;
                       const totalPollVotes = (msg.pollOptions || []).reduce(
                         (acc, o) => acc + o.votes,
                         0
@@ -1995,7 +2334,7 @@ export function DarshanSamvadView({
                             </div>
                           )}
 
-                          {/* Action Bar (Clean Reactions, Listen, Reply & Admin Controls — No Coins/Rs) */}
+                          {/* Action Bar with Reactions, Listen, Reply, Report & Admin Controls */}
                           <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#FFE4E8]">
                             <div className="flex flex-wrap items-center gap-1.5">
                               {(
@@ -2030,14 +2369,41 @@ export function DarshanSamvadView({
                                 </button>
                               )}
 
-                              <button
-                                type="button"
-                                onClick={() => setReplyingTo(msg)}
-                                className="min-h-[34px] px-2.5 py-1 rounded-lg bg-white hover:bg-[#FFE4E8] border border-[#FECDD3] text-xs font-bold text-[#881337] flex items-center gap-1 cursor-pointer"
-                              >
-                                <Reply className="w-3.5 h-3.5" />
-                                <span>{t('जवाब', 'Reply')}</span>
-                              </button>
+                              {isVerifiedMember && !isBannedUser && (
+                                <button
+                                  type="button"
+                                  onClick={() => setReplyingTo(msg)}
+                                  className="min-h-[34px] px-2.5 py-1 rounded-lg bg-white hover:bg-[#FFE4E8] border border-[#FECDD3] text-xs font-bold text-[#881337] flex items-center gap-1 cursor-pointer"
+                                >
+                                  <Reply className="w-3.5 h-3.5" />
+                                  <span>{t('जवाब', 'Reply')}</span>
+                                </button>
+                              )}
+
+                              {!isMine && msg.authorUid !== 'official_host' && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (!isVerifiedMember) {
+                                      onSignIn();
+                                      return;
+                                    }
+                                    setReportTarget({
+                                      targetType: 'message',
+                                      targetId: msg.id,
+                                      authorName: msg.authorName,
+                                      snippet: localizedMsgText || '[Media Post]',
+                                    });
+                                    setReportReason('illegal_scam');
+                                    setReportDetails('');
+                                  }}
+                                  className="min-h-[34px] px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-100 border border-red-200 text-xs font-bold text-red-700 flex items-center gap-1 cursor-pointer"
+                                  title={t('गलत या गैर-कानूनी पोस्ट रिपोर्ट करें', 'Report illegal or unsafe post')}
+                                >
+                                  <Flag className="w-3.5 h-3.5" />
+                                  <span>{t('रिपोर्ट', 'Report')}</span>
+                                </button>
+                              )}
                             </div>
 
                             <div className="flex flex-wrap items-center gap-1.5">
@@ -2090,235 +2456,289 @@ export function DarshanSamvadView({
                   )}
                 </div>
 
-                {/* Advanced Copyright-Protected Composer */}
-                <form
-                  onSubmit={handleSendMessage}
-                  className="p-4 bg-white border-t border-[#FECDD3] space-y-3"
-                >
-                  <div className="rounded-xl bg-amber-50 border border-amber-300 px-3 py-2 text-[11px] font-bold text-amber-950 flex items-center gap-2">
-                    <ShieldCheck className="w-4 h-4 text-amber-700 shrink-0" />
-                    <span>
-                      {t(
-                        ORIGINAL_UPLOAD_WARNING,
-                        'Upload only your own Original content — copied content will be automatically rejected'
-                      )}
-                    </span>
-                  </div>
-
-                  {copyrightReject && (
-                    <div className="rounded-xl bg-red-700 text-white p-3 space-y-0.5">
-                      <div className="font-display text-xs sm:text-sm font-extrabold flex items-center gap-1.5">
-                        <Ban className="w-4 h-4 shrink-0" />
-                        <span>{copyrightReject.banner}</span>
+                {/* Safety-Gated Composer */}
+                {!isVerifiedMember ? (
+                  <div className="p-4 sm:p-5 bg-white border-t border-[#FECDD3] flex flex-wrap items-center justify-between gap-3">
+                    <div className="space-y-0.5 max-w-lg">
+                      <div className="font-display text-sm font-extrabold text-[#4C0519] flex items-center gap-1.5">
+                        <Lock className="w-4 h-4 text-[#BE123C]" />
+                        <span>
+                          {t(
+                            'पोस्ट करने के लिए Google Login / Sign Up ज़रूरी है',
+                            'Google Login / Sign Up Required to Post'
+                          )}
+                        </span>
                       </div>
-                      <p className="text-[11px] text-red-100">{copyrightReject.reason}</p>
-                    </div>
-                  )}
-
-                  {msgNotice && (
-                    <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs font-bold text-emerald-900">
-                      {msgNotice}
-                    </div>
-                  )}
-
-                  {replyingTo && (
-                    <div className="rounded-xl bg-[#FFF5F7] border border-[#FDA4AF] px-3 py-1.5 flex items-center justify-between gap-2 text-xs text-[#4C0519]">
-                      <span className="truncate">
-                        {t('जवाब दे रहे हैं', 'Replying to')}{' '}
-                        <strong>{replyingTo.authorName}</strong>: {getMsgText(replyingTo)}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setReplyingTo(null)}
-                        className="text-[#881337] cursor-pointer"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  )}
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => void toggleVoiceRecording()}
-                      className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer ${
-                        isRecordingVoice
-                          ? 'bg-red-700 text-white'
-                          : 'bg-[#FFF5F7] border border-[#FECDD3] text-[#4C0519] hover:bg-[#FFE4E8]'
-                      }`}
-                    >
-                      {isRecordingVoice ? (
-                        <>
-                          <Square className="w-3.5 h-3.5 fill-current" />
-                          <span className="font-mono-num">
-                            {t('रोकें', 'Stop')} ({voiceSec}s)
-                          </span>
-                        </>
-                      ) : (
-                        <>
-                          <Mic className="w-3.5 h-3.5 text-[#E11D48]" />
-                          <span>{t('वॉइस नोट', 'Voice Note')}</span>
-                        </>
-                      )}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => photoInputRef.current?.click()}
-                      className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#FFF5F7] border border-[#FECDD3] hover:bg-[#FFE4E8] text-xs font-extrabold text-[#4C0519] flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <ImageIcon className="w-3.5 h-3.5 text-[#E11D48]" />
-                      <span>{t('ओरिजिनल फोटो', 'Original Photo')}</span>
-                    </button>
-                    <input
-                      ref={photoInputRef}
-                      type="file"
-                      accept="image/*"
-                      onChange={(e) => void handlePickChatPhoto(e)}
-                      className="hidden"
-                    />
-
-                    <button
-                      type="button"
-                      onClick={() => setComposerMode((m) => (m === 'poll' ? 'text' : 'poll'))}
-                      className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer ${
-                        composerMode === 'poll'
-                          ? 'bg-[#4C0519] text-white'
-                          : 'bg-[#FFF5F7] border border-[#FECDD3] text-[#4C0519] hover:bg-[#FFE4E8]'
-                      }`}
-                    >
-                      <BarChart3 className="w-3.5 h-3.5" />
-                      <span>{t('पोल बनाएं', 'Poll')}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setExpiresInHours((h) => (h === 0 ? 24 : h === 24 ? 1 : 0))
-                      }
-                      className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer ml-auto ${
-                        expiresInHours > 0
-                          ? 'bg-amber-100 border border-amber-300 text-amber-950'
-                          : 'bg-[#FFF5F7] border border-[#FECDD3] text-[#881337]'
-                      }`}
-                    >
-                      <Timer className="w-3.5 h-3.5" />
-                      <span>
-                        {expiresInHours === 0
-                          ? t('टाइमर: बंद', 'Timer: Off')
-                          : t(`ऑटो-डिलीट: ${expiresInHours}घं`, `Disappear: ${expiresInHours}h`)}
-                      </span>
-                    </button>
-                  </div>
-
-                  {draftPhotoUrl && (
-                    <div className="relative inline-block rounded-xl overflow-hidden border border-[#FDA4AF]">
-                      <img
-                        src={draftPhotoUrl}
-                        alt="Original photo preview"
-                        className="h-24 w-auto object-cover"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setDraftPhotoUrl('');
-                          setDraftPhotoName('');
-                        }}
-                        className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/70 text-white flex items-center justify-center cursor-pointer"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  )}
-
-                  {draftAudioPreview && (
-                    <div className="flex items-center gap-2 rounded-xl bg-[#FFF5F7] border border-[#FECDD3] p-2">
-                      <audio src={draftAudioPreview} controls className="h-9 flex-1" />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setDraftAudioBlob(null);
-                          setDraftAudioPreview('');
-                        }}
-                        className="p-2 text-red-700 cursor-pointer"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  )}
-
-                  {composerMode === 'poll' ? (
-                    <div className="space-y-2">
-                      <input
-                        type="text"
-                        value={pollQuestion}
-                        onChange={(e) => setPollQuestion(e.target.value)}
-                        placeholder={t('पोल का सवाल लिखें...', 'Write your poll question...')}
-                        className="w-full h-10 px-3 rounded-xl bg-[#FFF5F7] border border-[#FDA4AF] text-xs sm:text-sm text-[#4C0519]"
-                      />
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                        <input
-                          type="text"
-                          value={pollOpt1}
-                          onChange={(e) => setPollOpt1(e.target.value)}
-                          placeholder={t('विकल्प 1 *', 'Option 1 *')}
-                          className="h-10 px-3 rounded-xl bg-[#FFF5F7] border border-[#FECDD3] text-xs text-[#4C0519]"
-                        />
-                        <input
-                          type="text"
-                          value={pollOpt2}
-                          onChange={(e) => setPollOpt2(e.target.value)}
-                          placeholder={t('विकल्प 2 *', 'Option 2 *')}
-                          className="h-10 px-3 rounded-xl bg-[#FFF5F7] border border-[#FECDD3] text-xs text-[#4C0519]"
-                        />
-                        <input
-                          type="text"
-                          value={pollOpt3}
-                          onChange={(e) => setPollOpt3(e.target.value)}
-                          placeholder={t('विकल्प 3 (वैकल्पिक)', 'Option 3 (Optional)')}
-                          className="h-10 px-3 rounded-xl bg-[#FFF5F7] border border-[#FECDD3] text-xs text-[#4C0519]"
-                        />
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="text"
-                        value={draftText}
-                        onChange={(e) => {
-                          setDraftText(e.target.value);
-                          if (copyrightReject) setCopyrightReject(null);
-                        }}
-                        placeholder={t(
-                          'अपना ओरिजिनल मैसेज लिखें (बिना फोन नंबर शेयर किए)...',
-                          'Write your original message (without sharing your phone number)...'
+                      <p className="text-xs text-[#6B122B]">
+                        {t(
+                          'अवैध गतिविधि, स्कैम और फर्जी खातों को रोकने के लिए सिर्फ सत्यापित Google अकाउंट से ही मैसेज, फोटो, वॉइस नोट या पोल भेजा जा सकता है। आपका फोन नंबर और ईमेल पब्लिक को नहीं दिखेगा।',
+                          'To prevent illegal activity, scams & fake accounts, only verified Google accounts can send messages, photos, voice notes, or polls. Your email & phone remain private.'
                         )}
-                        className="flex-1 h-11 px-3.5 rounded-xl bg-[#FFF5F7] border border-[#FDA4AF] text-xs sm:text-sm text-[#4C0519] focus:outline-none focus:ring-2 focus:ring-[#E11D48]"
-                      />
-                      <button
-                        type="submit"
-                        disabled={sendingMsg}
-                        className="h-11 px-4 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] disabled:opacity-60 text-white text-xs sm:text-sm font-extrabold flex items-center gap-1.5 shadow-sm whitespace-nowrap cursor-pointer"
-                      >
-                        <Send className="w-4 h-4" />
-                        <span>{sendingMsg ? t('भेज रहे हैं...', 'Sending...') : t('भेजें', 'Send')}</span>
-                      </button>
+                      </p>
                     </div>
-                  )}
+                    <button
+                      type="button"
+                      onClick={onSignIn}
+                      className="min-h-[44px] px-4 py-2 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] text-white text-xs sm:text-sm font-extrabold flex items-center gap-1.5 shadow-sm whitespace-nowrap cursor-pointer"
+                    >
+                      <LogIn className="w-4 h-4" />
+                      <span>{t('Google से Login / Sign Up करें', 'Login / Sign Up with Google')}</span>
+                    </button>
+                  </div>
+                ) : isBannedUser ? (
+                  <div className="p-4 bg-red-50 border-t border-red-200 text-xs font-extrabold text-red-800">
+                    {t(
+                      'यह खाता स्थायी रूप से प्रतिबंधित है — आप संवाद में पोस्ट नहीं कर सकते।',
+                      'This account is permanently banned — posting is disabled.'
+                    )}
+                  </div>
+                ) : (
+                  <form
+                    onSubmit={handleSendMessage}
+                    className="p-4 bg-white border-t border-[#FECDD3] space-y-3"
+                  >
+                    <div className="rounded-xl bg-amber-50 border border-amber-300 px-3 py-2 text-[11px] font-bold text-amber-950 flex items-center gap-2">
+                      <ShieldCheck className="w-4 h-4 text-amber-700 shrink-0" />
+                      <span>
+                        {t(
+                          ORIGINAL_UPLOAD_WARNING,
+                          'Upload only your own Original content — copied or illegal content will be automatically rejected'
+                        )}
+                      </span>
+                    </div>
 
-                  {composerMode === 'poll' && (
-                    <div className="flex justify-end">
+                    {!isAdminUser && !acceptedTerms && (
+                      <label className="flex items-start gap-2.5 rounded-xl bg-rose-50 border border-rose-300 p-3 text-xs font-semibold text-[#4C0519] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={acceptedTerms}
+                          onChange={(e) => handleToggleAcceptTerms(e.target.checked)}
+                          className="mt-0.5 w-4 h-4 accent-[#BE123C] shrink-0"
+                        />
+                        <span>
+                          {t(
+                            'सुरक्षा और कानूनी ज़िम्मेदारी नियम: मैं स्वीकार करता/करती हूँ कि मेरी हर पोस्ट, फोटो, वॉइस नोट और मोमेंट की पूरी कानूनी ज़िम्मेदारी मेरी अपनी होगी। गैर-कानूनी गतिविधि, धोखाधड़ी/स्कैम, अश्लीलता, धमकी या कॉपीराइट सामग्री डालने पर मेरा खाता स्थायी रूप से बंद (Ban) कर दिया जाएगा।',
+                            'Safety & Legal Responsibility Rule: I accept full legal responsibility for every message, photo, voice note, and moment I post. Illegal activity, fraud/scams, threats, adult content, or copyright violations will result in a permanent account ban.'
+                          )}
+                        </span>
+                      </label>
+                    )}
+
+                    {copyrightReject && (
+                      <div className="rounded-xl bg-red-700 text-white p-3 space-y-0.5">
+                        <div className="font-display text-xs sm:text-sm font-extrabold flex items-center gap-1.5">
+                          <Ban className="w-4 h-4 shrink-0" />
+                          <span>{copyrightReject.banner}</span>
+                        </div>
+                        <p className="text-[11px] text-red-100">{copyrightReject.reason}</p>
+                      </div>
+                    )}
+
+                    {msgNotice && (
+                      <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs font-bold text-emerald-900">
+                        {msgNotice}
+                      </div>
+                    )}
+
+                    {replyingTo && (
+                      <div className="rounded-xl bg-[#FFF5F7] border border-[#FDA4AF] px-3 py-1.5 flex items-center justify-between gap-2 text-xs text-[#4C0519]">
+                        <span className="truncate">
+                          {t('जवाब दे रहे हैं', 'Replying to')}{' '}
+                          <strong>{replyingTo.authorName}</strong>: {getMsgText(replyingTo)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setReplyingTo(null)}
+                          className="text-[#881337] cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-2">
                       <button
-                        type="submit"
-                        disabled={sendingMsg}
-                        className="h-11 px-5 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] text-white text-xs sm:text-sm font-extrabold flex items-center gap-1.5 cursor-pointer"
+                        type="button"
+                        onClick={() => void toggleVoiceRecording()}
+                        className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer ${
+                          isRecordingVoice
+                            ? 'bg-red-700 text-white'
+                            : 'bg-[#FFF5F7] border border-[#FECDD3] text-[#4C0519] hover:bg-[#FFE4E8]'
+                        }`}
                       >
-                        <Send className="w-4 h-4" />
-                        <span>{t('पोल पोस्ट करें', 'Post Poll')}</span>
+                        {isRecordingVoice ? (
+                          <>
+                            <Square className="w-3.5 h-3.5 fill-current" />
+                            <span className="font-mono-num">
+                              {t('रोकें', 'Stop')} ({voiceSec}s)
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <Mic className="w-3.5 h-3.5 text-[#E11D48]" />
+                            <span>{t('वॉइस नोट', 'Voice Note')}</span>
+                          </>
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => photoInputRef.current?.click()}
+                        className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#FFF5F7] border border-[#FECDD3] hover:bg-[#FFE4E8] text-xs font-extrabold text-[#4C0519] flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <ImageIcon className="w-3.5 h-3.5 text-[#E11D48]" />
+                        <span>{t('ओरिजिनल फोटो', 'Original Photo')}</span>
+                      </button>
+                      <input
+                        ref={photoInputRef}
+                        type="file"
+                        accept="image/*"
+                        onChange={(e) => void handlePickChatPhoto(e)}
+                        className="hidden"
+                      />
+
+                      <button
+                        type="button"
+                        onClick={() => setComposerMode((m) => (m === 'poll' ? 'text' : 'poll'))}
+                        className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer ${
+                          composerMode === 'poll'
+                            ? 'bg-[#4C0519] text-white'
+                            : 'bg-[#FFF5F7] border border-[#FECDD3] text-[#4C0519] hover:bg-[#FFE4E8]'
+                        }`}
+                      >
+                        <BarChart3 className="w-3.5 h-3.5" />
+                        <span>{t('पोल बनाएं', 'Poll')}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpiresInHours((h) => (h === 0 ? 24 : h === 24 ? 1 : 0))
+                        }
+                        className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer ml-auto ${
+                          expiresInHours > 0
+                            ? 'bg-amber-100 border border-amber-300 text-amber-950'
+                            : 'bg-[#FFF5F7] border border-[#FECDD3] text-[#881337]'
+                        }`}
+                      >
+                        <Timer className="w-3.5 h-3.5" />
+                        <span>
+                          {expiresInHours === 0
+                            ? t('टाइमर: बंद', 'Timer: Off')
+                            : t(`ऑटो-डिलीट: ${expiresInHours}घं`, `Disappear: ${expiresInHours}h`)}
+                        </span>
                       </button>
                     </div>
-                  )}
-                </form>
+
+                    {draftPhotoUrl && (
+                      <div className="relative inline-block rounded-xl overflow-hidden border border-[#FDA4AF]">
+                        <img
+                          src={draftPhotoUrl}
+                          alt="Original photo preview"
+                          className="h-24 w-auto object-cover"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDraftPhotoUrl('');
+                            setDraftPhotoName('');
+                          }}
+                          className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/70 text-white flex items-center justify-center cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
+
+                    {draftAudioPreview && (
+                      <div className="flex items-center gap-2 rounded-xl bg-[#FFF5F7] border border-[#FECDD3] p-2">
+                        <audio src={draftAudioPreview} controls className="h-9 flex-1" />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDraftAudioBlob(null);
+                            setDraftAudioPreview('');
+                          }}
+                          className="p-2 text-red-700 cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    )}
+
+                    {composerMode === 'poll' ? (
+                      <div className="space-y-2">
+                        <input
+                          type="text"
+                          value={pollQuestion}
+                          onChange={(e) => setPollQuestion(e.target.value)}
+                          placeholder={t('पोल का सवाल लिखें...', 'Write your poll question...')}
+                          className="w-full h-10 px-3 rounded-xl bg-[#FFF5F7] border border-[#FDA4AF] text-xs sm:text-sm text-[#4C0519]"
+                        />
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          <input
+                            type="text"
+                            value={pollOpt1}
+                            onChange={(e) => setPollOpt1(e.target.value)}
+                            placeholder={t('विकल्प 1 *', 'Option 1 *')}
+                            className="h-10 px-3 rounded-xl bg-[#FFF5F7] border border-[#FECDD3] text-xs text-[#4C0519]"
+                          />
+                          <input
+                            type="text"
+                            value={pollOpt2}
+                            onChange={(e) => setPollOpt2(e.target.value)}
+                            placeholder={t('विकल्प 2 *', 'Option 2 *')}
+                            className="h-10 px-3 rounded-xl bg-[#FFF5F7] border border-[#FECDD3] text-xs text-[#4C0519]"
+                          />
+                          <input
+                            type="text"
+                            value={pollOpt3}
+                            onChange={(e) => setPollOpt3(e.target.value)}
+                            placeholder={t('विकल्प 3 (वैकल्पिक)', 'Option 3 (Optional)')}
+                            className="h-10 px-3 rounded-xl bg-[#FFF5F7] border border-[#FECDD3] text-xs text-[#4C0519]"
+                          />
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          value={draftText}
+                          onChange={(e) => {
+                            setDraftText(e.target.value);
+                            if (copyrightReject) setCopyrightReject(null);
+                          }}
+                          placeholder={t(
+                            'अपना ओरिजिनल मैसेज लिखें (बिना फोन नंबर शेयर किए)...',
+                            'Write your original message (without sharing your phone number)...'
+                          )}
+                          className="flex-1 h-11 px-3.5 rounded-xl bg-[#FFF5F7] border border-[#FDA4AF] text-xs sm:text-sm text-[#4C0519] focus:outline-none focus:ring-2 focus:ring-[#E11D48]"
+                        />
+                        <button
+                          type="submit"
+                          disabled={sendingMsg}
+                          className="h-11 px-4 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] disabled:opacity-60 text-white text-xs sm:text-sm font-extrabold flex items-center gap-1.5 shadow-sm whitespace-nowrap cursor-pointer"
+                        >
+                          <Send className="w-4 h-4" />
+                          <span>{sendingMsg ? t('भेज रहे हैं...', 'Sending...') : t('भेजें', 'Send')}</span>
+                        </button>
+                      </div>
+                    )}
+
+                    {composerMode === 'poll' && (
+                      <div className="flex justify-end">
+                        <button
+                          type="submit"
+                          disabled={sendingMsg}
+                          className="h-11 px-5 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] text-white text-xs sm:text-sm font-extrabold flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Send className="w-4 h-4" />
+                          <span>{t('पोल पोस्ट करें', 'Post Poll')}</span>
+                        </button>
+                      </div>
+                    )}
+                  </form>
+                )}
               </>
             ) : null}
           </section>
@@ -2342,14 +2762,23 @@ export function DarshanSamvadView({
             </div>
             <button
               type="button"
+              disabled={isBannedUser}
               onClick={() => {
+                if (!isVerifiedMember) {
+                  onSignIn();
+                  return;
+                }
                 setMomentReject(null);
                 setMomentModalOpen(true);
               }}
-              className="min-h-[44px] px-4 py-2 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] disabled:opacity-50 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
             >
-              <Plus className="w-4 h-4" />
-              <span>{t('ओरिजिनल मोमेंट बनाएं', 'Create Original Moment')}</span>
+              {isVerifiedMember ? <Plus className="w-4 h-4" /> : <LogIn className="w-4 h-4" />}
+              <span>
+                {isVerifiedMember
+                  ? t('ओरिजिनल मोमेंट बनाएं', 'Create Original Moment')
+                  : t('लॉगिन कर मोमेंट डालें', 'Login to Post Moment')}
+              </span>
             </button>
           </div>
 
@@ -2396,6 +2825,29 @@ export function DarshanSamvadView({
                       <Heart className="w-3.5 h-3.5 fill-current" />
                       <span className="font-mono-num">{m.likes ?? 0}</span>
                     </button>
+                    {m.authorUid !== myUid && m.authorUid !== 'official_host' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!isVerifiedMember) {
+                            onSignIn();
+                            return;
+                          }
+                          setReportTarget({
+                            targetType: 'moment',
+                            targetId: m.id,
+                            authorName: m.authorName,
+                            snippet: getMomentCaption(m) || '[Photo Moment]',
+                          });
+                          setReportReason('illegal_scam');
+                          setReportDetails('');
+                        }}
+                        className="min-h-[38px] px-2.5 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold cursor-pointer"
+                        title={t('मोमेंट रिपोर्ट करें', 'Report moment')}
+                      >
+                        <Flag className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                     {isAdminUser && (
                       <button
                         type="button"
@@ -2437,7 +2889,7 @@ export function DarshanSamvadView({
             <div className="rounded-xl bg-amber-50 border border-amber-300 px-3 py-2 text-[11px] font-bold text-amber-950">
               {t(
                 ORIGINAL_UPLOAD_WARNING,
-                'Upload only your own Original content — copied content will be automatically rejected'
+                'Upload only your own Original content — copied or illegal content will be automatically rejected'
               )}
             </div>
 
@@ -2533,6 +2985,23 @@ export function DarshanSamvadView({
               className="w-full p-3 rounded-xl bg-[#FFF5F7] border border-[#FDA4AF] text-sm text-[#4C0519]"
             />
 
+            {!isAdminUser && (
+              <label className="flex items-start gap-2 rounded-xl bg-rose-50 border border-rose-300 p-2.5 text-[11px] font-semibold text-[#4C0519] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={acceptedTerms}
+                  onChange={(e) => handleToggleAcceptTerms(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 accent-[#BE123C] shrink-0"
+                />
+                <span>
+                  {t(
+                    'मैं स्वीकार करता/करती हूँ कि इस मोमेंट की पूरी कानूनी ज़िम्मेदारी मेरी है और गैर-कानूनी या कॉपी कंटेंट पर मेरा खाता बैन होगा।',
+                    'I accept full legal responsibility for this Moment and agree that illegal or copied content results in account ban.'
+                  )}
+                </span>
+              </label>
+            )}
+
             {momentReject && (
               <div className="rounded-xl bg-red-700 text-white p-3 space-y-0.5">
                 <div className="font-display text-xs font-extrabold">{momentReject.banner}</div>
@@ -2615,6 +3084,30 @@ export function DarshanSamvadView({
                       {t('पसंद', 'Like')} ({viewingMoment.likes ?? 0})
                     </span>
                   </button>
+                  {viewingMoment.authorUid !== myUid &&
+                    viewingMoment.authorUid !== 'official_host' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!isVerifiedMember) {
+                            onSignIn();
+                            return;
+                          }
+                          setReportTarget({
+                            targetType: 'moment',
+                            targetId: viewingMoment.id,
+                            authorName: viewingMoment.authorName,
+                            snippet: getMomentCaption(viewingMoment) || '[Photo Moment]',
+                          });
+                          setReportReason('illegal_scam');
+                          setReportDetails('');
+                        }}
+                        className="min-h-[40px] px-3 py-1.5 rounded-xl bg-red-600/85 hover:bg-red-700 text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer"
+                      >
+                        <Flag className="w-4 h-4" />
+                        <span>{t('रिपोर्ट', 'Report')}</span>
+                      </button>
+                    )}
                   {isAdminUser && (
                     <button
                       type="button"
@@ -2630,47 +3123,246 @@ export function DarshanSamvadView({
           </div>
         </div>
       )}
+
+      {/* REPORT CONTENT MODAL */}
+      {reportTarget && (
+        <div className="fixed inset-0 z-[9998] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSubmitReport}
+            className="w-full max-w-md rounded-3xl bg-white border border-red-200 p-5 shadow-2xl space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-base font-extrabold text-red-800 flex items-center gap-1.5">
+                <Flag className="w-4 h-4" />
+                <span>{t('गलत या गैर-कानूनी पोस्ट रिपोर्ट करें', 'Report Illegal or Unsafe Content')}</span>
+              </h2>
+              <button
+                type="button"
+                onClick={() => setReportTarget(null)}
+                className="w-9 h-9 rounded-xl bg-red-50 text-red-700 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="rounded-xl bg-[#FFF5F7] border border-[#FECDD3] p-3 text-xs text-[#4C0519]">
+              <div className="font-bold">{reportTarget.authorName}</div>
+              <p className="text-[#881337] line-clamp-2 mt-0.5">{reportTarget.snippet}</p>
+            </div>
+
+            <div className="space-y-2">
+              <div className="text-xs font-extrabold text-[#4C0519]">
+                {t('रिपोर्ट का कारण चुनें:', 'Select Reason:')}
+              </div>
+              {SAMVAD_REPORT_REASONS.map((r) => (
+                <label
+                  key={r.id}
+                  className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-xs font-bold cursor-pointer ${
+                    reportReason === r.id
+                      ? 'border-red-600 bg-red-50 text-red-900'
+                      : 'border-[#FECDD3] bg-white text-[#4C0519]'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="samvadReportReason"
+                    checked={reportReason === r.id}
+                    onChange={() => setReportReason(r.id)}
+                    className="accent-red-700"
+                  />
+                  <span>{lang === 'hi' ? r.hi : r.en}</span>
+                </label>
+              ))}
+            </div>
+
+            <textarea
+              rows={2}
+              value={reportDetails}
+              onChange={(e) => setReportDetails(e.target.value)}
+              placeholder={t('अतिरिक्त जानकारी (वैकल्पिक)...', 'Additional details (optional)...')}
+              className="w-full p-2.5 rounded-xl bg-[#FFF5F7] border border-[#FDA4AF] text-xs text-[#4C0519]"
+            />
+
+            <p className="text-[11px] text-[#881337]">
+              {t(
+                '3 या अधिक रिपोर्ट मिलते ही पोस्ट ऑटो-हाइड हो जाएगी और एडमिन उस यूज़र को स्थायी रूप से बैन कर सकता है।',
+                'Posts with 3+ reports are auto-hidden immediately and reviewed by Admin for permanent ban.'
+              )}
+            </p>
+
+            <button
+              type="submit"
+              disabled={reportSubmitting}
+              className="w-full h-11 rounded-xl bg-red-700 hover:bg-red-800 disabled:opacity-60 text-white text-xs sm:text-sm font-extrabold cursor-pointer"
+            >
+              {reportSubmitting
+                ? t('रिपोर्ट भेजी जा रही है...', 'Submitting Report...')
+                : t('रिपोर्ट सबमिट करें', 'Submit Report')}
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* SAMVAD SAFETY & LEGAL COMPLIANCE RULES MODAL */}
+      {safetyRulesModalOpen && (
+        <div
+          className="fixed inset-0 z-[9998] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setSafetyRulesModalOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg rounded-3xl bg-white border border-[#FECDD3] p-5 shadow-2xl space-y-4 max-h-[88vh] overflow-y-auto"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-base sm:text-lg font-extrabold text-[#4C0519] flex items-center gap-2">
+                <ShieldCheck className="w-5 h-5 text-emerald-700" />
+                <span>
+                  {t(
+                    'दर्शनसंवाद सुरक्षा और कानूनी नियम',
+                    'DarshanSamvad Safety & Legal Rules'
+                  )}
+                </span>
+              </h2>
+              <button
+                type="button"
+                onClick={() => setSafetyRulesModalOpen(false)}
+                className="w-9 h-9 rounded-xl bg-[#FFE4E8] text-[#881337] flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2.5 text-xs sm:text-sm text-[#4C0519]">
+              <div className="rounded-2xl bg-[#FFF5F7] border border-[#FECDD3] p-3">
+                <strong className="text-[#BE123C]">
+                  1. {t('सत्यापित लॉगिन अनिवार्य (Verified Account)', 'Mandatory Verified Login')}
+                </strong>
+                <p className="text-xs text-[#6B122B] mt-1">
+                  {t(
+                    'कोई भी अज्ञात (Guest) व्यक्ति पोस्ट नहीं कर सकता। पोस्ट, मोमेंट या सीक्रेट रूम बनाने के लिए Google अकाउंट से लॉगिन ज़रूरी है ताकि हर पोस्ट की जवाबदेही तय रहे।',
+                    'Guests are strictly read-only. Verified Google sign-in is required to post messages, moments, or create/join Secret Rooms for full accountability.'
+                  )}
+                </p>
+              </div>
+              <div className="rounded-2xl bg-[#FFF5F7] border border-[#FECDD3] p-3">
+                <strong className="text-[#BE123C]">
+                  2. {t('गैर-कानूनी, स्कैम और अश्लीलता पर सख्त ऑटो-ब्लॉक', 'Strict Auto-Block on Illegal, Scam & Adult Content')}
+                </strong>
+                <p className="text-xs text-[#6B122B] mt-1">
+                  {t(
+                    'धोखाधड़ी/OTP स्कैम, सट्टा/जुआ, हिंसा, धमकी, ड्रग्स, नकली दस्तावेज़, अश्लीलता और कॉपीराइट सामग्री (WhatsApp/YouTube कॉपी) पब्लिक और प्राइवेट दोनों रूम में अपने-आप ब्लॉक होकर सेफ्टी ऑडिट लॉग में दर्ज होती है।',
+                    'Scams/OTP fraud, gambling, violence, threats, drugs, fake documents, adult abuse, and copyrighted uploads are automatically blocked in BOTH public and private rooms and logged for Admin review.'
+                  )}
+                </p>
+              </div>
+              <div className="rounded-2xl bg-[#FFF5F7] border border-[#FECDD3] p-3">
+                <strong className="text-[#BE123C]">
+                  3. {t('एडमिन अप्रूवल + रिपोर्ट ऑटो-हाइड + स्थायी बैन', 'Admin Approval + Report Auto-Hide + Permanent Ban')}
+                </strong>
+                <p className="text-xs text-[#6B122B] mt-1">
+                  {t(
+                    'पब्लिक सर्किल की हर पोस्ट एडमिन अप्रूव करने के बाद दिखती है। 3+ रिपोर्ट आने पर कोई भी पोस्ट तुरंत छुप जाती है और नियम तोड़ने वाले का अकाउंट हमेशा के लिए बैन कर दिया जाता है।',
+                    'Public posts require Admin approval before going live. Any post reaching 3+ reports is auto-hidden immediately, and violators face permanent account bans.'
+                  )}
+                </p>
+              </div>
+              <div className="rounded-2xl bg-amber-50 border border-amber-300 p-3">
+                <strong className="text-amber-950">
+                  4. {t('यूज़र की व्यक्तिगत कानूनी ज़िम्मेदारी', 'User Legal Responsibility')}
+                </strong>
+                <p className="text-xs text-amber-950 mt-1">
+                  {t(
+                    'हर यूज़र अपनी पोस्ट, फोटो, ऑडियो और संदेश के लिए स्वयं पूरी तरह ज़िम्मेदार है। किसी भी गैर-कानूनी गतिविधि की स्थिति में सेफ्टी ऑडिट रिकॉर्ड कानूनी एजेंसियों के साथ साझा किया जा सकता है।',
+                    'Each user is solely legally responsible for all messages, photos, audio, and moments they upload. Safety audit records are preserved for legal compliance if required.'
+                  )}
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setSafetyRulesModalOpen(false)}
+              className="w-full h-11 rounded-xl bg-[#4C0519] text-white text-xs sm:text-sm font-extrabold cursor-pointer"
+            >
+              {t('समझ गया', 'Got It')}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
 /**
- * Admin Moderation Queue for DarshanSamvad (Mounted in OwnerPanel)
+ * Admin Safety, Moderation, Reports, Ban & Audit Vault for DarshanSamvad (Mounted in OwnerPanel)
  */
-export function AdminSamvadModerationCard({ onToast }: { onToast?: (msg: string) => void }) {
+export function AdminSamvadModerationCard({
+  onSignIn,
+  onToast,
+}: {
+  onSignIn?: () => void;
+  onToast?: (msg: string) => void;
+}) {
   const { t } = useAppLanguage();
-  const [state, setState] = useState<SamvadState>(() => loadCachedSamvadState());
+  const [vaultTab, setVaultTab] = useState<'pending' | 'reports' | 'banned' | 'audit'>('pending');
+  const [pendingMessages, setPendingMessages] = useState<SamvadMessage[]>([]);
+  const [pendingMoments, setPendingMoments] = useState<SamvadMoment[]>([]);
+  const [reports, setReports] = useState<SamvadReportItem[]>([]);
+  const [bannedUsers, setBannedUsers] = useState<SamvadBannedUserItem[]>([]);
+  const [auditLog, setAuditLog] = useState<SamvadAuditEntryItem[]>([]);
+  const [authNeeded, setAuthNeeded] = useState(false);
 
-  const reload = useCallback(async () => {
+  const reloadVault = useCallback(async () => {
     try {
-      const data = await fetchSamvadState();
-      setState(data);
+      const headers = await getFirebaseAuthHeaders();
+      const res = await fetch('/api/samvad/admin/safety', { cache: 'no-store', headers });
+      if (res.status === 401 || res.status === 403) {
+        setAuthNeeded(true);
+        return;
+      }
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        ok?: boolean;
+        pendingMessages?: SamvadMessage[];
+        pendingMoments?: SamvadMoment[];
+        reports?: SamvadReportItem[];
+        bannedUsers?: SamvadBannedUserItem[];
+        safetyAuditLog?: SamvadAuditEntryItem[];
+      };
+      if (data.ok) {
+        setAuthNeeded(false);
+        setPendingMessages(data.pendingMessages || []);
+        setPendingMoments(data.pendingMoments || []);
+        setReports(data.reports || []);
+        setBannedUsers(data.bannedUsers || []);
+        setAuditLog(data.safetyAuditLog || []);
+      }
     } catch {
-      // keep cached
+      // ignore transient errors
     }
   }, []);
 
   useEffect(() => {
-    void reload();
-    const onSync = () => void reload();
+    void reloadVault();
+    const onSync = () => void reloadVault();
     window.addEventListener(SAMVAD_SYNC_EVENT, onSync);
     return () => window.removeEventListener(SAMVAD_SYNC_EVENT, onSync);
-  }, [reload]);
+  }, [reloadVault]);
 
-  const pendingMessages = state.messages.filter((m) => m.status === 'pending');
-  const pendingMoments = state.moments.filter((m) => m.status === 'pending');
+  const openReportsCount = reports.filter((r) => r.status === 'open').length;
 
   const moderateMessage = async (id: string, status: 'approved' | 'rejected') => {
+    const headers = await getFirebaseAuthHeaders({ 'Content-Type': 'application/json' });
     const res = await fetch(`/api/samvad/messages/${encodeURIComponent(id)}/moderate`, {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({
         status,
         rejectionReason: status === 'rejected' ? COPYRIGHT_REJECT_BANNER : undefined,
       }),
     });
     if (res.ok) {
-      await reload();
+      await reloadVault();
       emitSamvadSync();
       onToast?.(
         status === 'approved'
@@ -2681,16 +3373,17 @@ export function AdminSamvadModerationCard({ onToast }: { onToast?: (msg: string)
   };
 
   const moderateMoment = async (id: string, status: 'approved' | 'rejected') => {
+    const headers = await getFirebaseAuthHeaders({ 'Content-Type': 'application/json' });
     const res = await fetch(`/api/samvad/moments/${encodeURIComponent(id)}/moderate`, {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({
         status,
         rejectionReason: status === 'rejected' ? COPYRIGHT_REJECT_BANNER : undefined,
       }),
     });
     if (res.ok) {
-      await reload();
+      await reloadVault();
       emitSamvadSync();
       onToast?.(
         status === 'approved'
@@ -2700,109 +3393,438 @@ export function AdminSamvadModerationCard({ onToast }: { onToast?: (msg: string)
     }
   };
 
+  const banUser = async (params: {
+    uid: string;
+    email?: string;
+    name: string;
+    handle: string;
+    reason: string;
+  }) => {
+    const headers = await getFirebaseAuthHeaders({ 'Content-Type': 'application/json' });
+    const res = await fetch('/api/samvad/admin/ban', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ ...params, wipeContent: true }),
+    });
+    const data = (await res.json()) as { ok?: boolean; error?: string };
+    if (res.ok && data.ok) {
+      await reloadVault();
+      emitSamvadSync();
+      onToast?.(
+        t(
+          `${params.name} को स्थायी रूप से बैन कर दिया गया और उनकी सभी पोस्ट डिलीट हो गईं!`,
+          `${params.name} has been permanently banned and all their posts were wiped!`
+        )
+      );
+    } else {
+      onToast?.(data.error || t('बैन विफल रहा।', 'Could not ban user.'));
+    }
+  };
+
+  const unbanUser = async (uid: string, email: string) => {
+    const headers = await getFirebaseAuthHeaders({ 'Content-Type': 'application/json' });
+    const res = await fetch('/api/samvad/admin/unban', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ uid, email }),
+    });
+    if (res.ok) {
+      await reloadVault();
+      emitSamvadSync();
+      onToast?.(t('यूज़र को अनबैन कर दिया गया।', 'User unbanned.'));
+    }
+  };
+
+  const handleReportAction = async (
+    reportId: string,
+    status: 'resolved' | 'dismissed',
+    deleteTarget: boolean
+  ) => {
+    const headers = await getFirebaseAuthHeaders({ 'Content-Type': 'application/json' });
+    const res = await fetch(`/api/samvad/admin/reports/${encodeURIComponent(reportId)}`, {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify({ status, deleteTarget }),
+    });
+    if (res.ok) {
+      await reloadVault();
+      emitSamvadSync();
+      onToast?.(
+        deleteTarget
+          ? t('रिपोर्टेड पोस्ट डिलीट कर दी गई!', 'Reported post deleted!')
+          : t('रिपोर्ट अपडेट हो गई।', 'Report updated.')
+      );
+    }
+  };
+
   return (
     <section className="rounded-3xl bg-[#FFF5F7]/95 border border-[#FECDD3] p-4 sm:p-5 space-y-4">
-      <div>
-        <div className="text-xs font-bold text-[#BE123C] flex items-center gap-1.5">
-          <MessageCircleHeart className="w-4 h-4" />
-          <span>{t('दर्शनसंवाद मॉडरेशन क्यू', 'DarshanSamvad Moderation Queue')}</span>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <div className="text-xs font-bold text-[#BE123C] flex items-center gap-1.5">
+            <ShieldAlert className="w-4 h-4" />
+            <span>
+              {t(
+                'दर्शनसंवाद सेफ्टी, रिपोर्ट्स और यूज़र बैन वॉल्ट',
+                'DarshanSamvad Safety, Reports & User Ban Vault'
+              )}
+            </span>
+          </div>
+          <h2 className="font-display text-base sm:text-lg font-extrabold text-[#4C0519] mt-0.5">
+            {t(
+              `पेंडिंग (${pendingMessages.length + pendingMoments.length}) · रिपोर्ट्स (${openReportsCount}) · बैन (${bannedUsers.length})`,
+              `Pending (${pendingMessages.length + pendingMoments.length}) · Reports (${openReportsCount}) · Banned (${bannedUsers.length})`
+            )}
+          </h2>
         </div>
-        <h2 className="font-display text-base sm:text-lg font-extrabold text-[#4C0519] mt-0.5">
-          {t(
-            `पेंडिंग पब्लिक पोस्ट (${pendingMessages.length}) · पेंडिंग 24-घंटे मोमेंट्स (${pendingMoments.length})`,
-            `Pending Public Posts (${pendingMessages.length}) · Pending 24-Hr Moments (${pendingMoments.length})`
-          )}
-        </h2>
+
+        <button
+          type="button"
+          onClick={() => void reloadVault()}
+          className="px-3 py-1.5 rounded-xl bg-white border border-[#FDA4AF] text-xs font-extrabold text-[#4C0519] cursor-pointer"
+        >
+          {t('रिफ्रेश करें', 'Refresh')}
+        </button>
       </div>
 
-      {pendingMessages.length === 0 && pendingMoments.length === 0 ? (
-        <div className="rounded-2xl bg-white border border-[#FECDD3] p-4 text-xs text-[#881337]">
-          {t(
-            'अभी दर्शनसंवाद में कोई पेंडिंग पोस्ट या मोमेंट नहीं है।',
-            'No pending DarshanSamvad posts or moments right now.'
+      {authNeeded ? (
+        <div className="rounded-2xl bg-amber-50 border border-amber-300 p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="text-xs text-amber-950 font-bold max-w-xl">
+            {t(
+              'सेफ्टी ऑडिट लॉग, यूज़र ईमेल और बैन कंट्रोल देखने के लिए Admin Google अकाउंट (dgope645@gmail.com) से साइन-इन वेरिफाई करें।',
+              'Verify your Admin Google account (dgope645@gmail.com) to access the private Safety Audit Log, user emails, and permanent Ban controls.'
+            )}
+          </div>
+          {onSignIn && (
+            <button
+              type="button"
+              onClick={onSignIn}
+              className="px-4 py-2 rounded-xl bg-[#4C0519] text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+            >
+              <LogIn className="w-3.5 h-3.5" />
+              <span>{t('Admin Google Login करें', 'Admin Google Sign-In')}</span>
+            </button>
           )}
         </div>
       ) : (
-        <div className="space-y-3">
-          {pendingMessages.map((m) => (
-            <div
-              key={m.id}
-              className="rounded-2xl bg-white border border-[#FECDD3] p-3.5 space-y-2"
-            >
-              <div className="text-xs text-[#881337]">
-                <strong className="text-[#4C0519]">{m.authorName}</strong> ({m.authorHandle}) ·{' '}
-                {m.createdAt} · {t('सर्किल पोस्ट', 'Circle Post')}
-              </div>
-              <p className="text-xs sm:text-sm text-[#4C0519]">{m.text}</p>
-              {m.mediaType === 'photo' && m.mediaUrl && (
-                <img
-                  src={m.mediaUrl}
-                  alt="Pending Samvad photo"
-                  className="max-h-48 rounded-xl border border-[#FECDD3]"
-                />
-              )}
-              {m.mediaType === 'audio' && m.mediaUrl && (
-                <audio src={m.mediaUrl} controls className="w-full h-9" />
-              )}
-              <div className="flex items-center gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => void moderateMessage(m.id, 'approved')}
-                  className="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer"
-                >
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>{t('अप्रूव करें', 'Approve')}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void moderateMessage(m.id, 'rejected')}
-                  className="px-3.5 py-2 rounded-xl bg-red-700 hover:bg-red-800 text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer"
-                >
-                  <Ban className="w-3.5 h-3.5" />
-                  <span>{t('रिजेक्ट करें', 'Reject')}</span>
-                </button>
-              </div>
-            </div>
-          ))}
+        <>
+          {/* Admin Vault Sub-Tabs */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                {
+                  id: 'pending',
+                  label: t(
+                    `पेंडिंग अप्रूवल (${pendingMessages.length + pendingMoments.length})`,
+                    `Pending (${pendingMessages.length + pendingMoments.length})`
+                  ),
+                },
+                {
+                  id: 'reports',
+                  label: t(`यूज़र रिपोर्ट्स (${openReportsCount})`, `Reports (${openReportsCount})`),
+                },
+                {
+                  id: 'banned',
+                  label: t(`बैन यूज़र्स (${bannedUsers.length})`, `Banned (${bannedUsers.length})`),
+                },
+                {
+                  id: 'audit',
+                  label: t(`सेफ्टी ऑडिट लॉग (${auditLog.length})`, `Audit Log (${auditLog.length})`),
+                },
+              ] as const
+            ).map((tb) => (
+              <button
+                key={tb.id}
+                type="button"
+                onClick={() => setVaultTab(tb.id)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-extrabold cursor-pointer ${
+                  vaultTab === tb.id
+                    ? 'bg-[#4C0519] text-white'
+                    : 'bg-white border border-[#FECDD3] text-[#881337]'
+                }`}
+              >
+                {tb.label}
+              </button>
+            ))}
+          </div>
 
-          {pendingMoments.map((m) => (
-            <div
-              key={m.id}
-              className="rounded-2xl bg-white border border-[#FECDD3] p-3.5 space-y-2"
-            >
-              <div className="text-xs text-[#881337]">
-                <strong className="text-[#4C0519]">{m.authorName}</strong> ({m.authorHandle}) ·{' '}
-                {m.createdAt} · {t('24-घंटे मोमेंट', '24-Hr Moment')}
-              </div>
-              <p className="text-xs sm:text-sm text-[#4C0519]">{m.caption}</p>
-              {m.mediaType === 'photo' && m.mediaUrl && (
-                <img
-                  src={m.mediaUrl}
-                  alt="Pending Moment photo"
-                  className="max-h-48 rounded-xl border border-[#FECDD3]"
-                />
+          {/* TAB 1: PENDING APPROVALS */}
+          {vaultTab === 'pending' && (
+            <>
+              {pendingMessages.length === 0 && pendingMoments.length === 0 ? (
+                <div className="rounded-2xl bg-white border border-[#FECDD3] p-4 text-xs text-[#881337]">
+                  {t(
+                    'अभी दर्शनसंवाद में कोई पेंडिंग पोस्ट या मोमेंट नहीं है।',
+                    'No pending DarshanSamvad posts or moments right now.'
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {pendingMessages.map((m) => (
+                    <div
+                      key={m.id}
+                      className="rounded-2xl bg-white border border-[#FECDD3] p-3.5 space-y-2"
+                    >
+                      <div className="text-xs text-[#881337]">
+                        <strong className="text-[#4C0519]">{m.authorName}</strong> ({m.authorHandle}) ·{' '}
+                        <span className="font-mono-num text-[#BE123C]">
+                          {m.authorEmail || m.authorUid}
+                        </span>{' '}
+                        · {m.createdAt} · {t('सर्किल पोस्ट', 'Circle Post')}
+                      </div>
+                      <p className="text-xs sm:text-sm text-[#4C0519]">{m.text}</p>
+                      {m.mediaType === 'photo' && m.mediaUrl && (
+                        <img
+                          src={m.mediaUrl}
+                          alt="Pending Samvad photo"
+                          className="max-h-48 rounded-xl border border-[#FECDD3]"
+                        />
+                      )}
+                      {m.mediaType === 'audio' && m.mediaUrl && (
+                        <audio src={m.mediaUrl} controls className="w-full h-9" />
+                      )}
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => void moderateMessage(m.id, 'approved')}
+                          className="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>{t('अप्रूव करें', 'Approve')}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void moderateMessage(m.id, 'rejected')}
+                          className="px-3.5 py-2 rounded-xl bg-red-700 hover:bg-red-800 text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer"
+                        >
+                          <Ban className="w-3.5 h-3.5" />
+                          <span>{t('रिजेक्ट करें', 'Reject')}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void banUser({
+                              uid: m.authorUid,
+                              email: m.authorEmail,
+                              name: m.authorName,
+                              handle: m.authorHandle,
+                              reason: 'Unsafe / Illegal Post Attempt',
+                            })
+                          }
+                          className="px-3.5 py-2 rounded-xl bg-[#4C0519] hover:bg-black text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer"
+                        >
+                          <UserX className="w-3.5 h-3.5" />
+                          <span>{t('यूज़र बैन + डिलीट', 'Ban User & Wipe')}</span>
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+
+                  {pendingMoments.map((m) => (
+                    <div
+                      key={m.id}
+                      className="rounded-2xl bg-white border border-[#FECDD3] p-3.5 space-y-2"
+                    >
+                      <div className="text-xs text-[#881337]">
+                        <strong className="text-[#4C0519]">{m.authorName}</strong> ({m.authorHandle}) ·{' '}
+                        <span className="font-mono-num text-[#BE123C]">
+                          {m.authorEmail || m.authorUid}
+                        </span>{' '}
+                        · {m.createdAt} · {t('24-घंटे मोमेंट', '24-Hr Moment')}
+                      </div>
+                      <p className="text-xs sm:text-sm text-[#4C0519]">{m.caption}</p>
+                      {m.mediaType === 'photo' && m.mediaUrl && (
+                        <img
+                          src={m.mediaUrl}
+                          alt="Pending Moment photo"
+                          className="max-h-48 rounded-xl border border-[#FECDD3]"
+                        />
+                      )}
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => void moderateMoment(m.id, 'approved')}
+                          className="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>{t('मोमेंट अप्रूव करें', 'Approve Moment')}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void moderateMoment(m.id, 'rejected')}
+                          className="px-3.5 py-2 rounded-xl bg-red-700 hover:bg-red-800 text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer"
+                        >
+                          <Ban className="w-3.5 h-3.5" />
+                          <span>{t('रिजेक्ट करें', 'Reject')}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void banUser({
+                              uid: m.authorUid,
+                              email: m.authorEmail,
+                              name: m.authorName,
+                              handle: m.authorHandle,
+                              reason: 'Unsafe / Illegal Moment Attempt',
+                            })
+                          }
+                          className="px-3.5 py-2 rounded-xl bg-[#4C0519] hover:bg-black text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer"
+                        >
+                          <UserX className="w-3.5 h-3.5" />
+                          <span>{t('यूज़र बैन + डिलीट', 'Ban User & Wipe')}</span>
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
               )}
-              <div className="flex items-center gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => void moderateMoment(m.id, 'approved')}
-                  className="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer"
-                >
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>{t('मोमेंट अप्रूव करें', 'Approve Moment')}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void moderateMoment(m.id, 'rejected')}
-                  className="px-3.5 py-2 rounded-xl bg-red-700 hover:bg-red-800 text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer"
-                >
-                  <Ban className="w-3.5 h-3.5" />
-                  <span>{t('रिजेक्ट करें', 'Reject')}</span>
-                </button>
-              </div>
+            </>
+          )}
+
+          {/* TAB 2: USER REPORTS */}
+          {vaultTab === 'reports' && (
+            <div className="space-y-3">
+              {reports.length === 0 ? (
+                <div className="rounded-2xl bg-white border border-[#FECDD3] p-4 text-xs text-[#881337]">
+                  {t('अभी कोई यूज़र रिपोर्ट नहीं आई है।', 'No user reports submitted yet.')}
+                </div>
+              ) : (
+                reports.map((r) => (
+                  <div
+                    key={r.id}
+                    className={`rounded-2xl p-3.5 border space-y-2 ${
+                      r.status === 'open'
+                        ? 'bg-red-50/80 border-red-300'
+                        : 'bg-white border-[#FECDD3] opacity-75'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="font-extrabold text-red-800 flex items-center gap-1">
+                        <AlertTriangle className="w-3.5 h-3.5" />
+                        {r.reason} · {r.targetType.toUpperCase()}
+                      </span>
+                      <span className="font-mono-num text-[#881337]">
+                        {r.createdAt} · {r.status.toUpperCase()}
+                      </span>
+                    </div>
+                    <div className="text-xs text-[#4C0519]">
+                      <strong>{t('पोस्ट करने वाला:', 'Posted by:')}</strong> {r.targetAuthorName} (
+                      {r.targetAuthorEmail || r.targetAuthorUid})
+                    </div>
+                    <p className="text-xs bg-white rounded-xl border border-red-200 p-2.5 text-[#4C0519]">
+                      “{r.targetSnippet}”
+                    </p>
+                    {r.details && (
+                      <div className="text-[11px] text-[#881337]">
+                        <strong>{t('रिपोर्टर नोट:', 'Reporter Note:')}</strong> {r.details} (by{' '}
+                        {r.reporterEmail})
+                      </div>
+                    )}
+                    {r.status === 'open' && (
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => void handleReportAction(r.id, 'resolved', true)}
+                          className="px-3 py-1.5 rounded-xl bg-red-700 text-white text-xs font-extrabold cursor-pointer"
+                        >
+                          {t('पोस्ट डिलीट करें', 'Delete Post')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void banUser({
+                              uid: r.targetAuthorUid,
+                              email: r.targetAuthorEmail,
+                              name: r.targetAuthorName,
+                              handle: r.targetAuthorHandle,
+                              reason: `Reported: ${r.reason}`,
+                            })
+                          }
+                          className="px-3 py-1.5 rounded-xl bg-[#4C0519] text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer"
+                        >
+                          <UserX className="w-3.5 h-3.5" />
+                          <span>{t('यूज़र बैन + सब डिलीट', 'Ban User & Wipe All')}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleReportAction(r.id, 'dismissed', false)}
+                          className="px-3 py-1.5 rounded-xl bg-white border border-[#FDA4AF] text-[#4C0519] text-xs font-extrabold cursor-pointer"
+                        >
+                          {t('खारिज करें', 'Dismiss')}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))
+              )}
             </div>
-          ))}
-        </div>
+          )}
+
+          {/* TAB 3: BANNED USERS */}
+          {vaultTab === 'banned' && (
+            <div className="space-y-2.5">
+              {bannedUsers.length === 0 ? (
+                <div className="rounded-2xl bg-white border border-[#FECDD3] p-4 text-xs text-[#881337]">
+                  {t('अभी कोई यूज़र बैन नहीं है।', 'No banned users right now.')}
+                </div>
+              ) : (
+                bannedUsers.map((b) => (
+                  <div
+                    key={b.uid}
+                    className="rounded-2xl bg-white border border-red-200 p-3.5 flex flex-wrap items-center justify-between gap-3"
+                  >
+                    <div className="text-xs space-y-0.5">
+                      <div className="font-extrabold text-[#4C0519]">
+                        {b.name} ({b.handle}) ·{' '}
+                        <span className="font-mono-num text-red-700">{b.email || b.uid}</span>
+                      </div>
+                      <div className="text-[#881337]">
+                        {t('कारण:', 'Reason:')} {b.reason} · {b.bannedAt}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void unbanUser(b.uid, b.email)}
+                      className="px-3 py-1.5 rounded-xl bg-emerald-700 text-white text-xs font-extrabold cursor-pointer"
+                    >
+                      {t('अनबैन करें', 'Unban')}
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+
+          {/* TAB 4: SAFETY AUDIT LOG */}
+          {vaultTab === 'audit' && (
+            <div className="space-y-2 max-h-80 overflow-y-auto">
+              {auditLog.length === 0 ? (
+                <div className="rounded-2xl bg-white border border-[#FECDD3] p-4 text-xs text-[#881337]">
+                  {t('अभी तक कोई सेफ्टी अलर्ट रिकॉर्ड नहीं है।', 'No safety audit events recorded yet.')}
+                </div>
+              ) : (
+                auditLog.map((a) => (
+                  <div
+                    key={a.id}
+                    className="rounded-2xl bg-white border border-[#FECDD3] p-3 text-xs space-y-1"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-extrabold text-[#BE123C] flex items-center gap-1">
+                        <ScrollText className="w-3.5 h-3.5" />
+                        {a.action}
+                      </span>
+                      <span className="font-mono-num text-[#881337]">{a.createdAt}</span>
+                    </div>
+                    <div className="text-[#4C0519] font-semibold">
+                      {a.actorEmail} ({a.actorHandle}) — {a.reason}
+                    </div>
+                    {a.snippet && <div className="text-[#881337] truncate">{a.snippet}</div>}
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+        </>
       )}
     </section>
   );
