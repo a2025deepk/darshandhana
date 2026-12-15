@@ -2335,7 +2335,7 @@ export function DarshanSamvadView({
                 },
                 {
                   id: 'cards',
-                  label: t('रॉयल कार्ड्स (50)', 'Royal Cards (50)'),
+                  label: t('रॉयल कार्ड्स (60)', 'Royal Cards (60)'),
                   icon: Crown,
                 },
               ] as const

@@ -794,7 +794,9 @@ function RoyalCardPreview({
 
   // Scale art image slightly to crop out generated photo margins cleanly
   const artTransformClass =
-    theme.id === 'rajput-maroon-art'
+    theme.id === 'trend-rainbow-rangoli-2027'
+      ? 'scale-[1.35]'
+      : theme.id === 'rajput-maroon-art'
       ? 'scale-[1.27]'
       : theme.id === 'crimson-diya-art' || theme.id === 'sapphire-crown-art'
       ? 'scale-[1.2]'
@@ -1581,8 +1583,8 @@ export function SamvadRoyalCardsGallery({
             </h2>
             <p className="text-xs sm:text-sm text-[#F6DFB0] leading-relaxed">
               {t(
-                'हर श्रेणी के 10-10 अलग शाही डिज़ाइन · अपनी फोटो और टेक्स्ट खुद बदलें, HD PNG डाउनलोड करें या सीधे अपने फोन से सोशल/चैट ऐप्स व संवाद में शेयर करें।',
-                '10 distinct royal designs in every category · Manually edit photo & text, download HD PNG, or share directly to social/messaging apps & Samvad.'
+                '20 नववर्ष 2027 (10 रॉयल + 10 न्यू-ट्रेंड कलरफुल) व ग्रीटिंग, शादी, सालगिरह, जन्मदिन के 10-10 ओरिजिनल कॉपीराइट-फ्री कार्ड्स · फोटो व टेक्स्ट बदलें, HD PNG डाउनलोड या शेयर करें।',
+                '20 New Year 2027 (10 Royal + 10 New-Trend Colorful) plus 10 each for Greeting, Shaadi, Anniversary & Birthday · 100% original copyright-free cards you can edit, download & share.'
               )}
             </p>
           </div>
