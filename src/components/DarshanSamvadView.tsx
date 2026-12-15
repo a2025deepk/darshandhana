@@ -703,6 +703,19 @@ export function DarshanSamvadView({
   const voiceChunksRef = useRef<Blob[]>([]);
   const voiceTimerRef = useRef<number | null>(null);
 
+  const [confirmDeleteTarget, setConfirmDeleteTarget] = useState<{
+    type: 'message' | 'moment';
+    id: string;
+  } | null>(null);
+
+  const canDeleteByAuthorUid = useCallback(
+    (authorUid?: string | null): boolean => {
+      if (isAdminUser) return true;
+      return Boolean(isVerifiedMember && myUid && authorUid && authorUid === myUid);
+    },
+    [isAdminUser, isVerifiedMember, myUid]
+  );
+
   const localBanRecord = useMemo(
     () => findLocalBan(myUid, authUser?.email),
     [myUid, authUser?.email, state]
@@ -1479,6 +1492,17 @@ export function DarshanSamvadView({
   };
 
   const handleDeleteMsg = async (id: string) => {
+    const target = state.messages.find((m) => m.id === id);
+    if (!target || !canDeleteByAuthorUid(target.authorUid)) {
+      onToast(
+        t(
+          'सिर्फ ऐप ओनर या जिसने मैसेज पोस्ट किया है वही डिलीट कर सकता है (तीसरा व्यक्ति नहीं)।',
+          'Only the App Owner or original author can delete this message (no 3rd person).'
+        )
+      );
+      setConfirmDeleteTarget(null);
+      return;
+    }
     try {
       const headers = await getFirebaseAuthHeaders();
       const res = await fetch(`/api/samvad/messages/${encodeURIComponent(id)}`, {
@@ -1486,33 +1510,37 @@ export function DarshanSamvadView({
         headers,
       });
       if (isBackendRouteMissing(res)) {
-        if (!isAdminUser) {
-          onToast(t('सिर्फ वेरिफाइड एडमिन डिलीट कर सकता है।', 'Verified Admin login required to delete.'));
-          return;
-        }
-        const target = state.messages.find((m) => m.id === id);
         setState((prev) => {
           const next = { ...prev, messages: prev.messages.filter((m) => m.id !== id) };
           saveCachedSamvadState(next);
           return next;
         });
-        if (target && authUser?.email) {
+        if (authUser?.email) {
           appendLocalSafetyAudit({
             action: 'admin_deleted',
             actorUid: myUid,
             actorEmail: authUser.email,
-            actorHandle: '@admin',
+            actorHandle: isAdminUser ? '@admin' : myHandle,
             targetId: id,
-            reason: `Deleted message by ${target.authorHandle}`,
+            reason: isAdminUser
+              ? `Owner deleted message by ${target.authorHandle}`
+              : `Author deleted own message (${target.authorHandle})`,
             snippet: target.text.slice(0, 120),
           });
         }
+        setConfirmDeleteTarget(null);
         emitSamvadSync();
         onToast(t('मैसेज डिलीट कर दिया गया।', 'Message deleted.'));
         return;
       }
       if (!res.ok) {
-        onToast(t('सिर्फ वेरिफाइड एडमिन डिलीट कर सकता है।', 'Verified Admin login required to delete.'));
+        onToast(
+          t(
+            'सिर्फ ऐप ओनर या जिसने मैसेज पोस्ट किया है वही डिलीट कर सकता है।',
+            'Only the App Owner or original author can delete this message.'
+          )
+        );
+        setConfirmDeleteTarget(null);
         return;
       }
       setState((prev) => {
@@ -1520,6 +1548,7 @@ export function DarshanSamvadView({
         saveCachedSamvadState(next);
         return next;
       });
+      setConfirmDeleteTarget(null);
       emitSamvadSync();
       onToast(t('मैसेज डिलीट कर दिया गया।', 'Message deleted.'));
     } catch {
@@ -1792,6 +1821,17 @@ export function DarshanSamvadView({
   };
 
   const handleDeleteMoment = async (id: string) => {
+    const target = state.moments.find((x) => x.id === id);
+    if (!target || !canDeleteByAuthorUid(target.authorUid)) {
+      onToast(
+        t(
+          'सिर्फ ऐप ओनर या जिसने फोटो/मोमेंट पोस्ट किया है वही डिलीट कर सकता है (तीसरा व्यक्ति नहीं)।',
+          'Only the App Owner or original author can delete this moment (no 3rd person).'
+        )
+      );
+      setConfirmDeleteTarget(null);
+      return;
+    }
     try {
       const headers = await getFirebaseAuthHeaders();
       const res = await fetch(`/api/samvad/moments/${encodeURIComponent(id)}`, {
@@ -1799,34 +1839,38 @@ export function DarshanSamvadView({
         headers,
       });
       if (isBackendRouteMissing(res)) {
-        if (!isAdminUser) {
-          onToast(t('सिर्फ वेरिफाइड एडमिन डिलीट कर सकता है।', 'Verified Admin login required to delete.'));
-          return;
-        }
-        const target = state.moments.find((x) => x.id === id);
         setState((prev) => {
           const next = { ...prev, moments: prev.moments.filter((x) => x.id !== id) };
           saveCachedSamvadState(next);
           return next;
         });
-        if (target && authUser?.email) {
+        if (authUser?.email) {
           appendLocalSafetyAudit({
             action: 'admin_deleted',
             actorUid: myUid,
             actorEmail: authUser.email,
-            actorHandle: '@admin',
+            actorHandle: isAdminUser ? '@admin' : myHandle,
             targetId: id,
-            reason: `Deleted moment by ${target.authorHandle}`,
+            reason: isAdminUser
+              ? `Owner deleted moment by ${target.authorHandle}`
+              : `Author deleted own moment (${target.authorHandle})`,
             snippet: (target.caption || target.originalFileName || 'Photo Moment').slice(0, 120),
           });
         }
         if (viewingMoment?.id === id) setViewingMoment(null);
+        setConfirmDeleteTarget(null);
         emitSamvadSync();
         onToast(t('मोमेंट डिलीट कर दिया गया।', 'Moment deleted.'));
         return;
       }
       if (!res.ok) {
-        onToast(t('सिर्फ वेरिफाइड एडमिन डिलीट कर सकता है।', 'Verified Admin login required to delete.'));
+        onToast(
+          t(
+            'सिर्फ ऐप ओनर या जिसने फोटो/मोमेंट पोस्ट किया है वही डिलीट कर सकता है।',
+            'Only the App Owner or original author can delete this moment.'
+          )
+        );
+        setConfirmDeleteTarget(null);
         return;
       }
       setState((prev) => {
@@ -1835,6 +1879,7 @@ export function DarshanSamvadView({
         return next;
       });
       if (viewingMoment?.id === id) setViewingMoment(null);
+      setConfirmDeleteTarget(null);
       emitSamvadSync();
       onToast(t('मोमेंट डिलीट कर दिया गया।', 'Moment deleted.'));
     } catch {
@@ -2757,25 +2802,50 @@ export function DarshanSamvadView({
                               )}
 
                               {isAdminUser && (
-                                <>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleTogglePin(msg.id)}
+                                  className="min-h-[34px] px-2 py-1 rounded-lg bg-amber-100 text-amber-900 text-xs font-bold cursor-pointer"
+                                  title={t('पिन करें', 'Pin message')}
+                                >
+                                  <Pin className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+
+                              {canDeleteByAuthorUid(msg.authorUid) &&
+                                (confirmDeleteTarget?.type === 'message' &&
+                                confirmDeleteTarget.id === msg.id ? (
+                                  <div className="inline-flex items-center gap-1 rounded-lg bg-red-50 border border-red-200 px-2 py-0.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleDeleteMsg(msg.id)}
+                                      className="min-h-[30px] px-2 py-0.5 rounded bg-red-700 text-white text-[11px] font-extrabold cursor-pointer"
+                                    >
+                                      {t('हाँ, डिलीट', 'Confirm')}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteTarget(null)}
+                                      className="min-h-[30px] px-2 py-0.5 rounded bg-white text-[#4C0519] text-[11px] font-bold border border-[#FECDD3] cursor-pointer"
+                                    >
+                                      {t('रद्द', 'Cancel')}
+                                    </button>
+                                  </div>
+                                ) : (
                                   <button
                                     type="button"
-                                    onClick={() => void handleTogglePin(msg.id)}
-                                    className="min-h-[34px] px-2 py-1 rounded-lg bg-amber-100 text-amber-900 text-xs font-bold cursor-pointer"
-                                    title={t('पिन करें', 'Pin message')}
-                                  >
-                                    <Pin className="w-3.5 h-3.5" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => void handleDeleteMsg(msg.id)}
+                                    onClick={() =>
+                                      setConfirmDeleteTarget({ type: 'message', id: msg.id })
+                                    }
                                     className="min-h-[34px] px-2 py-1 rounded-lg bg-red-50 text-red-700 text-xs font-bold cursor-pointer"
-                                    title={t('डिलीट करें', 'Delete message')}
+                                    title={t(
+                                      'केवल ओनर और पोस्ट करने वाला ही डिलीट कर सकता है',
+                                      'Only Owner & Post Author can delete'
+                                    )}
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
                                   </button>
-                                </>
-                              )}
+                                ))}
                             </div>
                           </div>
                         </article>
@@ -3176,16 +3246,38 @@ export function DarshanSamvadView({
                         <Flag className="w-3.5 h-3.5" />
                       </button>
                     )}
-                    {isAdminUser && (
-                      <button
-                        type="button"
-                        onClick={() => void handleDeleteMoment(m.id)}
-                        className="min-h-[38px] px-2.5 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold cursor-pointer"
-                        title={t('मोमेंट डिलीट करें', 'Delete moment')}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
+                    {canDeleteByAuthorUid(m.authorUid) &&
+                      (confirmDeleteTarget?.type === 'moment' &&
+                      confirmDeleteTarget.id === m.id ? (
+                        <div className="inline-flex items-center gap-1 rounded-xl bg-red-50 border border-red-200 px-2 py-1">
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteMoment(m.id)}
+                            className="min-h-[32px] px-2.5 py-1 rounded-lg bg-red-700 text-white text-[11px] font-extrabold cursor-pointer"
+                          >
+                            {t('हाँ, डिलीट', 'Confirm')}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteTarget(null)}
+                            className="min-h-[32px] px-2 py-1 rounded-lg bg-white text-[#4C0519] text-[11px] font-bold border border-[#FECDD3] cursor-pointer"
+                          >
+                            {t('रद्द', 'Cancel')}
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteTarget({ type: 'moment', id: m.id })}
+                          className="min-h-[38px] px-2.5 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold cursor-pointer"
+                          title={t(
+                            'केवल ओनर और पोस्ट करने वाला ही डिलीट कर सकता है',
+                            'Only Owner & Post Author can delete'
+                          )}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      ))}
                   </div>
                 </div>
               </div>
@@ -3436,15 +3528,6 @@ export function DarshanSamvadView({
                         <span>{t('रिपोर्ट', 'Report')}</span>
                       </button>
                     )}
-                  {isAdminUser && (
-                    <button
-                      type="button"
-                      onClick={() => void handleDeleteMoment(viewingMoment.id)}
-                      className="min-h-[40px] px-3 py-1.5 rounded-xl bg-red-600/90 hover:bg-red-700 text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  )}
                 </div>
               </div>
             </div>

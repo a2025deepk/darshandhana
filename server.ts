@@ -1765,25 +1765,36 @@ async function startServer() {
   app.delete('/api/samvad/messages/:id', async (req: Request, res: Response) => {
     try {
       const verified = await verifyFirebaseIdTokenFromRequest(req);
-      if (!verified?.isAdmin) {
-        res.status(403).json({ error: 'Admin Google verification required.' });
+      if (!verified) {
+        res.status(401).json({ error: 'Delete karne ke liye verified Google Login zaroori hai.' });
         return;
       }
       const safeId = sanitizeId(String(req.params.id || ''));
       const state = readSamvadState();
       const target = state.messages.find((m) => m.id === safeId);
-      state.messages = state.messages.filter((m) => m.id !== safeId);
-      if (target) {
-        appendSamvadAudit(state, {
-          action: 'admin_deleted',
-          actorUid: verified.uid,
-          actorEmail: verified.email,
-          actorHandle: '@admin',
-          targetId: safeId,
-          reason: `Deleted message by ${target.authorEmail || target.authorHandle}`,
-          snippet: target.text.slice(0, 120),
-        });
+      if (!target) {
+        res.status(404).json({ error: 'Message not found' });
+        return;
       }
+      const isOriginalAuthor = Boolean(target.authorUid) && target.authorUid === verified.uid;
+      if (!verified.isAdmin && !isOriginalAuthor) {
+        res.status(403).json({
+          error: 'Sirf App Owner ya jisne message post kiya hai wahi delete kar sakta hai. 3rd person allowed nahi.',
+        });
+        return;
+      }
+      state.messages = state.messages.filter((m) => m.id !== safeId);
+      appendSamvadAudit(state, {
+        action: 'admin_deleted',
+        actorUid: verified.uid,
+        actorEmail: verified.email,
+        actorHandle: verified.isAdmin ? '@admin' : target.authorHandle,
+        targetId: safeId,
+        reason: verified.isAdmin
+          ? `Owner deleted message by ${target.authorEmail || target.authorHandle}`
+          : `Author deleted own message (${target.authorHandle})`,
+        snippet: target.text.slice(0, 120),
+      });
       writeSamvadState(state);
       res.json({ ok: true });
     } catch {
@@ -1990,25 +2001,36 @@ async function startServer() {
   app.delete('/api/samvad/moments/:id', async (req: Request, res: Response) => {
     try {
       const verified = await verifyFirebaseIdTokenFromRequest(req);
-      if (!verified?.isAdmin) {
-        res.status(403).json({ error: 'Admin Google verification required.' });
+      if (!verified) {
+        res.status(401).json({ error: 'Delete karne ke liye verified Google Login zaroori hai.' });
         return;
       }
       const safeId = sanitizeId(String(req.params.id || ''));
       const state = readSamvadState();
       const target = state.moments.find((m) => m.id === safeId);
-      state.moments = state.moments.filter((m) => m.id !== safeId);
-      if (target) {
-        appendSamvadAudit(state, {
-          action: 'admin_deleted',
-          actorUid: verified.uid,
-          actorEmail: verified.email,
-          actorHandle: '@admin',
-          targetId: safeId,
-          reason: `Deleted moment by ${target.authorEmail || target.authorHandle}`,
-          snippet: target.caption.slice(0, 120),
-        });
+      if (!target) {
+        res.status(404).json({ error: 'Moment not found' });
+        return;
       }
+      const isOriginalAuthor = Boolean(target.authorUid) && target.authorUid === verified.uid;
+      if (!verified.isAdmin && !isOriginalAuthor) {
+        res.status(403).json({
+          error: 'Sirf App Owner ya jisne photo/moment post kiya hai wahi delete kar sakta hai. 3rd person allowed nahi.',
+        });
+        return;
+      }
+      state.moments = state.moments.filter((m) => m.id !== safeId);
+      appendSamvadAudit(state, {
+        action: 'admin_deleted',
+        actorUid: verified.uid,
+        actorEmail: verified.email,
+        actorHandle: verified.isAdmin ? '@admin' : target.authorHandle,
+        targetId: safeId,
+        reason: verified.isAdmin
+          ? `Owner deleted moment by ${target.authorEmail || target.authorHandle}`
+          : `Author deleted own moment (${target.authorHandle})`,
+        snippet: (target.caption || target.originalFileName || 'Photo Moment').slice(0, 120),
+      });
       writeSamvadState(state);
       res.json({ ok: true });
     } catch {
