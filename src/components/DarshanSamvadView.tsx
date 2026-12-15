@@ -199,14 +199,18 @@ const CIRCLE_TOPICS: Array<{ value: string; hi: string; en: string }> = [
   { value: 'Local News & Help', hi: 'लोकल समाचार व मदद', en: 'Local News & Help' },
 ];
 
-async function getFirebaseAuthHeaders(extra?: Record<string, string>): Promise<Record<string, string>> {
+async function getFirebaseAuthHeaders(
+  extra?: Record<string, string>,
+  forceRefresh = false
+): Promise<Record<string, string>> {
   const headers: Record<string, string> = { ...(extra || {}) };
   try {
     const user = auth.currentUser;
     if (user && !user.isAnonymous) {
-      const token = await user.getIdToken();
+      const token = await user.getIdToken(forceRefresh);
       if (token) {
-        headers.Authorization = `Bearer ${token}`;
+        // Use X-Firebase-Auth so Cloud Run / hosting front-ends never intercept Authorization: Bearer
+        headers['X-Firebase-Auth'] = token;
       }
     }
   } catch {
@@ -477,7 +481,11 @@ function compressPhotoFile(file: File): Promise<string> {
             return;
           }
           ctx.drawImage(img, 0, 0, w, h);
-          resolve(canvas.toDataURL('image/jpeg', 0.78));
+          let encoded = canvas.toDataURL('image/jpeg', 0.78);
+          if (encoded.length > 480_000) {
+            encoded = canvas.toDataURL('image/jpeg', 0.62);
+          }
+          resolve(encoded);
         } catch {
           resolve(rawDataUrl);
         }
@@ -1437,24 +1445,36 @@ export function DarshanSamvadView({
     setMomentSaving(true);
 
     try {
-      const headers = await getFirebaseAuthHeaders({ 'Content-Type': 'application/json' });
-      const res = await fetch('/api/samvad/moments', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          authorHandle: myHandle,
-          caption: cleanCaption,
-          mediaType: hasPhoto ? 'photo' : 'text_card',
-          mediaUrl: hasPhoto ? momentPhotoUrl : '',
-          bgGradient: selectedGradient,
-          originalFileName: momentPhotoName,
-          acceptedTerms: true,
-        }),
+      const payloadJson = JSON.stringify({
+        authorHandle: myHandle,
+        caption: cleanCaption,
+        mediaType: hasPhoto ? 'photo' : 'text_card',
+        mediaUrl: hasPhoto ? momentPhotoUrl : '',
+        bgGradient: selectedGradient,
+        originalFileName: momentPhotoName,
+        acceptedTerms: true,
       });
+
+      const sendMomentReq = async (forceRefresh: boolean) => {
+        const headers = await getFirebaseAuthHeaders(
+          { 'Content-Type': 'application/json' },
+          forceRefresh
+        );
+        return fetch('/api/samvad/moments', {
+          method: 'POST',
+          headers,
+          body: payloadJson,
+        });
+      };
+
+      let res = await sendMomentReq(false);
+      if (res.status === 401 && auth.currentUser && !auth.currentUser.isAnonymous) {
+        res = await sendMomentReq(true);
+      }
 
       const contentType = res.headers.get('content-type') || '';
       if (!contentType.includes('application/json')) {
-        throw new Error('Server returned unexpected response');
+        throw new Error(`HTTP ${res.status}`);
       }
 
       const data = (await res.json()) as {
@@ -1495,12 +1515,13 @@ export function DarshanSamvadView({
             )
           : t('24-घंटे का मोमेंट तुरंत लाइव हो गया!', '24-Hr Moment is now live!')
       );
-    } catch {
+    } catch (err) {
+      const detail = err instanceof Error && err.message ? ` (${err.message})` : '';
       setMomentReject({
         banner: t('नेटवर्क त्रुटि', 'Network Error'),
         reason: t(
-          'सर्वर से कनेक्ट नहीं हो पाया। कृपया Google Login चेक करें और दोबारा प्रयास करें।',
-          'Could not reach server. Please verify your Google Login and try again.'
+          `सर्वर से कनेक्ट नहीं हो पाया${detail}। कृपया एक बार पेज रिफ्रेश करके दोबारा प्रयास करें।`,
+          `Could not reach server${detail}. Please refresh once and try again.`
         ),
       });
     } finally {

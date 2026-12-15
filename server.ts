@@ -8,9 +8,9 @@ import {
   fetchWatermarkFreeSongs,
   normalizeSongMood,
   searchWatermarkFreeVideos,
-  StockSectionId,
-  StockSectionVideoItem,
-  StockSongItem,
+  type StockSectionId,
+  type StockSectionVideoItem,
+  type StockSongItem,
 } from './api/_stockMedia.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -96,9 +96,15 @@ function decodeBase64UrlToBuffer(segment: string): Buffer {
 async function verifyFirebaseIdTokenFromRequest(
   req: Request
 ): Promise<VerifiedSamvadUser | null> {
+  // Prefer X-Firebase-Auth so Cloud Run / reverse-proxy frontends do not intercept Authorization: Bearer
+  const customHeader = String(req.headers['x-firebase-auth'] || '').trim();
   const authHeader = String(req.headers.authorization || '').trim();
-  if (!authHeader.startsWith('Bearer ')) return null;
-  const token = authHeader.slice(7).trim();
+  const token = customHeader
+    ? customHeader.replace(/^Bearer\s+/i, '').trim()
+    : authHeader.startsWith('Bearer ')
+      ? authHeader.slice(7).trim()
+      : '';
+  if (!token) return null;
   const parts = token.split('.');
   if (parts.length !== 3) return null;
 
