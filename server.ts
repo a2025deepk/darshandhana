@@ -2149,7 +2149,7 @@ async function startServer() {
     }
   });
 
-  // ADMIN-ONLY SAFETY VAULT: Full Pending Queue (with Emails), Reports, Banned Users & Audit Log
+  // ADMIN-ONLY SAFETY VAULT: Full All Posts + Pending Queue (with Emails), Reports, Banned Users & Audit Log
   app.get('/api/samvad/admin/safety', async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const verified = await verifyFirebaseIdTokenFromRequest(req);
@@ -2160,10 +2160,15 @@ async function startServer() {
       return;
     }
     const state = readSamvadState();
+    const allMessages = [...state.messages].sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+    const allMoments = [...state.moments].sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
     res.json({
       ok: true,
-      pendingMessages: state.messages.filter((m) => m.status === 'pending'),
-      pendingMoments: state.moments.filter((m) => m.status === 'pending'),
+      circles: state.circles,
+      allMessages,
+      allMoments,
+      pendingMessages: allMessages.filter((m) => m.status === 'pending'),
+      pendingMoments: allMoments.filter((m) => m.status === 'pending'),
       reports: state.reports || [],
       bannedUsers: state.bannedUsers || [],
       safetyAuditLog: state.safetyAuditLog || [],

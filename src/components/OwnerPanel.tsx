@@ -7,6 +7,7 @@ import {
   IndianRupee,
   Lock,
   LogIn,
+  MessageCircleHeart,
   Palette,
   Pin,
   Power,
@@ -89,7 +90,9 @@ export function OwnerPanel({
   const [statusFilter, setStatusFilter] = useState<'all' | ModerationStatus>('all');
   const [search, setSearch] = useState('');
   const [rejectReason, setRejectReason] = useState(REJECT_REASONS[0]);
-  const [activeSubTab, setActiveSubTab] = useState<'all' | 'updates' | 'videos' | 'creators' | 'giveaway' | 'controls'>('all');
+  const [activeSubTab, setActiveSubTab] = useState<
+    'all' | 'samvad' | 'updates' | 'videos' | 'creators' | 'giveaway' | 'controls'
+  >('all');
   const [newPinInput, setNewPinInput] = useState('');
 
   const pendingVideosCount = videos.filter((v) => v.moderationStatus === 'pending').length;
@@ -215,6 +218,18 @@ export function OwnerPanel({
           </button>
           <button
             type="button"
+            onClick={() => setActiveSubTab('samvad')}
+            className={`px-3 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+              activeSubTab === 'samvad'
+                ? 'bg-[#E11D48] text-white shadow-sm'
+                : 'bg-white/85 text-[#BE123C] border border-[#FDA4AF] hover:bg-[#FECDD3]/60'
+            }`}
+          >
+            <MessageCircleHeart className="w-3.5 h-3.5 shrink-0" />
+            <span>Samvad Control</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setActiveSubTab('updates')}
             className={`px-3 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
               activeSubTab === 'updates'
@@ -289,12 +304,14 @@ export function OwnerPanel({
         )}
       </div>
 
-      {/* Sub-Tab 00: Channel Updates & DarshanSamvad Auto Copyright & Admin Approval Queue */}
+      {/* Sub-Tab Samvad: Full DarshanSamvad Admin Control (All Posts, Approve/Reject, Delete, Reports, Bans) */}
+      {(activeSubTab === 'all' || activeSubTab === 'samvad') && (
+        <AdminSamvadModerationCard onSignIn={onSignIn} onToast={onToast} />
+      )}
+
+      {/* Sub-Tab 00: Channel Updates Auto Copyright & Admin Approval Queue */}
       {(activeSubTab === 'all' || activeSubTab === 'updates') && (
-        <div className="space-y-4">
-          <AdminChannelUpdatesModerationCard onToast={onToast} />
-          <AdminSamvadModerationCard onSignIn={onSignIn} onToast={onToast} />
-        </div>
+        <AdminChannelUpdatesModerationCard onToast={onToast} />
       )}
 
       {/* Sub-Tab 0: Owner App ON/OFF Switch, Hindu Festival Mode & Custom Theme Colours */}
