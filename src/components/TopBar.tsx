@@ -1,5 +1,6 @@
-import { Bell, BellOff, BellRing, LogIn, MessageCircleHeart, RefreshCw, Search, X } from 'lucide-react';
+import { Bell, BellOff, BellRing, LogIn, MessageCircleHeart, PlaySquare, RefreshCw, Search, X } from 'lucide-react';
 import { useRef, useState } from 'react';
+import darshanDualAppLogo from '../assets/images/darshan_dual_app_logo_1797351566415.jpg';
 import { useAppLanguage } from '../context/LanguageContext';
 import { SystemNotifPermission } from '../services/pushNotifications';
 import { WeatherState } from '../types';
@@ -100,22 +101,26 @@ export function TopBar({
             onClick={handleBrandClick}
             className="flex items-center gap-1.5 sm:gap-2 min-h-[38px] shrink-0 text-left focus-visible:outline-2 focus-visible:outline-[#BE123C] rounded-xl pr-0.5 cursor-pointer"
           >
-            {/* User's compact circular DarshanDhana logo */}
+            {/* 100% Original 2-in-1 Dual-App Logo (DarshanDhana + DarshanSamvad) */}
             <span
-              className="w-8 h-8 sm:w-9 sm:h-9 rounded-full overflow-hidden bg-black ring-2 shadow-sm shrink-0 flex items-center justify-center"
-              style={{ borderColor: 'var(--dd-accent, #E11D48)' }}
+              className="w-8 h-8 sm:w-10 sm:h-10 rounded-full overflow-hidden bg-[#1a0208] ring-2 ring-amber-400/90 shadow-sm shrink-0 flex items-center justify-center"
             >
               <img
-                src="/assets/aistudio/Screenshot_20261210_132047_f9f792fb.jpg"
-                alt="DarshanDhana Logo"
-                className="w-full h-full object-cover object-center scale-[1.22]"
+                src={darshanDualAppLogo}
+                alt="DarshanDhana & DarshanSamvad 2-in-1 Logo"
+                className="w-full h-full object-cover object-center scale-[1.08]"
               />
             </span>
-            <span
-              className="font-display text-sm sm:text-xl font-extrabold tracking-tight whitespace-nowrap"
-              style={{ color: 'var(--dd-text, #4C0519)' }}
-            >
-              DarshanDhana
+            <span className="flex flex-col leading-none">
+              <span
+                className="font-display text-sm sm:text-lg font-extrabold tracking-tight whitespace-nowrap"
+                style={{ color: 'var(--dd-text, #4C0519)' }}
+              >
+                {isSamvadActive ? 'DarshanSamvad' : 'DarshanDhana'}
+              </span>
+              <span className="hidden sm:inline-block text-[9px] font-extrabold uppercase tracking-wider text-[#BE123C] whitespace-nowrap mt-0.5">
+                {t('2-इन-1 ऐप · मीडिया + संवाद', '2-in-1 App · Media + Samvad')}
+              </span>
             </span>
           </button>
         ) : null}
@@ -203,22 +208,41 @@ export function TopBar({
               </div>
 
               {onOpenSamvad && (
-                <button
-                  type="button"
-                  onClick={onOpenSamvad}
-                  title={t(
-                    'दर्शनसंवाद — सुरक्षित चैट, सीक्रेट रूम, 24-Hr मोमेंट्स और कमाई',
-                    'DarshanSamvad — Safe Chat, Secret Rooms, 24-Hr Moments & Earning'
-                  )}
-                  className={`flex items-center justify-center gap-1 min-h-[34px] sm:min-h-[38px] px-2 sm:px-3 py-1 rounded-xl text-[11px] sm:text-xs font-extrabold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    isSamvadActive
-                      ? 'bg-[#4C0519] text-white shadow-sm'
-                      : 'bg-[#E11D48] hover:bg-[#BE123C] text-white shadow-sm'
-                  }`}
+                <div
+                  role="group"
+                  aria-label={t('2-इन-1 ऐप स्विचर', '2-in-1 Dual App Switcher')}
+                  className="inline-flex items-center p-0.5 rounded-xl bg-[#FFE4E8] border border-[#FDA4AF] shrink-0"
                 >
-                  <MessageCircleHeart className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-                  <span>{t('संवाद', 'Samvad')}</span>
-                </button>
+                  <button
+                    type="button"
+                    onClick={onGoHome}
+                    title={t('ऐप 1: दर्शनधना — वीडियो, न्यूज़, शॉप, रिमाइंडर', 'App 1: DarshanDhana — Videos, News, Shop, Reminders')}
+                    className={`flex items-center justify-center gap-1 min-h-[30px] sm:min-h-[34px] px-2 sm:px-2.5 rounded-lg text-[10px] sm:text-xs font-extrabold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      !isSamvadActive
+                        ? 'bg-[#E11D48] text-white shadow-sm'
+                        : 'text-[#881337] hover:text-[#4C0519]'
+                    }`}
+                  >
+                    <PlaySquare className="w-3.5 h-3.5 shrink-0" />
+                    <span className="hidden sm:inline">{t('दर्शन', 'Darshan')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onOpenSamvad}
+                    title={t(
+                      'ऐप 2: दर्शनसंवाद — सुरक्षित चैट, अपडेट्स, चैनल्स, 24-Hr मोमेंट्स और रॉयल कार्ड्स',
+                      'App 2: DarshanSamvad — Safe Chats, Updates, Channels, 24-Hr Moments & Royal Cards'
+                    )}
+                    className={`flex items-center justify-center gap-1 min-h-[30px] sm:min-h-[34px] px-2 sm:px-2.5 rounded-lg text-[10px] sm:text-xs font-extrabold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      isSamvadActive
+                        ? 'bg-emerald-700 text-white shadow-sm'
+                        : 'text-[#065F46] hover:bg-emerald-50'
+                    }`}
+                  >
+                    <MessageCircleHeart className="w-3.5 h-3.5 shrink-0" />
+                    <span>{t('संवाद', 'Samvad')}</span>
+                  </button>
+                </div>
               )}
 
             <button
@@ -346,11 +370,14 @@ export function TopBar({
               <button
                 type="button"
                 onClick={onSignIn}
-                title="Sign in with Google for Firebase Cloud Sync"
-                className="flex items-center justify-center gap-1.5 w-8 h-8 sm:w-auto sm:min-h-[38px] sm:px-2.5 sm:py-1.5 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] text-white text-xs font-extrabold shadow-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                title={t(
+                  'दोनों ऐप्स (दर्शनधना + संवाद) के लिए Google Sign In / Sign Up करें',
+                  'Google Sign In / Sign Up for both DarshanDhana & DarshanSamvad'
+                )}
+                className="flex items-center justify-center gap-1.5 w-8 h-8 sm:w-auto sm:min-h-[38px] sm:px-3 sm:py-1.5 rounded-xl bg-[#4C0519] hover:bg-[#3A0413] text-white text-xs font-extrabold shadow-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
-                <LogIn className="w-4 h-4 shrink-0" />
-                <span className="hidden sm:inline">{t('लॉगिन', 'Sign In')}</span>
+                <LogIn className="w-4 h-4 shrink-0 text-[#FDE047]" />
+                <span className="hidden sm:inline">{t('Google लॉगिन', 'Google Sign In')}</span>
               </button>
             )}
           </div>

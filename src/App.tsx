@@ -1,6 +1,7 @@
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { Lock, LogIn, Power, ShieldCheck, Sparkles, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import darshanDualAppLogo from './assets/images/darshan_dual_app_logo_1797351566415.jpg';
 import { AppAdvantageHeader, AdvantageActionTarget } from './components/AppAdvantageHeader';
 import { CommentsDrawer } from './components/CommentsDrawer';
 import { CreateView } from './components/CreateView';
@@ -2722,17 +2723,20 @@ export default function App() {
             aria-hidden="true"
             className="animate-dd-splash-ring absolute w-36 h-36 rounded-full border-2 border-[#FB7185]/70 shadow-[0_0_50px_rgba(225,29,72,0.75)]"
           />
-          <div className="animate-dd-splash-logo relative w-28 h-28 sm:w-32 sm:h-32 rounded-full overflow-hidden bg-black ring-4 ring-[#E11D48] shadow-[0_0_45px_rgba(225,29,72,0.7)] flex items-center justify-center">
+          <div className="animate-dd-splash-logo relative w-28 h-28 sm:w-32 sm:h-32 rounded-full overflow-hidden bg-[#1a0208] ring-4 ring-amber-400/90 shadow-[0_0_45px_rgba(225,29,72,0.7)] flex items-center justify-center">
             <img
-              src="/assets/aistudio/Screenshot_20261210_132047_f9f792fb.jpg"
-              alt="DarshanDhana Logo"
-              className="w-full h-full object-cover object-center scale-[1.22]"
+              src={darshanDualAppLogo}
+              alt="DarshanDhana & DarshanSamvad 2-in-1 Logo"
+              className="w-full h-full object-cover object-center scale-[1.08]"
             />
           </div>
-          <div className="animate-dd-splash-name text-center space-y-1">
+          <div className="animate-dd-splash-name text-center space-y-1.5">
             <h1 className="font-display text-3xl sm:text-4xl font-black tracking-tight text-white drop-shadow-[0_4px_18px_rgba(225,29,72,0.65)]">
               Darshan<span className="text-[#FB7185]">Dhana</span>
             </h1>
+            <p className="text-xs sm:text-sm font-extrabold tracking-wide text-amber-200">
+              2-in-1 App · DarshanDhana &amp; DarshanSamvad
+            </p>
           </div>
         </div>
       </div>
@@ -2752,12 +2756,12 @@ export default function App() {
               type="button"
               onClick={handleMaintenanceLogoTap}
               aria-label="DarshanDhana"
-              className="w-16 h-16 rounded-full overflow-hidden bg-black ring-4 ring-[#E11D48]/30 shadow-md flex items-center justify-center cursor-pointer"
+              className="w-16 h-16 rounded-full overflow-hidden bg-[#1a0208] ring-4 ring-amber-400/70 shadow-md flex items-center justify-center cursor-pointer"
             >
               <img
-                src="/assets/aistudio/Screenshot_20261210_132047_f9f792fb.jpg"
-                alt="DarshanDhana Logo"
-                className="w-full h-full object-cover object-center scale-[1.22]"
+                src={darshanDualAppLogo}
+                alt="DarshanDhana & DarshanSamvad 2-in-1 Logo"
+                className="w-full h-full object-cover object-center scale-[1.08]"
               />
             </button>
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-red-100 text-red-800 text-xs font-extrabold">
@@ -3165,6 +3169,7 @@ export default function App() {
                 authUser?.email?.toLowerCase() === OWNER_EMAIL.toLowerCase()
             )}
             onSignIn={handleSignIn}
+            onSwitchToDarshanDhana={() => handleSelectTab('home')}
             onToast={showToast}
           />
         ) : activeTab === 'wallpapers' ? (

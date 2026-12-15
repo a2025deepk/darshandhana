@@ -5,6 +5,7 @@ import {
   BarChart3,
   Bell,
   BellOff,
+  BookmarkCheck,
   CheckCircle2,
   Copy,
   Crown,
@@ -15,19 +16,23 @@ import {
   KeyRound,
   Lock,
   LogIn,
+  Megaphone,
   MessageCircleHeart,
   Mic,
   Pin,
   Plus,
   Reply,
   ScrollText,
+  Search,
   Send,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
   Square,
+  Star,
   Timer,
   Trash2,
+  Unlock,
   UserX,
   Users,
   Volume2,
@@ -61,9 +66,23 @@ import {
   saveLocalSafetyVault,
   submitLocalSafetyReport,
 } from '../utils/samvadStaticFallback';
+import darshanDualAppLogo from '../assets/images/darshan_dual_app_logo_1797351566415.jpg';
 import { SamvadRoyalCardsGallery } from './SamvadRoyalCardsGallery';
+import { SamvadUpdatesChannelsPanel } from './SamvadUpdatesChannelsPanel';
 
 const SAMVAD_NOTIF_PREF_KEY = 'darshandhana_samvad_notifications_on_v1';
+const SAMVAD_FAV_CHATS_KEY = 'darshandhana_samvad_fav_chats_v1';
+const SAMVAD_LOCKED_CHATS_KEY = 'darshandhana_samvad_locked_chats_v1';
+const SAMVAD_LOCK_PIN_KEY = 'darshandhana_samvad_lock_pin_v1';
+const SAMVAD_LAST_READ_KEY = 'darshandhana_samvad_last_read_v1';
+const PERSONAL_NOTES_CIRCLE_ID = '__personal_saved_notes__';
+
+interface PersonalNoteItem {
+  id: string;
+  text: string;
+  createdAt: string;
+  createdAtMs: number;
+}
 
 function playSamvadNotifChime(): void {
   if (typeof window === 'undefined') return;
@@ -598,6 +617,7 @@ interface DarshanSamvadViewProps {
   isOwnerAuthenticated: boolean;
   onSignIn: () => void;
   onToast: (msg: string) => void;
+  onSwitchToDarshanDhana?: () => void;
 }
 
 export function DarshanSamvadView({
@@ -605,6 +625,7 @@ export function DarshanSamvadView({
   isOwnerAuthenticated,
   onSignIn,
   onToast,
+  onSwitchToDarshanDhana,
 }: DarshanSamvadViewProps) {
   const { lang, setLang, t } = useAppLanguage();
 
@@ -621,6 +642,218 @@ export function DarshanSamvadView({
   const [subView, setSubView] = useState<'chat' | 'moments' | 'cards'>('chat');
   const [activeCircleId, setActiveCircleId] = useState<string>('circle-jharkhand-jobs');
   const [mobileChatOpen, setMobileChatOpen] = useState(false);
+
+  // Chats Tab Search, Filters, Favorites, Unread, Locked Chats (PIN) & Personal Saved Notes
+  const [chatSearch, setChatSearch] = useState('');
+  const [chatFilter, setChatFilter] = useState<'all' | 'unread' | 'favorites' | 'groups' | 'locked'>('all');
+  const [favoriteChatIds, setFavoriteChatIds] = useState<string[]>(() => {
+    if (typeof window === 'undefined') return [];
+    try {
+      const parsed = JSON.parse(window.localStorage.getItem(SAMVAD_FAV_CHATS_KEY) || '[]');
+      return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+    } catch {
+      return [];
+    }
+  });
+  const [lockedChatIds, setLockedChatIds] = useState<string[]>(() => {
+    if (typeof window === 'undefined') return [];
+    try {
+      const parsed = JSON.parse(window.localStorage.getItem(SAMVAD_LOCKED_CHATS_KEY) || '[]');
+      return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+    } catch {
+      return [];
+    }
+  });
+  const [chatLockPin, setChatLockPin] = useState<string>(() => {
+    if (typeof window === 'undefined') return '';
+    try {
+      return window.localStorage.getItem(SAMVAD_LOCK_PIN_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
+  const [lockedChatsUnlocked, setLockedChatsUnlocked] = useState(false);
+  const [pinModalOpen, setPinModalOpen] = useState(false);
+  const [pinInput, setPinInput] = useState('');
+  const [pinError, setPinError] = useState('');
+  const [pendingLockCircleId, setPendingLockCircleId] = useState<string | null>(null);
+
+  const [lastReadMap, setLastReadMap] = useState<Record<string, number>>(() => {
+    if (typeof window === 'undefined') return {};
+    try {
+      const parsed = JSON.parse(window.localStorage.getItem(SAMVAD_LAST_READ_KEY) || '{}');
+      return parsed && typeof parsed === 'object' ? (parsed as Record<string, number>) : {};
+    } catch {
+      return {};
+    }
+  });
+
+  const [personalNotes, setPersonalNotes] = useState<PersonalNoteItem[]>([]);
+  const [personalNoteDraft, setPersonalNoteDraft] = useState('');
+
+  useEffect(() => {
+    const uidKey = authUser?.uid || 'guest';
+    try {
+      const raw = window.localStorage.getItem(`darshandhana_samvad_personal_notes_${uidKey}`);
+      const parsed = raw ? JSON.parse(raw) : [];
+      setPersonalNotes(Array.isArray(parsed) ? (parsed as PersonalNoteItem[]) : []);
+    } catch {
+      setPersonalNotes([]);
+    }
+  }, [authUser?.uid]);
+
+  const markCircleRead = useCallback((circleId: string) => {
+    const now = Date.now();
+    setLastReadMap((prev) => {
+      const next = { ...prev, [circleId]: now };
+      try {
+        window.localStorage.setItem(SAMVAD_LAST_READ_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
+
+  const toggleFavoriteChat = useCallback(
+    (circleId: string) => {
+      setFavoriteChatIds((prev) => {
+        const exists = prev.includes(circleId);
+        const next = exists ? prev.filter((id) => id !== circleId) : [...prev, circleId];
+        try {
+          window.localStorage.setItem(SAMVAD_FAV_CHATS_KEY, JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        onToast(
+          exists
+            ? t('पसंदीदा से हटाया गया।', 'Removed from Favorites.')
+            : t('पसंदीदा चैट में जोड़ा गया ★', 'Added to Favorite Chats ★')
+        );
+        return next;
+      });
+    },
+    [onToast, t]
+  );
+
+  const handleToggleLockChat = useCallback(
+    (circleId: string) => {
+      const isLocked = lockedChatIds.includes(circleId);
+      if (isLocked) {
+        const next = lockedChatIds.filter((id) => id !== circleId);
+        setLockedChatIds(next);
+        try {
+          window.localStorage.setItem(SAMVAD_LOCKED_CHATS_KEY, JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        onToast(t('चैट अनलॉक हो गई।', 'Chat unlocked.'));
+        return;
+      }
+      if (!chatLockPin) {
+        setPendingLockCircleId(circleId);
+        setPinInput('');
+        setPinError('');
+        setPinModalOpen(true);
+        return;
+      }
+      const next = [...lockedChatIds, circleId];
+      setLockedChatIds(next);
+      try {
+        window.localStorage.setItem(SAMVAD_LOCKED_CHATS_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      onToast(t('चैट लॉक्ड चैट्स में सुरक्षित कर दी गई 🔒', 'Chat moved to Locked Chats 🔒'));
+    },
+    [lockedChatIds, chatLockPin, onToast, t]
+  );
+
+  const handleSubmitPinModal = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanPin = pinInput.replace(/\D/g, '');
+    if (cleanPin.length !== 4) {
+      setPinError(t('कृपया 4 अंकों का PIN दर्ज करें।', 'Please enter a 4-digit PIN.'));
+      return;
+    }
+    if (!chatLockPin) {
+      setChatLockPin(cleanPin);
+      setLockedChatsUnlocked(true);
+      try {
+        window.localStorage.setItem(SAMVAD_LOCK_PIN_KEY, cleanPin);
+      } catch {
+        // ignore
+      }
+      if (pendingLockCircleId) {
+        const next = lockedChatIds.includes(pendingLockCircleId)
+          ? lockedChatIds
+          : [...lockedChatIds, pendingLockCircleId];
+        setLockedChatIds(next);
+        try {
+          window.localStorage.setItem(SAMVAD_LOCKED_CHATS_KEY, JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        setPendingLockCircleId(null);
+      }
+      setPinModalOpen(false);
+      setPinInput('');
+      setPinError('');
+      onToast(t('लॉक्ड चैट PIN सेट हो गया 🔒', 'Locked Chats PIN set 🔒'));
+      return;
+    }
+    if (cleanPin !== chatLockPin) {
+      setPinError(t('गलत PIN — कृपया फिर से प्रयास करें।', 'Incorrect PIN — please try again.'));
+      return;
+    }
+    setLockedChatsUnlocked(true);
+    setChatFilter('locked');
+    setPinModalOpen(false);
+    setPinInput('');
+    setPinError('');
+    onToast(t('लॉक्ड चैट्स अनलॉक हो गईं।', 'Locked Chats unlocked.'));
+  };
+
+  const handleAddPersonalNote = (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = personalNoteDraft.trim();
+    if (!clean) return;
+    if (!isVerifiedMember) {
+      onSignIn();
+      return;
+    }
+    const now = Date.now();
+    const item: PersonalNoteItem = {
+      id: `note-${now}`,
+      text: clean,
+      createdAt: formatSamvadTimestamp(now),
+      createdAtMs: now,
+    };
+    const next = [...personalNotes, item];
+    setPersonalNotes(next);
+    setPersonalNoteDraft('');
+    try {
+      window.localStorage.setItem(
+        `darshandhana_samvad_personal_notes_${authUser?.uid || 'guest'}`,
+        JSON.stringify(next)
+      );
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleDeletePersonalNote = (noteId: string) => {
+    const next = personalNotes.filter((n) => n.id !== noteId);
+    setPersonalNotes(next);
+    try {
+      window.localStorage.setItem(
+        `darshandhana_samvad_personal_notes_${authUser?.uid || 'guest'}`,
+        JSON.stringify(next)
+      );
+    } catch {
+      // ignore
+    }
+  };
 
   // Samvad Notification ON / OFF preference (persisted per browser)
   const [notificationsEnabled, setNotificationsEnabled] = useState<boolean>(() => {
@@ -2177,47 +2410,67 @@ export function DarshanSamvadView({
       {/* Top DarshanSamvad Workspace Header with Language Toggle, Safety Rules & Verified Login */}
       <section className="rounded-3xl bg-[#FFF5F7]/95 border border-[#FECDD3] p-4 sm:p-6 shadow-sm space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="space-y-1 max-w-2xl">
-            <div className="text-xs font-bold text-[#BE123C] flex items-center gap-1.5">
-              <MessageCircleHeart className="w-4 h-4 shrink-0" />
-              <span>
-                {t(
-                  'दर्शनसंवाद · 100% सत्यापित, कॉपीराइट-फ्री और कानूनी रूप से सुरक्षित',
-                  'DarshanSamvad · 100% Verified, Copyright-Free & Legally Safe'
-                )}
-              </span>
+          <div className="flex items-start gap-3 max-w-2xl">
+            <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-full overflow-hidden ring-2 ring-[#D4A13E] shadow-md shrink-0 bg-[#2B020B]">
+              <img
+                src={darshanDualAppLogo}
+                alt="DarshanDhana × DarshanSamvad 2-in-1 App Logo"
+                className="w-full h-full object-cover"
+              />
             </div>
-            <h1 className="font-display text-xl sm:text-2xl font-extrabold text-[#4C0519] text-balance">
-              {t(
-                'सुरक्षित कम्युनिटी चैट, सीक्रेट रूम्स और 24-घंटे मोमेंट्स',
-                'Safe Community Chat, Secret Rooms & 24-Hr Moments'
-              )}
-            </h1>
-            <p className="text-xs sm:text-sm text-[#6B122B]">
-              {isVerifiedMember ? (
-                <>
-                  <strong className="text-emerald-800">
-                    {t('✓ सत्यापित खाता:', '✓ Verified Account:')}
-                  </strong>{' '}
-                  <strong className="font-mono-num text-[#4C0519]">{myHandle}</strong>{' '}
-                  <span aria-hidden="true">·</span>{' '}
-                  {t('फोन नंबर कभी पब्लिक नहीं होगा', 'Phone Number Never Exposed')}
-                </>
-              ) : (
-                <>
-                  <strong className="text-[#BE123C]">
-                    {t('गेस्ट व्यू (सिर्फ पढ़ने के लिए):', 'Guest View (Read-Only):')}
-                  </strong>{' '}
+            <div className="space-y-1 min-w-0">
+              <div className="text-xs font-extrabold text-[#BE123C] flex flex-wrap items-center gap-1.5">
+                <MessageCircleHeart className="w-4 h-4 shrink-0" />
+                <span>
                   {t(
-                    'पोस्ट, मोमेंट या रूम बनाने के लिए Google Login ज़रूरी है',
-                    'Google Login is required to post Messages, Moments, or Rooms'
+                    'दर्शनसंवाद · 2-इन-1 ऐप (चैट्स, अपडेट्स व रॉयल कार्ड्स)',
+                    'DarshanSamvad · 2-in-1 App (Chats, Updates & Royal Cards)'
                   )}
-                </>
-              )}
-            </p>
+                </span>
+              </div>
+              <h1 className="font-display text-xl sm:text-2xl font-extrabold text-[#4C0519] text-balance">
+                {t(
+                  'सुरक्षित चैट्स, ब्रॉडकास्ट अपडेट्स और 60 रॉयल कार्ड्स',
+                  'Safe Chats, Broadcast Updates & 60 Royal Cards'
+                )}
+              </h1>
+              <p className="text-xs sm:text-sm text-[#6B122B]">
+                {isVerifiedMember ? (
+                  <>
+                    <strong className="text-emerald-800">
+                      {t('✓ Google से सत्यापित:', '✓ Verified with Google:')}
+                    </strong>{' '}
+                    <strong className="font-mono-num text-[#4C0519]">{myHandle}</strong>{' '}
+                    <span aria-hidden="true">·</span>{' '}
+                    {t('100% कॉपीराइट-फ्री व सुरक्षित', '100% Copyright-Free & Safe')}
+                  </>
+                ) : (
+                  <>
+                    <strong className="text-[#BE123C]">
+                      {t('गेस्ट व्यू (सिर्फ पढ़ने के लिए):', 'Guest View (Read-Only):')}
+                    </strong>{' '}
+                    {t(
+                      'चैट, अपडेट्स, मोमेंट या रूम बनाने के लिए Google Sign-In / Sign-Up करें',
+                      'Sign in / Sign up with Google to post Chats, Updates, Moments or Rooms'
+                    )}
+                  </>
+                )}
+              </p>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {onSwitchToDarshanDhana && (
+              <button
+                type="button"
+                onClick={onSwitchToDarshanDhana}
+                className="min-h-[44px] px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#4C0519] to-[#881337] hover:brightness-110 text-[#F5D37A] text-xs font-extrabold flex items-center gap-1.5 shadow-sm whitespace-nowrap cursor-pointer"
+                title={t('ऐप 1: DarshanDhana पर वापस जाएं', 'Switch to App 1: DarshanDhana')}
+              >
+                <ArrowLeft className="w-4 h-4 shrink-0" />
+                <span>{t('DarshanDhana (ऐप 1)', 'DarshanDhana (App 1)')}</span>
+              </button>
+            )}
             {/* Explicit Hindi / English Language Button */}
             <div
               role="group"
@@ -2322,16 +2575,16 @@ export function DarshanSamvadView({
               [
                 {
                   id: 'chat',
-                  label: t('सर्किल्स और सीक्रेट रूम्स', 'Circles & Secret Rooms'),
-                  icon: Users,
+                  label: t('चैट्स', 'Chats'),
+                  icon: MessageCircleHeart,
                 },
                 {
                   id: 'moments',
                   label: t(
-                    `24-घंटे मोमेंट्स (${approvedMoments.length})`,
-                    `24-Hr Moments (${approvedMoments.length})`
+                    `अपडेट्स व मोमेंट्स (${approvedMoments.length})`,
+                    `Updates & Moments (${approvedMoments.length})`
                   ),
-                  icon: Sparkles,
+                  icon: Megaphone,
                 },
                 {
                   id: 'cards',
@@ -2611,60 +2864,289 @@ export function DarshanSamvadView({
               </form>
             )}
 
-            {/* Circle List Cards */}
-            <div className="divide-y divide-[#FFE4E8] rounded-2xl bg-white border border-[#FECDD3] overflow-hidden">
-              {loading && visibleCircles.length === 0 ? (
-                <div className="p-4 text-xs text-[#881337]">
-                  {t('सर्किल्स लोड हो रहे हैं...', 'Loading circles...')}
-                </div>
-              ) : (
-                visibleCircles.map((circle) => {
-                  const selected = activeCircle?.id === circle.id;
-                  const count = state.messages.filter(
-                    (m) => m.circleId === circle.id && m.status === 'approved'
-                  ).length;
-                  const cName = getCircleName(circle);
-                  const cTopic = getCircleTopic(circle);
-                  return (
-                    <button
-                      key={circle.id}
-                      type="button"
-                      onClick={() => {
-                        setActiveCircleId(circle.id);
-                        setMobileChatOpen(true);
-                      }}
-                      className={`w-full p-3.5 text-left transition-colors cursor-pointer flex items-start gap-3 ${
-                        selected ? 'bg-[#FFE4E8]/85' : 'hover:bg-[#FFF5F7]'
-                      }`}
-                    >
-                      <span
-                        className="w-10 h-10 rounded-xl text-white font-display text-xs font-extrabold flex items-center justify-center shrink-0"
-                        style={{ backgroundColor: circle.accentColor }}
-                      >
-                        {circle.isPrivate ? (
-                          <Lock className="w-4 h-4" />
-                        ) : (
-                          circle.name.slice(0, 2).toUpperCase()
-                        )}
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <div className="font-display text-sm font-extrabold text-[#4C0519] truncate">
-                          {cName}
-                        </div>
-                        <div className="text-[11px] text-[#881337] mt-0.5 truncate">
-                          {circle.isPrivate
-                            ? `${t('प्राइवेट कोड:', 'Private Code:')} ${circle.joinCode}`
-                            : `${cTopic} · ${circle.memberCount.toLocaleString('en-IN')} ${t('सदस्य', 'members')}`}
-                        </div>
-                        <div className="text-[11px] text-[#6B122B] font-mono-num mt-0.5">
-                          {count} {t('लाइव पोस्ट', 'live posts')}
-                        </div>
-                      </div>
-                    </button>
-                  );
-                })
+            {/* Search Chats Input */}
+            <div className="relative">
+              <Search className="w-4 h-4 text-[#9F1239] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={chatSearch}
+                onChange={(e) => setChatSearch(e.target.value)}
+                placeholder={t('चैट्स, ग्रुप या मैसेज खोजें...', 'Search chats, rooms or messages...')}
+                className="w-full h-11 pl-9 pr-8 rounded-xl bg-white border border-[#FDA4AF] text-xs text-[#4C0519] focus:outline-none focus:border-[#E11D48]"
+              />
+              {chatSearch && (
+                <button
+                  type="button"
+                  onClick={() => setChatSearch('')}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg flex items-center justify-center text-[#881337] cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
               )}
             </div>
+
+            {/* Messenger Filter Tabs: All / Unread / Favorites / Groups / Locked Chats */}
+            {(() => {
+              const getUnreadCount = (circleId: string) => {
+                const lastRead = lastReadMap[circleId] || 0;
+                return state.messages.filter(
+                  (m) =>
+                    m.circleId === circleId &&
+                    m.status === 'approved' &&
+                    m.createdAtMs > lastRead &&
+                    (!myUid || m.authorUid !== myUid)
+                ).length;
+              };
+              const totalUnreadChats = visibleCircles.filter(
+                (c) => !lockedChatIds.includes(c.id) && getUnreadCount(c.id) > 0
+              ).length;
+
+              const filterOptions: {
+                id: 'all' | 'unread' | 'favorites' | 'groups' | 'locked';
+                label: string;
+              }[] = [
+                { id: 'all', label: t('सभी', 'All') },
+                {
+                  id: 'unread',
+                  label:
+                    totalUnreadChats > 0
+                      ? `${t('अनपढ़े', 'Unread')} ${totalUnreadChats}`
+                      : t('अनपढ़े', 'Unread'),
+                },
+                {
+                  id: 'favorites',
+                  label:
+                    favoriteChatIds.length > 0
+                      ? `${t('पसंदीदा', 'Favorites')} ${favoriteChatIds.length}`
+                      : t('पसंदीदा', 'Favorites'),
+                },
+                { id: 'groups', label: `${t('ग्रुप्स', 'Groups')} ${visibleCircles.length}` },
+                {
+                  id: 'locked',
+                  label:
+                    lockedChatIds.length > 0
+                      ? `${t('लॉक्ड', 'Locked')} ${lockedChatIds.length}`
+                      : t('लॉक्ड चैट्स', 'Locked'),
+                },
+              ];
+
+              const filteredList = visibleCircles.filter((circle) => {
+                const isLocked = lockedChatIds.includes(circle.id);
+                if (chatFilter === 'locked') {
+                  if (!isLocked) return false;
+                } else {
+                  if (isLocked) return false;
+                }
+                if (chatFilter === 'unread' && getUnreadCount(circle.id) === 0) return false;
+                if (chatFilter === 'favorites' && !favoriteChatIds.includes(circle.id)) return false;
+
+                const q = chatSearch.trim().toLowerCase();
+                if (!q) return true;
+                const cName = getCircleName(circle).toLowerCase();
+                const cTopic = getCircleTopic(circle).toLowerCase();
+                const lastMsg = state.messages
+                  .filter((m) => m.circleId === circle.id && m.status === 'approved')
+                  .slice(-1)[0];
+                const lastText = (lastMsg ? getMsgText(lastMsg) : '').toLowerCase();
+                return cName.includes(q) || cTopic.includes(q) || lastText.includes(q);
+              });
+
+              return (
+                <>
+                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                    {filterOptions.map((opt) => {
+                      const active = chatFilter === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            if (opt.id === 'locked' && chatLockPin && !lockedChatsUnlocked) {
+                              setPendingLockCircleId(null);
+                              setPinInput('');
+                              setPinError('');
+                              setPinModalOpen(true);
+                              return;
+                            }
+                            setChatFilter(opt.id);
+                          }}
+                          className={`min-h-[36px] px-3 py-1 rounded-xl text-[11px] font-extrabold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-[#4C0519] text-white shadow-sm'
+                              : 'bg-white border border-[#FECDD3] text-[#881337] hover:bg-[#FFE4E8]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Circle & Personal Notes List Cards */}
+                  <div className="divide-y divide-[#FFE4E8] rounded-2xl bg-white border border-[#FECDD3] overflow-hidden">
+                    {/* Personal Saved Notes ("You") Row */}
+                    {(chatFilter === 'all' || chatFilter === 'favorites') && !chatSearch.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveCircleId(PERSONAL_NOTES_CIRCLE_ID);
+                          setMobileChatOpen(true);
+                        }}
+                        className={`w-full p-3.5 text-left transition-colors cursor-pointer flex items-start gap-3 ${
+                          activeCircleId === PERSONAL_NOTES_CIRCLE_ID
+                            ? 'bg-[#FFE4E8]/85'
+                            : 'hover:bg-[#FFF5F7]'
+                        }`}
+                      >
+                        <span className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#4C0519] to-[#BE123C] text-[#F5D37A] flex items-center justify-center shrink-0 shadow-xs">
+                          <BookmarkCheck className="w-5 h-5" />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-display text-sm font-extrabold text-[#4C0519] truncate">
+                              {isVerifiedMember
+                                ? `${myName} (${t('आप · नोट्स', 'You')})`
+                                : t('पर्सनल सेव्ड नोट्स (आप)', 'Saved Notes (You)')}
+                            </span>
+                            <span className="text-[10px] font-bold text-emerald-700 shrink-0">
+                              {personalNotes.length} {t('नोट्स', 'notes')}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-[#881337] mt-0.5 truncate">
+                            {personalNotes[personalNotes.length - 1]?.text ||
+                              t(
+                                'अपने निजी नोट्स, लिंक और यादें यहाँ सुरक्षित रखें',
+                                'Save your private notes, reminders & links here'
+                              )}
+                          </p>
+                        </div>
+                      </button>
+                    )}
+
+                    {loading && visibleCircles.length === 0 ? (
+                      <div className="p-4 text-xs text-[#881337]">
+                        {t('सर्किल्स लोड हो रहे हैं...', 'Loading chats...')}
+                      </div>
+                    ) : filteredList.length === 0 ? (
+                      <div className="p-5 text-center space-y-2">
+                        <p className="text-xs font-bold text-[#881337]">
+                          {chatFilter === 'locked'
+                            ? t(
+                                'अभी कोई लॉक्ड चैट नहीं है। किसी भी चैट के 🔒 आइकन पर टैप करके उसे लॉक करें।',
+                                'No locked chats yet. Tap the 🔒 icon on any chat to lock it.'
+                              )
+                            : chatFilter === 'favorites'
+                            ? t(
+                                'अभी कोई पसंदीदा चैट नहीं है। किसी भी चैट के ★ पर टैप करें।',
+                                'No favorite chats yet. Tap ★ on any chat.'
+                              )
+                            : chatFilter === 'unread'
+                            ? t('सभी चैट्स पढ़ी जा चुकी हैं ✓', 'All chats are caught up ✓')
+                            : t('कोई चैट नहीं मिली।', 'No chats matched your search.')}
+                        </p>
+                      </div>
+                    ) : (
+                      filteredList.map((circle) => {
+                        const selected = activeCircleId === circle.id;
+                        const approvedMsgs = state.messages.filter(
+                          (m) => m.circleId === circle.id && m.status === 'approved'
+                        );
+                        const lastMsg = approvedMsgs[approvedMsgs.length - 1];
+                        const unread = getUnreadCount(circle.id);
+                        const isFav = favoriteChatIds.includes(circle.id);
+                        const isLocked = lockedChatIds.includes(circle.id);
+                        const cName = getCircleName(circle);
+                        const cTopic = getCircleTopic(circle);
+                        return (
+                          <div
+                            key={circle.id}
+                            className={`flex items-center gap-1.5 pr-2 transition-colors ${
+                              selected ? 'bg-[#FFE4E8]/85' : 'hover:bg-[#FFF5F7]'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveCircleId(circle.id);
+                                markCircleRead(circle.id);
+                                setMobileChatOpen(true);
+                              }}
+                              className="flex-1 min-w-0 p-3.5 text-left cursor-pointer flex items-start gap-3"
+                            >
+                              <span
+                                className="w-10 h-10 rounded-xl text-white font-display text-xs font-extrabold flex items-center justify-center shrink-0"
+                                style={{ backgroundColor: circle.accentColor }}
+                              >
+                                {circle.isPrivate ? (
+                                  <Lock className="w-4 h-4" />
+                                ) : (
+                                  circle.name.slice(0, 2).toUpperCase()
+                                )}
+                              </span>
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-display text-sm font-extrabold text-[#4C0519] truncate">
+                                    {cName}
+                                  </span>
+                                  {unread > 0 && (
+                                    <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-emerald-600 text-white text-[10px] font-extrabold flex items-center justify-center shrink-0">
+                                      {unread > 99 ? '99+' : unread}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-[11px] text-[#881337] mt-0.5 truncate">
+                                  {lastMsg
+                                    ? `${lastMsg.authorName}: ${getMsgText(lastMsg) || t('फोटो / वॉइस', 'Photo / Voice')}`
+                                    : circle.isPrivate
+                                    ? `${t('प्राइवेट कोड:', 'Private Code:')} ${circle.joinCode}`
+                                    : `${cTopic} · ${circle.memberCount.toLocaleString('en-IN')} ${t('सदस्य', 'members')}`}
+                                </div>
+                                <div className="text-[10px] text-[#6B122B] font-mono-num mt-0.5">
+                                  {lastMsg ? lastMsg.createdAt : `${approvedMsgs.length} ${t('पोस्ट', 'posts')}`}
+                                </div>
+                              </div>
+                            </button>
+
+                            <div className="flex flex-col items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => toggleFavoriteChat(circle.id)}
+                                aria-label={t('पसंदीदा टॉगल', 'Toggle favorite')}
+                                title={isFav ? t('पसंदीदा से हटाएं', 'Unfavorite') : t('पसंदीदा बनाएं', 'Favorite')}
+                                className={`w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer ${
+                                  isFav
+                                    ? 'text-amber-500 bg-amber-50'
+                                    : 'text-[#9F1239]/50 hover:text-amber-600 hover:bg-[#FFE4E8]'
+                                }`}
+                              >
+                                <Star className={`w-3.5 h-3.5 ${isFav ? 'fill-current' : ''}`} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleToggleLockChat(circle.id)}
+                                aria-label={isLocked ? t('अनलॉक करें', 'Unlock chat') : t('चैट लॉक करें', 'Lock chat')}
+                                title={isLocked ? t('लॉक्ड से हटाएं', 'Unlock chat') : t('लॉक्ड चैट्स में भेजें', 'Move to Locked Chats')}
+                                className={`w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer ${
+                                  isLocked
+                                    ? 'text-emerald-700 bg-emerald-50'
+                                    : 'text-[#9F1239]/50 hover:text-[#4C0519] hover:bg-[#FFE4E8]'
+                                }`}
+                              >
+                                {isLocked ? (
+                                  <Unlock className="w-3.5 h-3.5" />
+                                ) : (
+                                  <Lock className="w-3.5 h-3.5" />
+                                )}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </>
+              );
+            })()}
           </aside>
 
           {/* RIGHT COLUMN: Active Circle Chat Stream + Safety-Gated Composer */}
@@ -2673,7 +3155,104 @@ export function DarshanSamvadView({
               mobileChatOpen ? 'block' : 'hidden lg:flex'
             }`}
           >
-            {activeCircle ? (
+            {activeCircleId === PERSONAL_NOTES_CIRCLE_ID ? (
+              <>
+                <div className="p-4 bg-white border-b border-[#FECDD3] flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => setMobileChatOpen(false)}
+                      className="lg:hidden min-h-[44px] min-w-[44px] rounded-xl bg-[#FFE4E8] text-[#4C0519] flex items-center justify-center cursor-pointer"
+                      aria-label={t('चैट्स पर वापस जाएं', 'Back to chats')}
+                    >
+                      <ArrowLeft className="w-5 h-5" />
+                    </button>
+                    <span className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#4C0519] to-[#BE123C] text-[#F5D37A] flex items-center justify-center shrink-0">
+                      <BookmarkCheck className="w-5 h-5" />
+                    </span>
+                    <div className="min-w-0">
+                      <h2 className="font-display text-base font-extrabold text-[#4C0519] truncate">
+                        {isVerifiedMember
+                          ? `${myName} (${t('आप · पर्सनल नोट्स', 'You · Saved Notes')})`
+                          : t('पर्सनल सेव्ड नोट्स', 'Personal Saved Notes')}
+                      </h2>
+                      <p className="text-xs text-[#881337] truncate">
+                        {t(
+                          'सिर्फ आपको दिखने वाला निजी नोटपैड — लिंक, ज़रूरी बातें और यादें सेव करें',
+                          'Private notepad visible only to you — save links, reminders & thoughts'
+                        )}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex-1 p-4 space-y-2.5 min-h-[320px] max-h-[520px] overflow-y-auto">
+                  {personalNotes.length === 0 ? (
+                    <div className="rounded-2xl bg-white border border-[#FECDD3] p-6 text-center text-xs text-[#881337]">
+                      {t(
+                        'आपका पहला पर्सनल नोट नीचे लिखकर सेव करें।',
+                        'Write your first personal note below to save it privately.'
+                      )}
+                    </div>
+                  ) : (
+                    personalNotes.map((n) => (
+                      <div
+                        key={n.id}
+                        className="ml-auto max-w-[85%] rounded-2xl bg-[#4C0519] text-white p-3.5 shadow-xs space-y-1.5"
+                      >
+                        <p className="text-xs sm:text-sm leading-relaxed whitespace-pre-wrap break-words">
+                          {n.text}
+                        </p>
+                        <div className="flex items-center justify-between gap-2 text-[10px] text-rose-200">
+                          <span>{n.createdAt}</span>
+                          <button
+                            type="button"
+                            onClick={() => handleDeletePersonalNote(n.id)}
+                            className="text-rose-200 hover:text-white cursor-pointer"
+                            aria-label={t('नोट हटाएं', 'Delete note')}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                <form
+                  onSubmit={handleAddPersonalNote}
+                  className="p-3.5 bg-white border-t border-[#FECDD3] flex items-center gap-2"
+                >
+                  {!isVerifiedMember ? (
+                    <button
+                      type="button"
+                      onClick={onSignIn}
+                      className="w-full min-h-[44px] rounded-xl bg-[#4C0519] hover:bg-[#881337] text-white text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <LogIn className="w-4 h-4" />
+                      <span>{t('नोट्स सेव करने के लिए Google Login करें', 'Sign in with Google to save private notes')}</span>
+                    </button>
+                  ) : (
+                    <>
+                      <input
+                        type="text"
+                        value={personalNoteDraft}
+                        onChange={(e) => setPersonalNoteDraft(e.target.value)}
+                        placeholder={t('अपना निजी नोट या लिंक लिखें...', 'Write a private note or link...')}
+                        className="flex-1 h-11 px-3.5 rounded-xl bg-[#FFF5F7] border border-[#FDA4AF] text-xs sm:text-sm text-[#4C0519] focus:outline-none focus:ring-2 focus:ring-[#E11D48]"
+                      />
+                      <button
+                        type="submit"
+                        className="h-11 px-4 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Send className="w-4 h-4" />
+                        <span>{t('सेव करें', 'Save')}</span>
+                      </button>
+                    </>
+                  )}
+                </form>
+              </>
+            ) : activeCircle ? (
               <>
                 <div className="p-4 bg-white border-b border-[#FECDD3] flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
@@ -3325,8 +3904,9 @@ export function DarshanSamvadView({
         </div>
       )}
 
-      {/* VIEW 2: 24-HR MOMENTS GALLERY */}
+      {/* VIEW 2: UPDATES, CHANNELS & 24-HR MOMENTS GALLERY */}
       {subView === 'moments' && (
+        <div className="space-y-4">
         <section className="rounded-3xl bg-[#FFF5F7]/95 border border-[#FECDD3] p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -3466,6 +4046,17 @@ export function DarshanSamvadView({
             ))}
           </div>
         </section>
+
+        <SamvadUpdatesChannelsPanel
+          isVerifiedMember={isVerifiedMember}
+          isAdminUser={isAdminUser}
+          isBannedUser={isBannedUser}
+          myUid={myUid}
+          myName={myName}
+          onSignIn={onSignIn}
+          onToast={onToast}
+        />
+        </div>
       )}
 
       {subView === 'cards' && (
@@ -3912,6 +4503,92 @@ export function DarshanSamvadView({
               {t('समझ गया', 'Got It')}
             </button>
           </div>
+        </div>
+      )}
+
+      {/* LOCKED CHATS 4-DIGIT PIN MODAL */}
+      {pinModalOpen && (
+        <div className="fixed inset-0 z-[9992] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSubmitPinModal}
+            className="w-full max-w-sm rounded-3xl bg-white border border-[#FECDD3] p-5 shadow-2xl space-y-4"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="w-9 h-9 rounded-xl bg-[#4C0519] text-[#FDE047] flex items-center justify-center shrink-0">
+                  <Lock className="w-4 h-4" />
+                </span>
+                <div>
+                  <h2 className="font-display text-sm sm:text-base font-extrabold text-[#4C0519]">
+                    {chatLockPin
+                      ? t('लॉक्ड चैट्स अनलॉक करें', 'Unlock Locked Chats')
+                      : t('4-अंकों का चैट लॉक PIN बनाएं', 'Create 4-Digit Chat Lock PIN')}
+                  </h2>
+                  <p className="text-[11px] text-[#881337]">
+                    {chatLockPin
+                      ? t('अपना 4-अंकों का प्राइवेट PIN दर्ज करें', 'Enter your 4-digit private PIN')
+                      : t('लॉक्ड चैट्स सुरक्षित रखने के लिए 4 अंक चुनें', 'Choose 4 digits to protect your locked chats')}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setPinModalOpen(false);
+                  setPinInput('');
+                  setPinError('');
+                  setPendingLockCircleId(null);
+                }}
+                aria-label="Close PIN dialog"
+                className="w-8 h-8 rounded-xl bg-[#FFE4E8] text-[#881337] flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              <input
+                type="password"
+                inputMode="numeric"
+                maxLength={4}
+                autoFocus
+                value={pinInput}
+                onChange={(e) => {
+                  setPinInput(e.target.value.replace(/\D/g, '').slice(0, 4));
+                  if (pinError) setPinError('');
+                }}
+                placeholder="● ● ● ●"
+                className="w-full h-12 px-4 rounded-xl bg-[#FFF5F7] border-2 border-[#FDA4AF] text-center font-mono-num text-xl font-black tracking-[0.5em] text-[#4C0519] focus:outline-none focus:ring-2 focus:ring-[#E11D48]"
+              />
+              {pinError && (
+                <p className="text-xs font-bold text-red-700 text-center">{pinError}</p>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setPinModalOpen(false);
+                  setPinInput('');
+                  setPinError('');
+                  setPendingLockCircleId(null);
+                }}
+                className="min-h-[42px] px-4 rounded-xl bg-[#FFE4E8] text-[#881337] text-xs font-extrabold cursor-pointer"
+              >
+                {t('रद्द करें', 'Cancel')}
+              </button>
+              <button
+                type="submit"
+                className="min-h-[42px] px-5 rounded-xl bg-[#4C0519] hover:bg-[#3A0413] text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Unlock className="w-3.5 h-3.5" />
+                <span>
+                  {chatLockPin ? t('अनलॉक करें', 'Unlock') : t('PIN सेव करें', 'Save PIN')}
+                </span>
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>
