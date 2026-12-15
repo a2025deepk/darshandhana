@@ -1,5 +1,6 @@
 import { Bell, BellOff, BellRing, LogIn, MessageCircleHeart, RefreshCw, Search, X } from 'lucide-react';
 import { useRef, useState } from 'react';
+import { useAppLanguage } from '../context/LanguageContext';
 import { SystemNotifPermission } from '../services/pushNotifications';
 import { WeatherState } from '../types';
 import { WeatherIcon } from './WeatherIcon';
@@ -56,6 +57,7 @@ export function TopBar({
   notifEnabled = false,
   onToggleNotifications,
 }: TopBarProps) {
+  const { lang, setLang, t } = useAppLanguage();
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const logoTapRef = useRef<{ count: number; lastTap: number }>({ count: 0, lastTap: 0 });
 
@@ -139,49 +141,85 @@ export function TopBar({
               autoFocus={mobileSearchOpen}
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
-              placeholder="Copyright-Free Video, Music, Shayari, Nature search karein..."
-              className="w-full h-10 pl-9 pr-8 rounded-xl bg-white border border-[#FDA4AF] text-sm text-[#4C0519] placeholder:text-[#9F1239]/60 focus:outline-none focus:ring-2 focus:ring-[#E11D48]"
-            />
-            {(searchQuery || mobileSearchOpen) && (
-              <button
-                type="button"
-                onClick={() => {
-                  onSearchChange('');
-                  setMobileSearchOpen(false);
-                }}
-                aria-label="Clear search"
-                className="absolute right-1.5 w-7 h-7 flex items-center justify-center rounded-lg text-[#9F1239] hover:bg-[#FFE4E6] cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
-          </div>
-          <button
-            type="submit"
-            className="h-10 px-3 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] text-white text-xs font-extrabold shrink-0 cursor-pointer shadow-sm"
-          >
-            Search
-          </button>
-        </form>
+                placeholder={t(
+                  'कॉपीराइट-फ्री वीडियो, संगीत, शायरी या न्यूज़ खोजें...',
+                  'Search copyright-free videos, music, shayari, news...'
+                )}
+                className="w-full h-10 pl-9 pr-8 rounded-xl bg-white border border-[#FDA4AF] text-sm text-[#4C0519] placeholder:text-[#9F1239]/60 focus:outline-none focus:ring-2 focus:ring-[#E11D48]"
+              />
+              {(searchQuery || mobileSearchOpen) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSearchChange('');
+                    setMobileSearchOpen(false);
+                  }}
+                  aria-label="Clear search"
+                  className="absolute right-1.5 w-7 h-7 flex items-center justify-center rounded-lg text-[#9F1239] hover:bg-[#FFE4E6] cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+            <button
+              type="submit"
+              className="h-10 px-3 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] text-white text-xs font-extrabold shrink-0 cursor-pointer shadow-sm whitespace-nowrap"
+            >
+              {t('खोजें', 'Search')}
+            </button>
+          </form>
 
-        {/* Right Controls: Samvad, Search (mobile), Manual Weather, Google Login */}
-        {!mobileSearchOpen && (
-          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
-            {onOpenSamvad && (
-              <button
-                type="button"
-                onClick={onOpenSamvad}
-                title="DarshanSamvad — Safe Chat, Secret Rooms, 24-Hr Moments & Earning"
-                className={`flex items-center justify-center gap-1 min-h-[34px] sm:min-h-[38px] px-2 sm:px-3 py-1 rounded-xl text-[11px] sm:text-xs font-extrabold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  isSamvadActive
-                    ? 'bg-[#4C0519] text-white shadow-sm'
-                    : 'bg-[#E11D48] hover:bg-[#BE123C] text-white shadow-sm'
-                }`}
+          {/* Right Controls: Hindi/EN Toggle, Samvad, Search (mobile), Manual Weather, Google Login */}
+          {!mobileSearchOpen && (
+            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+              {/* Dual Language Toggle Button: हिंदी / EN */}
+              <div
+                role="group"
+                aria-label="Switch app language between Hindi and English"
+                className="inline-flex items-center p-0.5 rounded-xl bg-[#FFE4E8] border border-[#FDA4AF] shrink-0"
               >
-                <MessageCircleHeart className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-                <span>Samvad</span>
-              </button>
-            )}
+                <button
+                  type="button"
+                  onClick={() => setLang('hi')}
+                  className={`min-h-[30px] sm:min-h-[34px] px-1.5 sm:px-2.5 rounded-lg text-[10px] sm:text-xs font-extrabold transition-colors whitespace-nowrap cursor-pointer ${
+                    lang === 'hi'
+                      ? 'bg-[#4C0519] text-white shadow-sm'
+                      : 'text-[#881337] hover:text-[#4C0519]'
+                  }`}
+                >
+                  हिंदी
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLang('en')}
+                  className={`min-h-[30px] sm:min-h-[34px] px-1.5 sm:px-2.5 rounded-lg text-[10px] sm:text-xs font-extrabold transition-colors whitespace-nowrap cursor-pointer ${
+                    lang === 'en'
+                      ? 'bg-[#4C0519] text-white shadow-sm'
+                      : 'text-[#881337] hover:text-[#4C0519]'
+                  }`}
+                >
+                  EN
+                </button>
+              </div>
+
+              {onOpenSamvad && (
+                <button
+                  type="button"
+                  onClick={onOpenSamvad}
+                  title={t(
+                    'दर्शनसंवाद — सुरक्षित चैट, सीक्रेट रूम, 24-Hr मोमेंट्स और कमाई',
+                    'DarshanSamvad — Safe Chat, Secret Rooms, 24-Hr Moments & Earning'
+                  )}
+                  className={`flex items-center justify-center gap-1 min-h-[34px] sm:min-h-[38px] px-2 sm:px-3 py-1 rounded-xl text-[11px] sm:text-xs font-extrabold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    isSamvadActive
+                      ? 'bg-[#4C0519] text-white shadow-sm'
+                      : 'bg-[#E11D48] hover:bg-[#BE123C] text-white shadow-sm'
+                  }`}
+                >
+                  <MessageCircleHeart className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                  <span>{t('संवाद', 'Samvad')}</span>
+                </button>
+              )}
 
             <button
               type="button"
@@ -312,7 +350,7 @@ export function TopBar({
                 className="flex items-center justify-center gap-1.5 w-8 h-8 sm:w-auto sm:min-h-[38px] sm:px-2.5 sm:py-1.5 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] text-white text-xs font-extrabold shadow-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 <LogIn className="w-4 h-4 shrink-0" />
-                <span className="hidden sm:inline">Sign In</span>
+                <span className="hidden sm:inline">{t('लॉगिन', 'Sign In')}</span>
               </button>
             )}
           </div>

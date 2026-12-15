@@ -3148,8 +3148,6 @@ export default function App() {
           />
         ) : activeTab === 'samvad' ? (
           <DarshanSamvadView
-            coins={coins}
-            onAdjustCoins={(delta) => setCoins((c) => Math.max(0, c + delta))}
             authUser={
               authUser
                 ? {
@@ -3160,8 +3158,11 @@ export default function App() {
                   }
                 : null
             }
-            isOwnerAuthenticated={isOwnerAuthenticated}
-            onSignIn={handleSignIn}
+            isOwnerAuthenticated={Boolean(
+              isOwnerAuthenticated ||
+                isFirebaseOwner ||
+                authUser?.email?.toLowerCase() === OWNER_EMAIL.toLowerCase()
+            )}
             onToast={showToast}
           />
         ) : activeTab === 'wallpapers' ? (

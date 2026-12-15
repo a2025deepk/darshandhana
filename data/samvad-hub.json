@@ -1,0 +1,250 @@
+{
+  "circles": [
+    {
+      "id": "circle-jharkhand-jobs",
+      "name": "Jharkhand & Bihar Rozgar Help",
+      "topic": "Career & Jobs",
+      "description": "Sarkari & private naukri tips, exam form updates aur local skill training — bina phone number share kiye safe samvad.",
+      "hostName": "DarshanDhana Official",
+      "hostHandle": "@darshandhana_official",
+      "isPrivate": false,
+      "memberCount": 1240,
+      "accentColor": "#E11D48",
+      "createdAtMs": 1796891506556
+    },
+    {
+      "id": "circle-gaon-kisan",
+      "name": "Gaon, Kisan & Mausam Mitra",
+      "topic": "Farming & Village",
+      "description": "Kheti ke naye tarike, mausam ki jankari, beej-khad salah aur gaon ke vikas ki charcha.",
+      "hostName": "Kisan Samvad Desk",
+      "hostHandle": "@kisan_mitra_dd",
+      "isPrivate": false,
+      "memberCount": 890,
+      "accentColor": "#059669",
+      "createdAtMs": 1796977906556
+    },
+    {
+      "id": "circle-desi-rasoi",
+      "name": "Desi Rasoi & Ghar Ka Swad",
+      "topic": "Original Recipes",
+      "description": "Apni khud ki banayi recipes, litti-chokha, dhuska, pitha aur healthy ghar ke khane ki original photo share karein aur Shagun Coins kamayein!",
+      "hostName": "Apni Rasoi Circle",
+      "hostHandle": "@desi_rasoi_dd",
+      "isPrivate": false,
+      "memberCount": 760,
+      "accentColor": "#D97706",
+      "createdAtMs": 1797064306556
+    },
+    {
+      "id": "circle-student-study",
+      "name": "Student Padhai & Exam Notes",
+      "topic": "Education",
+      "description": "Board exams, SSC, Railway, Banking ke handwritten original notes, daily GK quiz aur doubt solving.",
+      "hostName": "Shiksha Samvad",
+      "hostHandle": "@shiksha_circle_dd",
+      "isPrivate": false,
+      "memberCount": 1520,
+      "accentColor": "#2563EB",
+      "createdAtMs": 1797150706556
+    },
+    {
+      "id": "circle-local-vyapar",
+      "name": "Local Vyapar & Creator Earning",
+      "topic": "Business & Earning",
+      "description": "Dukandaron aur creators ke liye earning ideas, original content tips aur local customer network.",
+      "hostName": "Vyapar & Creator Hub",
+      "hostHandle": "@vyapar_hub_dd",
+      "isPrivate": false,
+      "memberCount": 640,
+      "accentColor": "#7C3AED",
+      "createdAtMs": 1797237106556
+    }
+  ],
+  "messages": [
+    {
+      "id": "sm-welcome-1",
+      "circleId": "circle-jharkhand-jobs",
+      "authorName": "DarshanDhana Official",
+      "authorHandle": "@darshandhana_official",
+      "authorUid": "official_host",
+      "text": "DarshanSamvad me swagat hai! Yahan aap bina apna phone number dikhaye safe chat, voice note, poll aur 24-Hr Moments share kar sakte hain. Achhi original post par log aapko Shagun Coins bhejenge jisse aapki earning hogi!",
+      "mediaType": "text",
+      "pinned": true,
+      "shagunCoins": 45,
+      "reactions": {
+        "heart": 28,
+        "like": 34,
+        "fire": 16,
+        "namaste": 42
+      },
+      "status": "approved",
+      "createdAt": "Official",
+      "createdAtMs": 1797305506556
+    },
+    {
+      "id": "sm-poll-1",
+      "circleId": "circle-jharkhand-jobs",
+      "authorName": "DarshanDhana Official",
+      "authorHandle": "@darshandhana_official",
+      "authorUid": "official_host",
+      "text": "Aap kis topic par roz original tips aur updates chahte hain?",
+      "mediaType": "poll",
+      "pollQuestion": "Aap kis topic par roz original tips chahte hain?",
+      "pollOptions": [
+        {
+          "id": "opt-1",
+          "label": "Sarkari Naukri & Exam Dates",
+          "votes": 64
+        },
+        {
+          "id": "opt-2",
+          "label": "Local Business & Shop Growth",
+          "votes": 41
+        },
+        {
+          "id": "opt-3",
+          "label": "Mobile se Original Video Earning",
+          "votes": 53
+        }
+      ],
+      "shagunCoins": 20,
+      "reactions": {
+        "heart": 14,
+        "like": 22,
+        "fire": 11,
+        "namaste": 9
+      },
+      "status": "approved",
+      "createdAt": "Official",
+      "createdAtMs": 1797316306556
+    },
+    {
+      "id": "sm-kisan-1",
+      "circleId": "circle-gaon-kisan",
+      "authorName": "Kisan Samvad Desk",
+      "authorHandle": "@kisan_mitra_dd",
+      "authorUid": "official_host",
+      "text": "Sardi ke mausam me sabjiyon ko pale (frost) se bachane ke liye shaam ko halki sinchai karein aur kheton ke kinare dhuan karein. Apne khet ka original anubhav niche share karein!",
+      "mediaType": "text",
+      "pinned": true,
+      "shagunCoins": 30,
+      "reactions": {
+        "heart": 19,
+        "like": 27,
+        "fire": 8,
+        "namaste": 31
+      },
+      "status": "approved",
+      "createdAt": "Official",
+      "createdAtMs": 1797309106556
+    },
+    {
+      "id": "sm-rasoi-1",
+      "circleId": "circle-desi-rasoi",
+      "authorName": "Apni Rasoi Circle",
+      "authorHandle": "@desi_rasoi_dd",
+      "authorUid": "official_host",
+      "text": "Jharkhand ka khas Dhuska aur Chana Ghugni banane ka sabse aasan tarika: Chawal aur Chana dal 2:1 ratio me 5 ghante bhigokar adrak-mirch ke sath pees lein. Apni original recipe share karke Shagun Coins kamayein!",
+      "mediaType": "text",
+      "pinned": true,
+      "shagunCoins": 55,
+      "reactions": {
+        "heart": 41,
+        "like": 36,
+        "fire": 24,
+        "namaste": 18
+      },
+      "status": "approved",
+      "createdAt": "Official",
+      "createdAtMs": 1797312706556
+    },
+    {
+      "id": "sm-study-1",
+      "circleId": "circle-student-study",
+      "authorName": "Shiksha Samvad",
+      "authorHandle": "@shiksha_circle_dd",
+      "authorUid": "official_host",
+      "text": "Roz 45 minute bina distraction padhai + 10 minute revision karne se yaad rakhne ki shamta 2 guna badhti hai. Apne handwritten original notes ki photo yahan share karein!",
+      "mediaType": "text",
+      "pinned": true,
+      "shagunCoins": 35,
+      "reactions": {
+        "heart": 23,
+        "like": 39,
+        "fire": 17,
+        "namaste": 26
+      },
+      "status": "approved",
+      "createdAt": "Official",
+      "createdAtMs": 1797316306556
+    },
+    {
+      "id": "sm-vyapar-1",
+      "circleId": "circle-local-vyapar",
+      "authorName": "Vyapar & Creator Hub",
+      "authorHandle": "@vyapar_hub_dd",
+      "authorUid": "official_host",
+      "text": "Creator Tip: DarshanSamvad me har approved original post par +25 Coins aur public ke Shagun Tips ka 80% seedha aapke Creator Wallet me judta hai. Sirf apna original content dalein!",
+      "mediaType": "text",
+      "pinned": true,
+      "shagunCoins": 40,
+      "reactions": {
+        "heart": 31,
+        "like": 45,
+        "fire": 29,
+        "namaste": 22
+      },
+      "status": "approved",
+      "createdAt": "Official",
+      "createdAtMs": 1797319906556
+    }
+  ],
+  "moments": [
+    {
+      "id": "mom-welcome-1",
+      "authorName": "DarshanDhana Official",
+      "authorHandle": "@darshandhana_official",
+      "authorUid": "official_host",
+      "caption": "DarshanSamvad 24-Hr Moments me swagat hai! Apna Original vichar ya photo dalein, Admin Approve hone par sabko dikhega aur log aapko Shagun Coins gift kar sakte hain.",
+      "mediaType": "text_card",
+      "bgGradient": "linear-gradient(135deg, #BE123C 0%, #E11D48 50%, #F59E0B 100%)",
+      "views": 184,
+      "shagunCoins": 60,
+      "status": "approved",
+      "createdAt": "Today",
+      "createdAtMs": 1797316306556,
+      "expiresAtMs": 1828859506556
+    },
+    {
+      "id": "mom-tip-2",
+      "authorName": "Shiksha Samvad",
+      "authorHandle": "@shiksha_circle_dd",
+      "authorUid": "official_host",
+      "caption": "Aaj ka Suvichar: \"Kisi ki copy karne se pehchan nahi banti, apni original mehnat aur sachai hi asli safalta dilati hai.\"",
+      "mediaType": "text_card",
+      "bgGradient": "linear-gradient(135deg, #0F766E 0%, #059669 55%, #10B981 100%)",
+      "views": 142,
+      "shagunCoins": 40,
+      "status": "approved",
+      "createdAt": "Today",
+      "createdAtMs": 1797319906556,
+      "expiresAtMs": 1828859506556
+    },
+    {
+      "id": "mom-earn-3",
+      "authorName": "Vyapar & Creator Hub",
+      "authorHandle": "@vyapar_hub_dd",
+      "authorUid": "official_host",
+      "caption": "Private Secret Room banaye sirf 1 click me! 6-digit code apne parivar ya doston ko bhejein — 100% bina phone number leak kiye safe baatcheet.",
+      "mediaType": "text_card",
+      "bgGradient": "linear-gradient(135deg, #4C0519 0%, #7C3AED 55%, #2563EB 100%)",
+      "views": 118,
+      "shagunCoins": 35,
+      "status": "approved",
+      "createdAt": "Today",
+      "createdAtMs": 1797321706556,
+      "expiresAtMs": 1828859506556
+    }
+  ]
+}

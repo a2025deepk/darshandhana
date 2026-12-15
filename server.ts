@@ -240,6 +240,7 @@ interface StoredSamvadMoment {
   bgGradient: string;
   originalFileName?: string;
   views: number;
+  likes?: number;
   shagunCoins: number;
   status: 'pending' | 'approved' | 'rejected';
   rejectionReason?: string;
@@ -290,7 +291,7 @@ function createDefaultSamvadState(): StoredSamvadState {
         name: 'Desi Rasoi & Ghar Ka Swad',
         topic: 'Original Recipes',
         description:
-          'Apni khud ki banayi recipes, litti-chokha, dhuska, pitha aur healthy ghar ke khane ki original photo share karein aur Shagun Coins kamayein!',
+          'Apni khud ki banayi recipes, litti-chokha, dhuska, pitha aur healthy ghar ke khane ki original photo share karein.',
         hostName: 'Apni Rasoi Circle',
         hostHandle: '@desi_rasoi_dd',
         isPrivate: false,
@@ -313,11 +314,11 @@ function createDefaultSamvadState(): StoredSamvadState {
       },
       {
         id: 'circle-local-vyapar',
-        name: 'Local Vyapar & Creator Earning',
-        topic: 'Business & Earning',
+        name: 'Local Vyapar & Community Hub',
+        topic: 'Local Business',
         description:
-          'Dukandaron aur creators ke liye earning ideas, original content tips aur local customer network.',
-        hostName: 'Vyapar & Creator Hub',
+          'Dukandaron aur local logon ke liye original updates, useful tips aur safe community network.',
+        hostName: 'Vyapar & Samvad Hub',
         hostHandle: '@vyapar_hub_dd',
         isPrivate: false,
         memberCount: 640,
@@ -332,10 +333,10 @@ function createDefaultSamvadState(): StoredSamvadState {
         authorName: 'DarshanDhana Official',
         authorHandle: '@darshandhana_official',
         authorUid: 'official_host',
-        text: 'DarshanSamvad me swagat hai! Yahan aap bina apna phone number dikhaye safe chat, voice note, poll aur 24-Hr Moments share kar sakte hain. Achhi original post par log aapko Shagun Coins bhejenge jisse aapki earning hogi!',
+        text: 'DarshanSamvad me swagat hai! Yahan aap bina apna phone number dikhaye safe chat, voice note, poll aur 24-Hr Moments share kar sakte hain. Sirf apna original content post karein.',
         mediaType: 'text',
         pinned: true,
-        shagunCoins: 45,
+        shagunCoins: 0,
         reactions: { heart: 28, like: 34, fire: 16, namaste: 42 },
         status: 'approved',
         createdAt: timeLabel,
@@ -353,9 +354,9 @@ function createDefaultSamvadState(): StoredSamvadState {
         pollOptions: [
           { id: 'opt-1', label: 'Sarkari Naukri & Exam Dates', votes: 64 },
           { id: 'opt-2', label: 'Local Business & Shop Growth', votes: 41 },
-          { id: 'opt-3', label: 'Mobile se Original Video Earning', votes: 53 },
+          { id: 'opt-3', label: 'Original Village & Study Updates', votes: 53 },
         ],
-        shagunCoins: 20,
+        shagunCoins: 0,
         reactions: { heart: 14, like: 22, fire: 11, namaste: 9 },
         status: 'approved',
         createdAt: timeLabel,
@@ -370,7 +371,7 @@ function createDefaultSamvadState(): StoredSamvadState {
         text: 'Sardi ke mausam me sabjiyon ko pale (frost) se bachane ke liye shaam ko halki sinchai karein aur kheton ke kinare dhuan karein. Apne khet ka original anubhav niche share karein!',
         mediaType: 'text',
         pinned: true,
-        shagunCoins: 30,
+        shagunCoins: 0,
         reactions: { heart: 19, like: 27, fire: 8, namaste: 31 },
         status: 'approved',
         createdAt: timeLabel,
@@ -382,10 +383,10 @@ function createDefaultSamvadState(): StoredSamvadState {
         authorName: 'Apni Rasoi Circle',
         authorHandle: '@desi_rasoi_dd',
         authorUid: 'official_host',
-        text: 'Jharkhand ka khas Dhuska aur Chana Ghugni banane ka sabse aasan tarika: Chawal aur Chana dal 2:1 ratio me 5 ghante bhigokar adrak-mirch ke sath pees lein. Apni original recipe share karke Shagun Coins kamayein!',
+        text: 'Jharkhand ka khas Dhuska aur Chana Ghugni banane ka sabse aasan tarika: Chawal aur Chana dal 2:1 ratio me 5 ghante bhigokar adrak-mirch ke sath pees lein. Apni original recipe yahan sabke sath share karein!',
         mediaType: 'text',
         pinned: true,
-        shagunCoins: 55,
+        shagunCoins: 0,
         reactions: { heart: 41, like: 36, fire: 24, namaste: 18 },
         status: 'approved',
         createdAt: timeLabel,
@@ -400,7 +401,7 @@ function createDefaultSamvadState(): StoredSamvadState {
         text: 'Roz 45 minute bina distraction padhai + 10 minute revision karne se yaad rakhne ki shamta 2 guna badhti hai. Apne handwritten original notes ki photo yahan share karein!',
         mediaType: 'text',
         pinned: true,
-        shagunCoins: 35,
+        shagunCoins: 0,
         reactions: { heart: 23, like: 39, fire: 17, namaste: 26 },
         status: 'approved',
         createdAt: timeLabel,
@@ -409,13 +410,13 @@ function createDefaultSamvadState(): StoredSamvadState {
       {
         id: 'sm-vyapar-1',
         circleId: 'circle-local-vyapar',
-        authorName: 'Vyapar & Creator Hub',
+        authorName: 'Vyapar & Samvad Hub',
         authorHandle: '@vyapar_hub_dd',
         authorUid: 'official_host',
-        text: 'Creator Tip: DarshanSamvad me har approved original post par +25 Coins aur public ke Shagun Tips ka 80% seedha aapke Creator Wallet me judta hai. Sirf apna original content dalein!',
+        text: 'Community Tip: DarshanSamvad me sirf apna original message, photo, voice note ya 24-Hr Moment share karein. Auto Copyright Shield har post ko surakshit rakhta hai!',
         mediaType: 'text',
         pinned: true,
-        shagunCoins: 40,
+        shagunCoins: 0,
         reactions: { heart: 31, like: 45, fire: 29, namaste: 22 },
         status: 'approved',
         createdAt: timeLabel,
@@ -429,11 +430,12 @@ function createDefaultSamvadState(): StoredSamvadState {
         authorHandle: '@darshandhana_official',
         authorUid: 'official_host',
         caption:
-          'DarshanSamvad 24-Hr Moments me swagat hai! Apna Original vichar ya photo dalein, Admin Approve hone par sabko dikhega aur log aapko Shagun Coins gift kar sakte hain.',
+          'DarshanSamvad 24-Hr Moments me swagat hai! Apna Original vichar ya photo dalein aur community ke sath surakshit tarike se judein.',
         mediaType: 'text_card',
         bgGradient: 'linear-gradient(135deg, #BE123C 0%, #E11D48 50%, #F59E0B 100%)',
         views: 184,
-        shagunCoins: 60,
+        likes: 24,
+        shagunCoins: 0,
         status: 'approved',
         createdAt: 'Today',
         createdAtMs: now - 3600000 * 2,
@@ -449,7 +451,8 @@ function createDefaultSamvadState(): StoredSamvadState {
         mediaType: 'text_card',
         bgGradient: 'linear-gradient(135deg, #0F766E 0%, #059669 55%, #10B981 100%)',
         views: 142,
-        shagunCoins: 40,
+        likes: 19,
+        shagunCoins: 0,
         status: 'approved',
         createdAt: 'Today',
         createdAtMs: now - 3600000,
@@ -457,7 +460,7 @@ function createDefaultSamvadState(): StoredSamvadState {
       },
       {
         id: 'mom-earn-3',
-        authorName: 'Vyapar & Creator Hub',
+        authorName: 'Vyapar & Samvad Hub',
         authorHandle: '@vyapar_hub_dd',
         authorUid: 'official_host',
         caption:
@@ -465,7 +468,8 @@ function createDefaultSamvadState(): StoredSamvadState {
         mediaType: 'text_card',
         bgGradient: 'linear-gradient(135deg, #4C0519 0%, #7C3AED 55%, #2563EB 100%)',
         views: 118,
-        shagunCoins: 35,
+        likes: 15,
+        shagunCoins: 0,
         status: 'approved',
         createdAt: 'Today',
         createdAtMs: now - 1800000,
@@ -554,6 +558,7 @@ function persistBase64ThumbnailIfNeeded(safeId: string, thumbnail: string): stri
   const match = thumbnail.match(/^data:image\/(jpeg|jpg|png|webp);base64,(.+)$/i);
   if (!match) return thumbnail;
   try {
+    fs.mkdirSync(UPLOADS_DIR, { recursive: true });
     const ext = match[1].toLowerCase() === 'png' ? '.png' : match[1].toLowerCase() === 'webp' ? '.webp' : '.jpg';
     const fileName = `${safeId}-thumb${ext}`;
     const fullPath = path.join(UPLOADS_DIR, fileName);
@@ -1056,7 +1061,7 @@ async function startServer() {
 
   app.post('/api/samvad/messages', (req: Request, res: Response) => {
     try {
-      const body = req.body as Partial<StoredSamvadMessage> & { isAdmin?: boolean } | null;
+      const body = req.body as (Partial<StoredSamvadMessage> & { isAdmin?: boolean; authorEmail?: string }) | null;
       if (!body || !body.circleId) {
         res.status(400).json({ error: 'Missing circleId' });
         return;
@@ -1120,10 +1125,14 @@ async function startServer() {
       const now = Date.now();
       const expiresAtMs = expiresInHours > 0 ? now + expiresInHours * 3600000 : undefined;
 
+      const isAdminSender =
+        Boolean(body.isAdmin) ||
+        String(body.authorEmail || '').trim().toLowerCase() === 'dgope645@gmail.com';
+
       // Private Secret Rooms & Admin messages publish immediately (after copyright check).
       // Public Circle uploads go to Admin Approval first so public feed stays 100% safe!
       const status: StoredSamvadMessage['status'] =
-        targetCircle.isPrivate || body.isAdmin ? 'approved' : 'pending';
+        targetCircle.isPrivate || isAdminSender ? 'approved' : 'pending';
 
       const msg: StoredSamvadMessage = {
         id: safeId,
@@ -1299,13 +1308,14 @@ async function startServer() {
 
   app.post('/api/samvad/moments', (req: Request, res: Response) => {
     try {
-      const body = req.body as Partial<StoredSamvadMoment> & { isAdmin?: boolean } | null;
+      const body = req.body as (Partial<StoredSamvadMoment> & { isAdmin?: boolean; authorEmail?: string }) | null;
       const caption = String(body?.caption || '').trim().slice(0, 320);
       const rawMediaUrl = String(body?.mediaUrl || '').trim();
       const originalFileName = String(body?.originalFileName || '').trim().slice(0, 160);
-      const mediaType: 'text_card' | 'photo' = body?.mediaType === 'photo' ? 'photo' : 'text_card';
+      const hasPhoto = Boolean(rawMediaUrl);
+      const mediaType: 'text_card' | 'photo' = hasPhoto ? 'photo' : 'text_card';
 
-      if (!caption && !rawMediaUrl) {
+      if (!caption && !hasPhoto) {
         res.status(400).json({ error: 'Apna Original vichar ya photo dalein.' });
         return;
       }
@@ -1324,8 +1334,10 @@ async function startServer() {
       }
 
       const safeId = sanitizeId(body?.id || `mom-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`);
-      const safeMediaUrl =
-        mediaType === 'photo' ? persistBase64ThumbnailIfNeeded(safeId, rawMediaUrl) : undefined;
+      const safeMediaUrl = hasPhoto ? persistBase64ThumbnailIfNeeded(safeId, rawMediaUrl) : undefined;
+      const isAdminSender =
+        Boolean(body?.isAdmin) ||
+        String(body?.authorEmail || '').trim().toLowerCase() === 'dgope645@gmail.com';
       const now = Date.now();
       const moment: StoredSamvadMoment = {
         id: safeId,
@@ -1340,8 +1352,9 @@ async function startServer() {
         ).slice(0, 180),
         originalFileName: originalFileName || undefined,
         views: 1,
+        likes: 0,
         shagunCoins: 0,
-        status: body?.isAdmin ? 'approved' : 'pending',
+        status: isAdminSender ? 'approved' : 'pending',
         createdAt: new Date().toLocaleString('en-IN', {
           day: '2-digit',
           month: 'short',
@@ -1411,10 +1424,9 @@ async function startServer() {
     }
   });
 
-  app.post('/api/samvad/moments/:id/tip', (req: Request, res: Response) => {
+  app.post('/api/samvad/moments/:id/like', (req: Request, res: Response) => {
     try {
       const safeId = sanitizeId(String(req.params.id || ''));
-      const amount = Math.min(50, Math.max(5, Math.round(Number(req.body?.amount) || 5)));
       const state = readSamvadState();
       const idx = state.moments.findIndex((m) => m.id === safeId);
       if (idx === -1) {
@@ -1423,12 +1435,12 @@ async function startServer() {
       }
       state.moments[idx] = {
         ...state.moments[idx],
-        shagunCoins: (state.moments[idx].shagunCoins || 0) + amount,
+        likes: (state.moments[idx].likes || 0) + 1,
       };
       writeSamvadState(state);
       res.json({ ok: true, moment: state.moments[idx] });
     } catch {
-      res.status(500).json({ error: 'Moment tip failed' });
+      res.status(500).json({ error: 'Moment like failed' });
     }
   });
 

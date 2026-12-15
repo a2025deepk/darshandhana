@@ -1,4 +1,5 @@
 import { Baby, BellRing, Bot, Clapperboard, Home, Image as ImageIcon, MessageCircleHeart, Music, Newspaper, Plus, ShoppingBag, User } from 'lucide-react';
+import { useAppLanguage } from '../context/LanguageContext';
 import { TabId } from '../types';
 
 interface NavigationChromeProps {
@@ -12,20 +13,21 @@ interface NavigationChromeProps {
 
 const MOBILE_NAV_ITEMS: Array<{
   id: TabId;
-  label: string;
+  hiLabel: string;
+  enLabel: string;
   icon: typeof Home;
 }> = [
-  { id: 'home', label: 'Home', icon: Home },
-  { id: 'samvad', label: 'Samvad', icon: MessageCircleHeart },
-  { id: 'kids', label: 'Kids', icon: Baby },
-  { id: 'shorts', label: 'Shorts', icon: Clapperboard },
-  { id: 'songs', label: 'Songs', icon: Music },
-  { id: 'news', label: 'News', icon: Newspaper },
-  { id: 'reminders', label: 'Reminders', icon: BellRing },
-  { id: 'wallpapers', label: 'Wallpapers', icon: ImageIcon },
-  { id: 'create', label: 'Create', icon: Plus },
-  { id: 'shop', label: 'Shop', icon: ShoppingBag },
-  { id: 'profile', label: 'Channel', icon: User },
+  { id: 'home', hiLabel: 'होम', enLabel: 'Home', icon: Home },
+  { id: 'samvad', hiLabel: 'संवाद', enLabel: 'Samvad', icon: MessageCircleHeart },
+  { id: 'kids', hiLabel: 'किड्स', enLabel: 'Kids', icon: Baby },
+  { id: 'shorts', hiLabel: 'शॉर्ट्स', enLabel: 'Shorts', icon: Clapperboard },
+  { id: 'songs', hiLabel: 'गीत', enLabel: 'Songs', icon: Music },
+  { id: 'news', hiLabel: 'न्यूज़', enLabel: 'News', icon: Newspaper },
+  { id: 'reminders', hiLabel: 'रिमाइंडर', enLabel: 'Reminders', icon: BellRing },
+  { id: 'wallpapers', hiLabel: 'वॉलपेपर', enLabel: 'Wallpapers', icon: ImageIcon },
+  { id: 'create', hiLabel: 'बनाएं', enLabel: 'Create', icon: Plus },
+  { id: 'shop', hiLabel: 'दुकान', enLabel: 'Shop', icon: ShoppingBag },
+  { id: 'profile', hiLabel: 'चैनल', enLabel: 'Channel', icon: User },
 ];
 
 export function NavigationChrome({
@@ -35,6 +37,7 @@ export function NavigationChrome({
   onSelectTab,
   onToggleNavDock,
 }: NavigationChromeProps) {
+  const { lang, t } = useAppLanguage();
   const desktopNavItems = MOBILE_NAV_ITEMS;
   const showButtons = uiVisible && navDockOpen;
 
@@ -81,16 +84,21 @@ export function NavigationChrome({
                 >
                   <Icon className="w-5 h-5" />
                 </span>
-                <span>{item.label}</span>
+                <span>{lang === 'hi' ? item.hiLabel : item.enLabel}</span>
               </button>
             );
           })}
         </nav>
 
         <div className="rounded-2xl bg-[#FFF8F9] border border-[#FECDD3] p-3.5 text-xs text-[#7A1B35] leading-relaxed">
-          <p className="font-display font-bold text-[#4C0519] mb-1">Robot Button</p>
+          <p className="font-display font-bold text-[#4C0519] mb-1">
+            {t('रोबोट बटन', 'Robot Button')}
+          </p>
           <p>
-            Niche right me <strong className="text-[#BE123C]">Robot button</strong> 1 baar dabane par saare buttons gayab honge, 2nd tap par wapas aa jayenge.
+            {t(
+              'नीचे दाईं ओर रोबोट बटन 1 बार दबाने पर सारे बटन छिप जाएंगे, दोबारा दबाने पर वापस आ जाएंगे।',
+              'Tap the bottom-right Robot button once to hide navigation buttons, and tap again to bring them back.'
+            )}
           </p>
         </div>
       </aside>
@@ -161,7 +169,7 @@ export function NavigationChrome({
                         isActive ? '' : 'opacity-80'
                       }`}
                     >
-                      {item.label}
+                      {lang === 'hi' ? item.hiLabel : item.enLabel}
                     </span>
                   </button>
                 );
@@ -179,7 +187,7 @@ export function NavigationChrome({
                 onToggleNavDock();
               }}
               aria-label={showButtons ? 'Hide buttons' : 'Show buttons'}
-              title={showButtons ? 'Buttons chhupayein' : 'Buttons wapas layein'}
+              title={showButtons ? t('बटन छुपाएं', 'Hide buttons') : t('बटन वापस लाएं', 'Show buttons')}
               style={{
                 backgroundColor: showButtons ? '#4C0519' : 'var(--dd-accent, #E11D48)',
               }}
@@ -191,7 +199,7 @@ export function NavigationChrome({
             >
               <Bot className={showButtons ? 'w-5 h-5' : 'w-6 h-6'} />
               <span className="text-[8px] font-extrabold leading-none mt-0.5 tracking-tight">
-                {showButtons ? 'Hide' : 'Menu'}
+                {showButtons ? t('छुपाएं', 'Hide') : t('मेनू', 'Menu')}
               </span>
             </button>
           </div>
@@ -208,7 +216,7 @@ export function NavigationChrome({
           onToggleNavDock();
         }}
         aria-label={showButtons ? 'Hide navigation buttons' : 'Show navigation buttons'}
-        title={showButtons ? 'Buttons chhupayein' : 'Buttons wapas layein'}
+        title={showButtons ? t('बटन छुपाएं', 'Hide buttons') : t('बटन वापस लाएं', 'Show buttons')}
         style={{
           backgroundColor: showButtons ? '#4C0519' : 'var(--dd-accent, #E11D48)',
         }}
@@ -216,7 +224,7 @@ export function NavigationChrome({
       >
         <Bot className="w-6 h-6" />
         <span className="text-[8px] font-extrabold leading-none mt-0.5">
-          {showButtons ? 'Hide' : 'Menu'}
+          {showButtons ? t('छुपाएं', 'Hide') : t('मेनू', 'Menu')}
         </span>
       </button>
     </>
