@@ -5,6 +5,7 @@ import {
   BarChart3,
   CheckCircle2,
   Copy,
+  Crown,
   Flag,
   Globe,
   Heart,
@@ -58,6 +59,7 @@ import {
   saveLocalSafetyVault,
   submitLocalSafetyReport,
 } from '../utils/samvadStaticFallback';
+import { SamvadRoyalCardsGallery } from './SamvadRoyalCardsGallery';
 
 export interface SamvadCircle {
   id: string;
@@ -581,7 +583,7 @@ export function DarshanSamvadView({
 
   const [state, setState] = useState<SamvadState>(() => loadCachedSamvadState());
   const [loading, setLoading] = useState(true);
-  const [subView, setSubView] = useState<'chat' | 'moments'>('chat');
+  const [subView, setSubView] = useState<'chat' | 'moments' | 'cards'>('chat');
   const [activeCircleId, setActiveCircleId] = useState<string>('circle-jharkhand-jobs');
   const [mobileChatOpen, setMobileChatOpen] = useState(false);
 
@@ -2156,6 +2158,11 @@ export function DarshanSamvadView({
                   ),
                   icon: Sparkles,
                 },
+                {
+                  id: 'cards',
+                  label: t('रॉयल कार्ड्स (40)', 'Royal Cards (40)'),
+                  icon: Crown,
+                },
               ] as const
             ).map((tab) => {
               const Icon = tab.icon;
@@ -3284,6 +3291,38 @@ export function DarshanSamvadView({
             ))}
           </div>
         </section>
+      )}
+
+      {subView === 'cards' && (
+        <SamvadRoyalCardsGallery
+          onToast={onToast}
+          onShareCardToMoment={(cardDataUrl, caption) => {
+            if (isBannedUser) {
+              onToast(
+                t(
+                  'आपका अकाउंट प्रतिबंधित है — आप मोमेंट पोस्ट नहीं कर सकते।',
+                  'Your account is suspended from posting Moments.'
+                )
+              );
+              return;
+            }
+            if (!isVerifiedMember) {
+              onToast(
+                t(
+                  '24-घंटे मोमेंट में कार्ड पोस्ट करने के लिए Google लॉगिन करें।',
+                  'Please sign in with Google to post your Royal Card to 24-Hr Moments.'
+                )
+              );
+              onSignIn();
+              return;
+            }
+            setMomentPhotoUrl(cardDataUrl);
+            setMomentPhotoName('darshandhana-royal-card.jpg');
+            setMomentCaption(caption);
+            setMomentReject(null);
+            setMomentModalOpen(true);
+          }}
+        />
       )}
 
       {/* CREATE 24-HR ORIGINAL MOMENT MODAL */}
