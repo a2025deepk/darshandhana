@@ -3,7 +3,12 @@ import royalBirthdayArt from '../assets/images/royal_birthday_backdrop_179733749
 import royalGreetingArt from '../assets/images/royal_greeting_backdrop_1797337498135.jpg';
 import royalShaadiArt from '../assets/images/royal_shaadi_backdrop_1797337498255.jpg';
 
-export type RoyalCardCategory = 'greeting' | 'shaadi' | 'anniversary' | 'birthday';
+export type RoyalCardCategory =
+  | 'greeting'
+  | 'shaadi'
+  | 'anniversary'
+  | 'birthday'
+  | 'newyear2027';
 
 export type RoyalFrameStyle =
   | 'mughal_arch'
@@ -106,7 +111,15 @@ export const ROYAL_CARD_CATEGORIES: {
     labelEn: 'All Royal Cards',
     shortHi: 'सभी',
     shortEn: 'All',
-    count: 40,
+    count: 50,
+  },
+  {
+    id: 'newyear2027',
+    labelHi: 'नववर्ष 2027 कार्ड्स',
+    labelEn: 'New Year 2027 Cards',
+    shortHi: 'नववर्ष 2027',
+    shortEn: 'New Year 2027',
+    count: 10,
   },
   {
     id: 'greeting',
@@ -1472,4 +1485,289 @@ export const DEFAULT_ROYAL_CARDS: RoyalCardTemplate[] = [
       },
     },
   },
+
+  // =========================================================================
+  // 10 ROYAL HAPPY NEW YEAR 2027 CARDS (नववर्ष 2027 कार्ड्स)
+  // =========================================================================
+  {
+    id: 'royal-ny2027-01',
+    category: 'newyear2027',
+    designNumber: 1,
+    designLabelHi: 'नीलम राजमुकुट नववर्ष 2027',
+    designLabelEn: 'Sapphire Crown New Year 2027',
+    themeId: 'sapphire-crown-art',
+    frameStyle: 'starlight_crest',
+    motif: 'crown',
+    defaultCopy: {
+      hi: {
+        invocation: '॥ शाही स्वागत · नूतन वर्ष 2027 ॥',
+        title: 'हैप्पी न्यू ईयर 2027',
+        subtitle: 'नए साल 2027 की राजसी शुभकामनाएं',
+        message: 'नया साल 2027 आपके जीवन में नई कामयाबी, अटूट स्वास्थ्य, सुख-शांति और अपार समृद्धि की स्वर्णिम सौगात लेकर आए।',
+        eventDetails: '1 जनवरी 2027 · मंगलमय नववर्ष',
+        sender: 'सप्रेम शुभकामनाएं — आपका परिवार',
+      },
+      en: {
+        invocation: 'Royal Welcome · Year 2027',
+        title: 'Happy New Year 2027',
+        subtitle: 'A Royal Dawn of Prosperity & Glory',
+        message: 'May 2027 crown your days with grand achievements, vibrant health, serene joy, and golden moments with loved ones.',
+        eventDetails: '1 January 2027 · Golden New Chapter',
+        sender: 'With Royal Wishes — Your Family',
+      },
+    },
+  },
+  {
+    id: 'royal-ny2027-02',
+    category: 'newyear2027',
+    designNumber: 2,
+    designLabelHi: 'मखमली लाल स्वर्ण दीप 2027',
+    designLabelEn: 'Crimson Velvet Glow 2027',
+    themeId: 'crimson-diya-art',
+    frameStyle: 'mughal_arch',
+    motif: 'diya',
+    defaultCopy: {
+      hi: {
+        invocation: '॥ शुभ नववर्ष · मंगल कामना 2027 ॥',
+        title: 'नववर्ष 2027 मुबारक',
+        subtitle: 'खुशियों के दीपों से सजे आपका नया साल',
+        message: 'साल 2027 का हर दिन आपके घर-आँगन में उजाला, हँसी-खुशी और ईश्वर की असीम कृपा लेकर आए।',
+        eventDetails: 'शुभ नववर्ष 2027 · पावन शुरुआत',
+        sender: 'हार्दिक बधाई — समस्त परिवारजन',
+      },
+      en: {
+        invocation: 'Auspicious Beginnings · 2027',
+        title: 'Happy New Year 2027',
+        subtitle: 'May Light & Fortune Fill Your Home',
+        message: 'Wishing you and your family a luminous 2027 filled with peace, warmth, blessings, and boundless success.',
+        eventDetails: 'Welcome 2027 · Auspicious Year Ahead',
+        sender: 'Warmest Regards — Entire Family',
+      },
+    },
+  },
+  {
+    id: 'royal-ny2027-03',
+    category: 'newyear2027',
+    designNumber: 3,
+    designLabelHi: 'काला मखमल शुद्ध स्वर्ण 2027',
+    designLabelEn: 'Obsidian Pure Gold 2027',
+    themeId: 'obsidian-gold-luxury',
+    frameStyle: 'imperial_double',
+    motif: 'star_crest',
+    defaultCopy: {
+      hi: {
+        invocation: '॥ स्वर्णिम अध्याय · 2027 ॥',
+        title: 'Happy New Year 2027',
+        subtitle: 'बड़े सपने और शाही सफलता का वर्ष',
+        message: 'बीते कल की यादों को संजोकर, नए साल 2027 में नए संकल्प, नई उड़ान और सुनहरे शिखर की ओर कदम बढ़ाएं!',
+        eventDetails: 'नववर्ष 2027 · स्वर्णिम संकल्प',
+        sender: 'शुभेच्छु — मित्र एवं परिवार',
+      },
+      en: {
+        invocation: 'Imperial Gold Edition · 2027',
+        title: 'Happy New Year 2027',
+        subtitle: 'Bold Dreams · Timeless Triumphs',
+        message: 'Here is to a brilliant 2027 of soaring ambition, unforgettable victories, good health, and royal celebrations.',
+        eventDetails: '2027 · Rise & Shine in Gold',
+        sender: 'Cheers to 2027 — Friends & Family',
+      },
+    },
+  },
+  {
+    id: 'royal-ny2027-04',
+    category: 'newyear2027',
+    designNumber: 4,
+    designLabelHi: 'पन्ना ताज समृद्धि नववर्ष 2027',
+    designLabelEn: 'Emerald Heritage 2027',
+    themeId: 'emerald-taj-art',
+    frameStyle: 'palace_pillars',
+    motif: 'palace',
+    defaultCopy: {
+      hi: {
+        invocation: '॥ सुख-समृद्धि का नववर्ष 2027 ॥',
+        title: 'शुभ नववर्ष 2027',
+        subtitle: 'हरियाली, खुशहाली और वैभव का नया साल',
+        message: 'नए साल 2027 में आपके व्यापार, परिवार और जीवन में निरंतर उन्नति, सौभाग्य और शांति बनी रहे।',
+        eventDetails: 'नववर्ष उत्सव 2027 · मंगलमय वर्ष',
+        sender: 'सादर शुभकामनाएं — आपका शुभचिंतक',
+      },
+      en: {
+        invocation: 'Emerald Prosperity · 2027',
+        title: 'Happy New Year 2027',
+        subtitle: 'Abundance, Peace & Royal Grace',
+        message: 'May 2027 bring flourishing prosperity, harmony at home, meaningful milestones, and endless reasons to smile.',
+        eventDetails: 'New Year 2027 · Season of Growth',
+        sender: 'With Blessings — Always Wishing You Well',
+      },
+    },
+  },
+  {
+    id: 'royal-ny2027-05',
+    category: 'newyear2027',
+    designNumber: 5,
+    designLabelHi: 'हाथीदांत शाही पत्रिका 2027',
+    designLabelEn: 'Ivory Royal Scroll 2027',
+    themeId: 'ivory-parchment-gold',
+    frameStyle: 'lotus_mandala',
+    motif: 'lotus',
+    defaultCopy: {
+      hi: {
+        invocation: '॥ श्री गणेशाय नमः · नववर्ष 2027 ॥',
+        title: 'नूतन वर्ष 2027 अभिनंदन',
+        subtitle: 'पावन आशीर्वाद एवं हार्दिक शुभकामनाएं',
+        message: 'प्रभु की असीम कृपा से यह नया साल 2027 आपके पूरे परिवार के लिए आरोग्य, आनंद और मंगलमय समाचार लेकर आए।',
+        eventDetails: '1 जनवरी 2027 · शुभ प्रभात नववर्ष',
+        sender: 'सादर प्रणाम व बधाई — सपरिवार',
+      },
+      en: {
+        invocation: 'Sacred Blessings · New Year 2027',
+        title: 'Blessed New Year 2027',
+        subtitle: 'Grace, Serenity & Family Joy',
+        message: 'May divine grace illuminate every single day of 2027 for you and your entire family with health and happiness.',
+        eventDetails: 'January 1, 2027 · Auspicious Year',
+        sender: 'With Respect & Warmth — Our Family',
+      },
+    },
+  },
+  {
+    id: 'royal-ny2027-06',
+    category: 'newyear2027',
+    designNumber: 6,
+    designLabelHi: 'राजपूताना मैरून शाही 2027',
+    designLabelEn: 'Rajputana Palace 2027',
+    themeId: 'rajput-maroon-art',
+    frameStyle: 'shahi_darbar',
+    motif: 'ganesha_kalash',
+    defaultCopy: {
+      hi: {
+        invocation: '॥ शाही दरबार · नववर्ष 2027 ॥',
+        title: 'नया साल 2027 मुबारक',
+        subtitle: 'गौरव, सम्मान और समृद्धि का वर्ष',
+        message: 'रजवाड़ी वैभव और अपनों के स्नेह के साथ आपका नववर्ष 2027 हर पल यादगार, सफल और खुशहाल बने।',
+        eventDetails: 'शाही नववर्ष 2027 · मंगल अभिनंदन',
+        sender: 'स्नेहाकांक्षी — समस्त परिवार',
+      },
+      en: {
+        invocation: 'Royal Heritage Edition · 2027',
+        title: 'Happy New Year 2027',
+        subtitle: 'A Regal Year of Pride & Fortune',
+        message: 'Step into 2027 surrounded by royal hospitality, loving family bonds, and triumphant milestones all year long.',
+        eventDetails: 'Grand Welcome 2027 · Royal Wishes',
+        sender: 'Cordially Yours — Both Families',
+      },
+    },
+  },
+  {
+    id: 'royal-ny2027-07',
+    category: 'newyear2027',
+    designNumber: 7,
+    designLabelHi: 'मोरपंखी दरबार नववर्ष 2027',
+    designLabelEn: 'Peacock Darbar 2027',
+    themeId: 'peacock-teal-gold',
+    frameStyle: 'peacock_crown',
+    motif: 'peacock',
+    defaultCopy: {
+      hi: {
+        invocation: '॥ रंगीन और खुशहाल नववर्ष 2027 ॥',
+        title: 'हैप्पी न्यू ईयर 2027!',
+        subtitle: 'नई उम्मीदों और मधुर मुस्कान का साल',
+        message: 'मोरपंख के सुंदर रंगों की तरह साल 2027 आपके जीवन को अनगिनत खुशियाँ, सफलता और सुकून से सजा दे।',
+        eventDetails: 'नववर्ष 2027 · खुशियों की सौगात',
+        sender: 'दिल से बधाई — आपके अपने',
+      },
+      en: {
+        invocation: 'Vibrant Celebration · 2027',
+        title: 'Happy New Year 2027!',
+        subtitle: 'Fresh Hopes · Colorful Memories',
+        message: 'May 2027 paint your calendar with joyful adventures, sweet surprises, radiant health, and lasting laughter.',
+        eventDetails: 'Hello 2027 · Celebrate Every Moment',
+        sender: 'Sending Joy — Friends & Family',
+      },
+    },
+  },
+  {
+    id: 'royal-ny2027-08',
+    category: 'newyear2027',
+    designNumber: 8,
+    designLabelHi: 'केसरिया सूर्योदय 2027',
+    designLabelEn: 'Saffron Sunrise 2027',
+    themeId: 'saffron-darbar',
+    frameStyle: 'rajput_crest',
+    motif: 'diya',
+    defaultCopy: {
+      hi: {
+        invocation: '॥ नव प्रभात · नव ऊर्जा 2027 ॥',
+        title: 'शुभ नववर्ष 2027',
+        subtitle: 'सूर्य सा तेज और नई शुरुआत का वर्ष',
+        message: 'नए साल 2027 की पहली किरण आपके हर सपने को साकार करे और आपको नई ऊर्जा व सफलता से भर दे।',
+        eventDetails: '1 जनवरी 2027 · स्वर्णिम सवेरा',
+        sender: 'असीम शुभकामनाएं — सपरिवार',
+      },
+      en: {
+        invocation: 'Golden Sunrise · Year 2027',
+        title: 'Happy New Year 2027',
+        subtitle: 'New Energy · Brighter Horizons',
+        message: 'May the very first sunrise of 2027 ignite fresh purpose, fearless courage, and remarkable prosperity in your life.',
+        eventDetails: 'January 2027 · Golden Dawn',
+        sender: 'Warmly — With Best Wishes',
+      },
+    },
+  },
+  {
+    id: 'royal-ny2027-09',
+    category: 'newyear2027',
+    designNumber: 9,
+    designLabelHi: 'शाही जामुनी रोज़-गोल्ड 2027',
+    designLabelEn: 'Plum Rose-Gold 2027',
+    themeId: 'royal-plum-rosegold',
+    frameStyle: 'baroque_floral',
+    motif: 'roses',
+    defaultCopy: {
+      hi: {
+        invocation: '॥ स्नेह और आत्मीयता का वर्ष 2027 ॥',
+        title: 'नववर्ष 2027 की बधाई',
+        subtitle: 'रिश्तों की मिठास सदा यूँ ही बनी रहे',
+        message: 'आपका साथ और स्नेह हमारी सबसे बड़ी दौलत है। ईश्वर करे 2027 आपके लिए सबसे खूबसूरत और यादगार साल साबित हो!',
+        eventDetails: 'हैप्पी न्यू ईयर 2027 · सप्रेम भेंट',
+        sender: 'अनंत स्नेह सहित — आपका अपना',
+      },
+      en: {
+        invocation: 'Sent With Love · 2027',
+        title: 'Happy New Year 2027',
+        subtitle: 'Cherishing Our Bond Into 2027',
+        message: 'Grateful for every memory we share. Wishing you a magical 2027 overflowing with kindness, romance, and peace.',
+        eventDetails: 'New Year 2027 · Warmest Wishes',
+        sender: 'With Deepest Affection — Yours Always',
+      },
+    },
+  },
+  {
+    id: 'royal-ny2027-10',
+    category: 'newyear2027',
+    designNumber: 10,
+    designLabelHi: 'शैम्पेन मोती ग्रैंड 2027',
+    designLabelEn: 'Champagne Pearl 2027',
+    themeId: 'champagne-cream-pearl',
+    frameStyle: 'velvet_filigree',
+    motif: 'crown',
+    defaultCopy: {
+      hi: {
+        invocation: '॥ भव्य स्वागत · 2027 ॥',
+        title: 'Happy New Year 2027',
+        subtitle: 'खुशहाली, सुकून और वैभव का नया वर्ष',
+        message: 'नया साल 2027 आपके जीवन के हर क्षेत्र में नई चमक, बेहतर अवसर और परिवार संग अनगिनत खुशियाँ लेकर आए।',
+        eventDetails: 'नववर्ष 2027 · शाही शुभकामना कार्ड',
+        sender: 'हार्दिक शुभकामनाएं — समस्त परिवार',
+      },
+      en: {
+        invocation: 'Champagne & Pearl Edition · 2027',
+        title: 'Happy New Year 2027',
+        subtitle: 'To Elegance, Joy & New Milestones',
+        message: 'Raising a royal toast to 2027 — may every month bring good news, cherished company, and lasting fulfillment.',
+        eventDetails: 'Welcome 2027 · Timeless Elegance',
+        sender: 'With Warmest Celebration — Family',
+      },
+    },
+  },
 ];
+

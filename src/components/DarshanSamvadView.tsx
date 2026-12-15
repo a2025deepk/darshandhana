@@ -3,6 +3,8 @@ import {
   ArrowLeft,
   Ban,
   BarChart3,
+  Bell,
+  BellOff,
   CheckCircle2,
   Copy,
   Crown,
@@ -60,6 +62,39 @@ import {
   submitLocalSafetyReport,
 } from '../utils/samvadStaticFallback';
 import { SamvadRoyalCardsGallery } from './SamvadRoyalCardsGallery';
+
+const SAMVAD_NOTIF_PREF_KEY = 'darshandhana_samvad_notifications_on_v1';
+
+function playSamvadNotifChime(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(660, ctx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.14);
+    gain.gain.setValueAtTime(0.06, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.28);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.3);
+    setTimeout(() => {
+      try {
+        void ctx.close();
+      } catch {
+        // ignore
+      }
+    }, 360);
+  } catch {
+    // ignore autoplay restriction
+  }
+}
 
 export interface SamvadCircle {
   id: string;
@@ -587,6 +622,57 @@ export function DarshanSamvadView({
   const [activeCircleId, setActiveCircleId] = useState<string>('circle-jharkhand-jobs');
   const [mobileChatOpen, setMobileChatOpen] = useState(false);
 
+  // Samvad Notification ON / OFF preference (persisted per browser)
+  const [notificationsEnabled, setNotificationsEnabled] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    try {
+      const saved = window.localStorage.getItem(SAMVAD_NOTIF_PREF_KEY);
+      return saved === null ? true : saved === 'on';
+    } catch {
+      return true;
+    }
+  });
+
+  const notifBootstrappedRef = useRef(false);
+  const seenMsgIdsRef = useRef<Set<string>>(new Set());
+  const seenMomentIdsRef = useRef<Set<string>>(new Set());
+
+  const handleToggleNotifications = useCallback(async () => {
+    const next = !notificationsEnabled;
+    setNotificationsEnabled(next);
+    try {
+      window.localStorage.setItem(SAMVAD_NOTIF_PREF_KEY, next ? 'on' : 'off');
+    } catch {
+      // ignore storage errors
+    }
+
+    if (next) {
+      playSamvadNotifChime();
+      if (typeof window !== 'undefined' && 'Notification' in window) {
+        try {
+          if (window.Notification.permission === 'default') {
+            await window.Notification.requestPermission();
+          }
+        } catch {
+          // iframe or browser blocked permission prompt — in-app toast alerts still work
+        }
+      }
+      onToast(
+        t(
+          'संवाद नोटिफिकेशन ON हो गया! नए मैसेज और 24-घंटे मोमेंट्स की सूचना मिलेगी।',
+          'Samvad Notifications turned ON! You will be alerted for new messages & 24-Hr Moments.'
+        )
+      );
+    } else {
+      onToast(
+        t(
+          'संवाद नोटिफिकेशन OFF कर दिया गया है।',
+          'Samvad Notifications turned OFF.'
+        )
+      );
+    }
+  }, [notificationsEnabled, onToast, t]);
+
   const myHandle = useMemo(
     () => getOrCreatePrivateHandle(authUser?.displayName),
     [authUser?.displayName]
@@ -781,6 +867,64 @@ export function DarshanSamvadView({
     window.addEventListener(SAMVAD_SYNC_EVENT, onSync);
     return () => window.removeEventListener(SAMVAD_SYNC_EVENT, onSync);
   }, [reloadState, authUser?.uid]);
+
+  useEffect(() => {
+    if (loading) return;
+    const currentMsgs = state.messages;
+    const currentMoments = state.moments.filter((m) => !m.status || m.status === 'approved');
+
+    if (!notifBootstrappedRef.current) {
+      currentMsgs.forEach((m) => seenMsgIdsRef.current.add(m.id));
+      currentMoments.forEach((m) => seenMomentIdsRef.current.add(m.id));
+      notifBootstrappedRef.current = true;
+      return;
+    }
+
+    const freshMsgs = currentMsgs.filter(
+      (m) => !seenMsgIdsRef.current.has(m.id) && (!myUid || m.authorUid !== myUid)
+    );
+    const freshMoments = currentMoments.filter(
+      (m) => !seenMomentIdsRef.current.has(m.id) && (!myUid || m.authorUid !== myUid)
+    );
+
+    currentMsgs.forEach((m) => seenMsgIdsRef.current.add(m.id));
+    currentMoments.forEach((m) => seenMomentIdsRef.current.add(m.id));
+
+    if (!notificationsEnabled) return;
+
+    const latestMsg = freshMsgs[freshMsgs.length - 1];
+    const latestMoment = freshMoments[0];
+
+    if (latestMsg) {
+      playSamvadNotifChime();
+      const preview = (latestMsg.text || latestMsg.pollQuestion || t('नई फोटो/वॉइस नोट', 'New photo/voice note')).slice(0, 70);
+      const alertText = `${latestMsg.authorName}: ${preview}`;
+      onToast(t(`नया संवाद संदेश — ${alertText}`, `New Samvad Message — ${alertText}`));
+      if (typeof window !== 'undefined' && 'Notification' in window && window.Notification.permission === 'granted') {
+        try {
+          new window.Notification(t('DarshanSamvad नया संदेश', 'New DarshanSamvad Message'), {
+            body: alertText,
+          });
+        } catch {
+          // ignore
+        }
+      }
+    } else if (latestMoment) {
+      playSamvadNotifChime();
+      const caption = (latestMoment.caption || t('नया 24-घंटे मोमेंट', 'New 24-Hr Moment')).slice(0, 70);
+      const alertText = `${latestMoment.authorName}: ${caption}`;
+      onToast(t(`नया 24-घंटे मोमेंट — ${alertText}`, `New 24-Hr Moment — ${alertText}`));
+      if (typeof window !== 'undefined' && 'Notification' in window && window.Notification.permission === 'granted') {
+        try {
+          new window.Notification(t('DarshanSamvad नया मोमेंट', 'New DarshanSamvad Moment'), {
+            body: alertText,
+          });
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }, [loading, state.messages, state.moments, notificationsEnabled, myUid, onToast, t]);
 
   useEffect(() => {
     return () => {
@@ -2107,6 +2251,37 @@ export function DarshanSamvadView({
 
             <button
               type="button"
+              role="switch"
+              aria-checked={notificationsEnabled}
+              onClick={() => void handleToggleNotifications()}
+              className={`min-h-[44px] px-3.5 py-2 rounded-xl border text-xs font-extrabold flex items-center gap-2 whitespace-nowrap transition-colors cursor-pointer ${
+                notificationsEnabled
+                  ? 'bg-emerald-50 hover:bg-emerald-100 border-emerald-300 text-emerald-900'
+                  : 'bg-white hover:bg-[#FFE4E8] border-[#FDA4AF] text-[#881337]'
+              }`}
+              title={t('संवाद नोटिफिकेशन ON / OFF करें', 'Toggle Samvad Notifications ON / OFF')}
+            >
+              {notificationsEnabled ? (
+                <Bell className="w-4 h-4 text-emerald-700 shrink-0" />
+              ) : (
+                <BellOff className="w-4 h-4 text-[#9F1239] shrink-0" />
+              )}
+              <span>
+                {notificationsEnabled
+                  ? t('नोटिफिकेशन ON', 'Notifications ON')
+                  : t('नोटिफिकेशन OFF', 'Notifications OFF')}
+              </span>
+              <span
+                className={`inline-flex items-center w-8 h-4.5 rounded-full p-0.5 transition-colors ${
+                  notificationsEnabled ? 'bg-emerald-600 justify-end' : 'bg-[#FDA4AF] justify-start'
+                }`}
+              >
+                <span className="w-3.5 h-3.5 rounded-full bg-white shadow-sm" />
+              </span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setSafetyRulesModalOpen(true)}
               className="min-h-[44px] px-3.5 py-2 rounded-xl bg-white hover:bg-[#FFE4E8] border border-[#FDA4AF] text-[#4C0519] text-xs font-extrabold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
             >
@@ -2160,7 +2335,7 @@ export function DarshanSamvadView({
                 },
                 {
                   id: 'cards',
-                  label: t('रॉयल कार्ड्स (40)', 'Royal Cards (40)'),
+                  label: t('रॉयल कार्ड्स (50)', 'Royal Cards (50)'),
                   icon: Crown,
                 },
               ] as const

@@ -1016,7 +1016,7 @@ export function SamvadRoyalCardsGallery({
   const [draftImagePlacement, setDraftImagePlacement] = useState<RoyalImagePlacement>('frame');
   const [draftImageShape, setDraftImageShape] = useState<RoyalImageShape>('arch');
   const [editorError, setEditorError] = useState<{ banner: string; reason: string } | null>(null);
-  const [busyAction, setBusyAction] = useState<'download' | 'share' | null>(null);
+  const [busyAction, setBusyAction] = useState<'download' | 'share' | 'native_share' | null>(null);
   const [confirmDeleteCustomId, setConfirmDeleteCustomId] = useState<string | null>(null);
 
   // Create New Royal Card category selector
@@ -1072,6 +1072,7 @@ export function SamvadRoyalCardsGallery({
   const categoryCounts = useMemo(() => {
     const counts: Record<'all' | RoyalCardCategory, number> = {
       all: allTemplates.length,
+      newyear2027: 0,
       greeting: 0,
       shaadi: 0,
       anniversary: 0,
@@ -1323,12 +1324,14 @@ export function SamvadRoyalCardsGallery({
   const handleCreateCustomRoyalCard = () => {
     const countInCat = allTemplates.filter((c) => c.category === newCardCategory).length;
     const defaultThemeByCat: Record<RoyalCardCategory, string> = {
+      newyear2027: 'sapphire-crown-art',
       greeting: 'crimson-diya-art',
       shaadi: 'rajput-maroon-art',
       anniversary: 'emerald-taj-art',
       birthday: 'sapphire-crown-art',
     };
     const defaultMotifByCat: Record<RoyalCardCategory, RoyalMotifType> = {
+      newyear2027: 'crown',
       greeting: 'diya',
       shaadi: 'ganesha_kalash',
       anniversary: 'rings',
@@ -1348,7 +1351,9 @@ export function SamvadRoyalCardsGallery({
       defaultCopy: {
         hi: {
           invocation:
-            newCardCategory === 'shaadi'
+            newCardCategory === 'newyear2027'
+              ? '॥ शुभ नववर्ष 2027 · मंगल कामना ॥'
+              : newCardCategory === 'shaadi'
               ? '॥ श्री गणेशाय नमः ॥'
               : newCardCategory === 'birthday'
               ? '॥ शुभ जन्मदिवस ॥'
@@ -1356,21 +1361,31 @@ export function SamvadRoyalCardsGallery({
               ? '॥ शुभ विवाह वर्षगाँठ ॥'
               : '॥ हार्दिक शुभकामनाएं ॥',
           title:
-            newCardCategory === 'shaadi'
+            newCardCategory === 'newyear2027'
+              ? 'हैप्पी न्यू ईयर 2027'
+              : newCardCategory === 'shaadi'
               ? 'वर संग वधू'
               : newCardCategory === 'birthday'
               ? 'जन्मदिन मुबारक!'
               : newCardCategory === 'anniversary'
               ? 'सालगिरह मुबारक!'
               : 'शाही शुभकामना संदेश',
-          subtitle: 'यहाँ अपना खास संदेश और नाम लिखें',
+          subtitle:
+            newCardCategory === 'newyear2027'
+              ? 'नए साल 2027 की राजसी शुभकामनाएं'
+              : 'यहाँ अपना खास संदेश और नाम लिखें',
           message: 'आप अपने परिवार की फोटो लगा सकते हैं और हर पंक्ति को अपनी पसंद से बदल सकते हैं।',
-          eventDetails: 'दिनांक · समय · स्थान यहाँ लिखें',
+          eventDetails:
+            newCardCategory === 'newyear2027'
+              ? '1 जनवरी 2027 · मंगलमय नववर्ष'
+              : 'दिनांक · समय · स्थान यहाँ लिखें',
           sender: 'सप्रेम — आपका नाम / परिवार',
         },
         en: {
           invocation:
-            newCardCategory === 'shaadi'
+            newCardCategory === 'newyear2027'
+              ? 'Royal Welcome · Year 2027'
+              : newCardCategory === 'shaadi'
               ? 'With Divine Blessings'
               : newCardCategory === 'birthday'
               ? 'Royal Birthday Crest'
@@ -1378,16 +1393,22 @@ export function SamvadRoyalCardsGallery({
               ? 'Timeless Anniversary'
               : 'Royal Warm Wishes',
           title:
-            newCardCategory === 'shaadi'
+            newCardCategory === 'newyear2027'
+              ? 'Happy New Year 2027'
+              : newCardCategory === 'shaadi'
               ? 'Bride & Groom'
               : newCardCategory === 'birthday'
               ? 'Happy Birthday!'
               : newCardCategory === 'anniversary'
               ? 'Happy Anniversary!'
               : 'Royal Greeting',
-          subtitle: 'Write your personal headline here',
+          subtitle:
+            newCardCategory === 'newyear2027'
+              ? 'A Golden Year of Prosperity & Joy'
+              : 'Write your personal headline here',
           message: 'Upload your own photo and customize every written line to make this royal card uniquely yours.',
-          eventDetails: 'Date · Time · Venue',
+          eventDetails:
+            newCardCategory === 'newyear2027' ? '1 January 2027 · New Beginnings' : 'Date · Time · Venue',
           sender: 'With Love — Your Name / Family',
         },
       },
@@ -1440,6 +1461,81 @@ export function SamvadRoyalCardsGallery({
     }
   };
 
+  const handleNativeShareCard = async (resolved: ResolvedRoyalCard) => {
+    setBusyAction('native_share');
+    try {
+      const dataUrl = await renderRoyalCardToDataUrl(resolved, 1080, 1440, 'image/png');
+      const safeTitle = (resolved.text.title || resolved.template.id)
+        .toLowerCase()
+        .replace(/[^a-z0-9\u0900-\u097f]+/gi, '-')
+        .replace(/^-|-$/g, '')
+        .slice(0, 32);
+      const fileName = `darshandhana-royal-${resolved.template.category}-${safeTitle || 'card'}.png`;
+      const shareText = [
+        resolved.text.title,
+        resolved.text.subtitle,
+        resolved.text.message,
+        resolved.text.eventDetails,
+        resolved.text.sender,
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      // Convert PNG dataUrl to File for mobile native share sheet (supports direct image sharing to messaging/social apps)
+      const blobRes = await fetch(dataUrl);
+      const blob = await blobRes.blob();
+      const pngFile = new File([blob], fileName, { type: 'image/png' });
+
+      const nav = navigator as Navigator & {
+        canShare?: (data?: ShareData) => boolean;
+      };
+
+      if (typeof nav.share === 'function' && typeof nav.canShare === 'function' && nav.canShare({ files: [pngFile] })) {
+        try {
+          await nav.share({
+            files: [pngFile],
+            title: resolved.text.title || 'DarshanDhana Royal Card',
+            text: shareText,
+          });
+          onToast(t('रॉयल कार्ड सफलतापूर्वक शेयर किया गया!', 'Royal Card shared successfully!'));
+          return;
+        } catch (shareErr) {
+          if (shareErr instanceof DOMException && shareErr.name === 'AbortError') {
+            return;
+          }
+          // Fall through cleanly to HD download + clipboard copy
+        }
+      }
+
+      // Universal fallback (Desktop browsers or restricted iframe): Download HD PNG + copy greeting caption
+      const link = document.createElement('a');
+      link.href = dataUrl;
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        try {
+          await navigator.clipboard.writeText(shareText);
+        } catch {
+          // ignore clipboard permission errors
+        }
+      }
+
+      onToast(
+        t(
+          'HD कार्ड फोन/गैलरी में डाउनलोड और टेक्स्ट कॉपी हो गया! अब किसी भी चैट या सोशल ऐप पर सीधे पोस्ट करें।',
+          'HD Card downloaded & message copied! Attach it directly in any messaging or social app.'
+        )
+      );
+    } catch {
+      onToast(t('कार्ड शेयर के लिए तैयार नहीं हो सका। कृपया डाउनलोड करके शेयर करें।', 'Could not prepare card for sharing. Please download and share.'));
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
   const handleShareToMoments = async (resolved: ResolvedRoyalCard) => {
     if (!validateDraftSafety(resolved.text, resolved.customImageName)) return;
     setBusyAction('share');
@@ -1479,14 +1575,14 @@ export function SamvadRoyalCardsGallery({
             </div>
             <h2 className="font-serif text-xl sm:text-2xl font-extrabold tracking-tight text-white">
               {t(
-                `40 शाही कार्ड्स — ग्रीटिंग, शादी, सालगिरह और जन्मदिन`,
-                `40 Royal Cards — Greeting, Shaadi, Anniversary & Birthday`
+                `${allTemplates.length} शाही कार्ड्स — नववर्ष 2027, ग्रीटिंग, शादी, सालगिरह और जन्मदिन`,
+                `${allTemplates.length} Royal Cards — New Year 2027, Greeting, Shaadi, Anniversary & Birthday`
               )}
             </h2>
             <p className="text-xs sm:text-sm text-[#F6DFB0] leading-relaxed">
               {t(
-                'हर श्रेणी के 10-10 अलग शाही डिज़ाइन · किसी भी कार्ड पर टैप करके अपनी फोटो और टेक्स्ट खुद बदलें, HD PNG डाउनलोड करें या संवाद में शेयर करें।',
-                '10 distinct royal designs in every category · Tap any card to manually update photo & written text, download HD PNG, or share to Samvad.'
+                'हर श्रेणी के 10-10 अलग शाही डिज़ाइन · अपनी फोटो और टेक्स्ट खुद बदलें, HD PNG डाउनलोड करें या सीधे अपने फोन से सोशल/चैट ऐप्स व संवाद में शेयर करें।',
+                '10 distinct royal designs in every category · Manually edit photo & text, download HD PNG, or share directly to social/messaging apps & Samvad.'
               )}
             </p>
           </div>
@@ -1531,8 +1627,8 @@ export function SamvadRoyalCardsGallery({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={t(
-                'कार्ड खोजें (शादी, जन्मदिन, नाम...)',
-                'Search cards (shaadi, birthday, name...)'
+                'कार्ड खोजें (2027, शादी, जन्मदिन, नाम...)',
+                'Search cards (2027, shaadi, birthday...)'
               )}
               className="w-full min-h-[44px] pl-10 pr-9 py-2 rounded-xl bg-black/30 border border-[#F5D37A]/35 text-xs sm:text-sm text-white placeholder:text-[#F6DFB0]/70 focus:outline-none focus:border-[#F5D37A]"
             />
@@ -1564,7 +1660,7 @@ export function SamvadRoyalCardsGallery({
             }}
             className="min-h-[44px] px-4 py-2 rounded-xl bg-[#4C0519] text-white text-xs font-extrabold cursor-pointer"
           >
-            {t('सभी 40 कार्ड्स दिखाएं', 'Show All 40 Cards')}
+            {t(`सभी ${allTemplates.length} कार्ड्स दिखाएं`, `Show All ${allTemplates.length} Cards`)}
           </button>
         </div>
       ) : (
@@ -1610,23 +1706,33 @@ export function SamvadRoyalCardsGallery({
                 </div>
 
                 {/* Action Row (44px touch targets) */}
-                <div className="grid grid-cols-2 gap-2 pt-0.5">
+                <div className="flex items-center gap-1.5 pt-0.5">
                   <button
                     type="button"
                     onClick={() => openEditorForCard(item.template)}
-                    className="min-h-[44px] px-2.5 py-2 rounded-xl bg-[#4C0519] hover:bg-[#6E0B26] text-white text-xs font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                    className="flex-1 min-h-[44px] px-2.5 py-2 rounded-xl bg-[#4C0519] hover:bg-[#6E0B26] text-white text-xs font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
                   >
                     <Edit3 className="w-3.5 h-3.5 shrink-0" />
-                    <span>{t('एडिट करें', 'Edit Card')}</span>
+                    <span>{t('एडिट', 'Edit')}</span>
                   </button>
                   <button
                     type="button"
-                    disabled={busyAction === 'download'}
-                    onClick={() => handleDownloadCard(item)}
-                    className="min-h-[44px] px-2.5 py-2 rounded-xl bg-[#FFF1F3] hover:bg-[#FFE4E8] border border-[#FECDD3] text-[#4C0519] text-xs font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                    disabled={busyAction !== null}
+                    onClick={() => handleNativeShareCard(item)}
+                    className="flex-1 min-h-[44px] px-2.5 py-2 rounded-xl bg-[#F5D37A] hover:brightness-95 text-[#2B020B] text-xs font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
                   >
-                    <Download className="w-3.5 h-3.5 shrink-0" />
-                    <span>{t('डाउनलोड', 'Download')}</span>
+                    <Share2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>{t('शेयर', 'Share')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyAction !== null}
+                    onClick={() => handleDownloadCard(item)}
+                    aria-label={t('डाउनलोड PNG', 'Download PNG')}
+                    title={t('डाउनलोड HD PNG', 'Download HD PNG')}
+                    className="min-w-[44px] min-h-[44px] rounded-xl bg-[#FFF1F3] hover:bg-[#FFE4E8] border border-[#FECDD3] text-[#4C0519] flex items-center justify-center shrink-0 cursor-pointer"
+                  >
+                    <Download className="w-4 h-4" />
                   </button>
                 </div>
               </article>
@@ -1671,7 +1777,7 @@ export function SamvadRoyalCardsGallery({
               <RoyalCardPreview resolved={previewResolved} size="preview" />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <button
                 type="button"
                 onClick={() => openEditorForCard(previewResolved.template)}
@@ -1684,8 +1790,22 @@ export function SamvadRoyalCardsGallery({
               <button
                 type="button"
                 disabled={busyAction !== null}
+                onClick={() => handleNativeShareCard(previewResolved)}
+                className="min-h-[46px] px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#F5D37A] to-[#D4A13E] hover:brightness-95 text-[#2B020B] text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
+              >
+                <Share2 className="w-4 h-4 shrink-0" />
+                <span>
+                  {busyAction === 'native_share'
+                    ? t('तैयार हो रहा...', 'Preparing...')
+                    : t('सोशल / चैट ऐप में शेयर करें', 'Share to Social / Chat Apps')}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                disabled={busyAction !== null}
                 onClick={() => handleDownloadCard(previewResolved)}
-                className="min-h-[46px] px-4 py-2.5 rounded-xl bg-[#F5D37A] hover:brightness-95 text-[#2B020B] text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
+                className="min-h-[46px] px-4 py-2.5 rounded-xl bg-[#FFF1F3] hover:bg-[#FFE4E8] border border-[#FECDD3] text-[#4C0519] text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
               >
                 <Download className="w-4 h-4 shrink-0" />
                 <span>
@@ -1701,11 +1821,11 @@ export function SamvadRoyalCardsGallery({
                 onClick={() => handleShareToMoments(previewResolved)}
                 className="min-h-[46px] px-4 py-2.5 rounded-xl bg-[#FFF1F3] hover:bg-[#FFE4E8] border border-[#FECDD3] text-[#4C0519] text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
               >
-                <Share2 className="w-4 h-4 shrink-0" />
+                <Sparkles className="w-4 h-4 shrink-0" />
                 <span>
                   {busyAction === 'share'
                     ? t('तैयार हो रहा...', 'Preparing...')
-                    : t('मोमेंट में शेयर करें', 'Share to Moments')}
+                    : t('संवाद मोमेंट में डालें', 'Post to Samvad Moments')}
                 </span>
               </button>
             </div>
@@ -1807,26 +1927,42 @@ export function SamvadRoyalCardsGallery({
                   <RoyalCardPreview resolved={liveEditorResolved} size="preview" />
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
+                <div className="space-y-2">
                   <button
                     type="button"
                     disabled={busyAction !== null}
-                    onClick={() => handleDownloadCard(liveEditorResolved)}
-                    className="min-h-[44px] px-3 py-2 rounded-xl bg-[#F5D37A] hover:brightness-95 text-[#2B020B] text-xs font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                    onClick={() => handleNativeShareCard(liveEditorResolved)}
+                    className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-gradient-to-r from-[#F5D37A] to-[#D4A13E] hover:brightness-95 text-[#2B020B] text-xs font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
                   >
-                    <Download className="w-4 h-4 shrink-0" />
-                    <span>{t('डाउनलोड PNG', 'Download PNG')}</span>
+                    <Share2 className="w-4 h-4 shrink-0" />
+                    <span>
+                      {busyAction === 'native_share'
+                        ? t('तैयार हो रहा...', 'Preparing...')
+                        : t('सोशल / चैट ऐप में शेयर करें', 'Share to Social / Chat Apps')}
+                    </span>
                   </button>
 
-                  <button
-                    type="button"
-                    disabled={busyAction !== null}
-                    onClick={() => handleShareToMoments(liveEditorResolved)}
-                    className="min-h-[44px] px-3 py-2 rounded-xl bg-[#FFF1F3] hover:bg-[#FFE4E8] border border-[#FECDD3] text-[#4C0519] text-xs font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
-                  >
-                    <Sparkles className="w-4 h-4 shrink-0" />
-                    <span>{t('मोमेंट डालें', 'Post Moment')}</span>
-                  </button>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={() => handleDownloadCard(liveEditorResolved)}
+                      className="min-h-[44px] px-3 py-2 rounded-xl bg-[#FFF1F3] hover:bg-[#FFE4E8] border border-[#FECDD3] text-[#4C0519] text-xs font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                    >
+                      <Download className="w-4 h-4 shrink-0" />
+                      <span>{t('डाउनलोड PNG', 'Download PNG')}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={() => handleShareToMoments(liveEditorResolved)}
+                      className="min-h-[44px] px-3 py-2 rounded-xl bg-[#FFF1F3] hover:bg-[#FFE4E8] border border-[#FECDD3] text-[#4C0519] text-xs font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                    >
+                      <Sparkles className="w-4 h-4 shrink-0" />
+                      <span>{t('मोमेंट डालें', 'Post Moment')}</span>
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -2153,6 +2289,7 @@ export function SamvadRoyalCardsGallery({
             <div className="grid grid-cols-2 gap-2.5">
               {(
                 [
+                  { id: 'newyear2027', hi: 'नववर्ष 2027 कार्ड', en: 'New Year 2027 Card' },
                   { id: 'greeting', hi: 'ग्रीटिंग कार्ड', en: 'Greeting Card' },
                   { id: 'shaadi', hi: 'शाही शादी कार्ड', en: 'Shaadi Card' },
                   { id: 'anniversary', hi: 'सालगिरह कार्ड', en: 'Anniversary Card' },
