@@ -19,6 +19,8 @@ import {
   Megaphone,
   MessageCircleHeart,
   Mic,
+  Phone,
+  PhoneCall,
   Pin,
   Plus,
   Reply,
@@ -35,6 +37,7 @@ import {
   Unlock,
   UserX,
   Users,
+  Video,
   Volume2,
   X,
 } from 'lucide-react';
@@ -73,6 +76,7 @@ import {
   submitLocalSafetyReport,
 } from '../utils/samvadStaticFallback';
 import darshanDualAppLogo from '../assets/images/darshan_dual_app_logo_1797351566415.jpg';
+import { CallLaunchRequest, SamvadCallsPanel } from './SamvadCallsPanel';
 import { SamvadRoyalCardsGallery } from './SamvadRoyalCardsGallery';
 import { SamvadUpdatesChannelsPanel } from './SamvadUpdatesChannelsPanel';
 
@@ -653,6 +657,7 @@ export function DarshanSamvadView({
   const currentSection: SamvadSectionId = activeSection ?? internalSection;
   const [activeCircleId, setActiveCircleId] = useState<string>('circle-jharkhand-jobs');
   const [mobileChatOpen, setMobileChatOpen] = useState(false);
+  const [pendingCallLaunch, setPendingCallLaunch] = useState<CallLaunchRequest | null>(null);
 
   // Chats Tab Search, Filters, Favorites, Unread, Locked Chats (PIN) & Personal Saved Notes
   const [chatSearch, setChatSearch] = useState('');
@@ -2526,6 +2531,11 @@ export function DarshanSamvadView({
                   icon: MessageCircleHeart,
                 },
                 {
+                  id: 'calls',
+                  label: t('कॉल्स', 'Calls'),
+                  icon: PhoneCall,
+                },
+                {
                   id: 'updates',
                   label: t('अपडेट्स व चैनल', 'Updates'),
                   icon: Megaphone,
@@ -3291,26 +3301,66 @@ export function DarshanSamvadView({
                     </div>
                   </div>
 
-                  {activeCircle.isPrivate && activeCircle.joinCode && (
+                  <div className="flex items-center gap-2 flex-wrap">
                     <button
                       type="button"
-                      onClick={() => {
-                        navigator.clipboard?.writeText(activeCircle.joinCode!).catch(() => {});
-                        onToast(
-                          t(
-                            `सीक्रेट रूम कोड ${activeCircle.joinCode} कॉपी हो गया!`,
-                            `Secret Room Code ${activeCircle.joinCode} copied!`
-                          )
-                        );
-                      }}
-                      className="min-h-[40px] px-3 py-1.5 rounded-xl bg-[#4C0519] text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+                      disabled={isBannedUser}
+                      onClick={() =>
+                        setPendingCallLaunch({
+                          seq: Date.now(),
+                          callType: 'audio',
+                          circleId: activeCircle.id,
+                          circleName: getCircleName(activeCircle),
+                        })
+                      }
+                      aria-label={t('ऑडियो कॉल शुरू करें', 'Start Audio Call')}
+                      title={t('ऑडियो कॉल शुरू करें', 'Start Audio Call')}
+                      className="min-h-[40px] px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-xs cursor-pointer"
                     >
-                      <Copy className="w-3.5 h-3.5" />
-                      <span className="font-mono-num">
-                        {t('कोड:', 'Code:')} {activeCircle.joinCode}
-                      </span>
+                      <Phone className="w-3.5 h-3.5" />
+                      <span>{t('ऑडियो', 'Audio')}</span>
                     </button>
-                  )}
+
+                    <button
+                      type="button"
+                      disabled={isBannedUser}
+                      onClick={() =>
+                        setPendingCallLaunch({
+                          seq: Date.now(),
+                          callType: 'video',
+                          circleId: activeCircle.id,
+                          circleName: getCircleName(activeCircle),
+                        })
+                      }
+                      aria-label={t('वीडियो कॉल शुरू करें', 'Start Video Call')}
+                      title={t('वीडियो कॉल शुरू करें', 'Start Video Call')}
+                      className="min-h-[40px] px-3 py-1.5 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] disabled:opacity-50 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-xs cursor-pointer"
+                    >
+                      <Video className="w-3.5 h-3.5" />
+                      <span>{t('वीडियो कॉल', 'Video')}</span>
+                    </button>
+
+                    {activeCircle.isPrivate && activeCircle.joinCode && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(activeCircle.joinCode!).catch(() => {});
+                          onToast(
+                            t(
+                              `सीक्रेट रूम कोड ${activeCircle.joinCode} कॉपी हो गया!`,
+                              `Secret Room Code ${activeCircle.joinCode} copied!`
+                            )
+                          );
+                        }}
+                        className="min-h-[40px] px-3 py-1.5 rounded-xl bg-[#4C0519] text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                        <span className="font-mono-num">
+                          {t('कोड:', 'Code:')} {activeCircle.joinCode}
+                        </span>
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {pinnedMessages.length > 0 && (
@@ -4279,6 +4329,21 @@ export function DarshanSamvadView({
           }}
         />
       )}
+
+      {/* VIEW 6: AUDIO & VIDEO CALLING HUB + ALWAYS-MOUNTED LIVE WEBRTC CALL STAGE */}
+      <SamvadCallsPanel
+        visible={currentSection === 'calls'}
+        isVerifiedMember={isVerifiedMember}
+        isBannedUser={isBannedUser}
+        myUid={myUid}
+        myName={myName}
+        myHandle={myHandle}
+        circles={visibleCircles}
+        notificationsEnabled={notificationsEnabled}
+        pendingLaunch={pendingCallLaunch}
+        onSignIn={onSignIn}
+        onToast={onToast}
+      />
 
       {/* CREATE 24-HR ORIGINAL MOMENT MODAL */}
       {momentModalOpen && (

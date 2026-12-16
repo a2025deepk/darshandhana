@@ -13,6 +13,7 @@ import {
   MessageCircleHeart,
   Music,
   Newspaper,
+  PhoneCall,
   Plus,
   ShoppingBag,
   Sparkles,
@@ -59,6 +60,7 @@ const SAMVAD_NAV_ITEMS: Array<{
 }> = [
   { id: 'home', hiLabel: 'होम', enLabel: 'Home', icon: Home },
   { id: 'chats', hiLabel: 'चैट्स', enLabel: 'Chats', icon: MessageCircleHeart },
+  { id: 'calls', hiLabel: 'कॉल्स', enLabel: 'Calls', icon: PhoneCall },
   { id: 'updates', hiLabel: 'अपडेट्स', enLabel: 'Updates', icon: Megaphone },
   { id: 'moments', hiLabel: 'मोमेंट्स', enLabel: 'Moments', icon: Sparkles },
   { id: 'cards', hiLabel: 'कार्ड्स', enLabel: 'Cards', icon: Crown },

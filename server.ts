@@ -1,8 +1,10 @@
 import express, { type Request, type Response } from 'express';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { WebSocket, WebSocketServer } from 'ws';
 import {
   fetchWatermarkFreeSectionVideos,
   fetchWatermarkFreeSongs,
@@ -93,17 +95,10 @@ function decodeBase64UrlToBuffer(segment: string): Buffer {
   return Buffer.from(padded + '='.repeat(padLen), 'base64');
 }
 
-async function verifyFirebaseIdTokenFromRequest(
-  req: Request
+async function verifyFirebaseTokenString(
+  rawToken: string
 ): Promise<VerifiedSamvadUser | null> {
-  // Prefer X-Firebase-Auth so Cloud Run / reverse-proxy frontends do not intercept Authorization: Bearer
-  const customHeader = String(req.headers['x-firebase-auth'] || '').trim();
-  const authHeader = String(req.headers.authorization || '').trim();
-  const token = customHeader
-    ? customHeader.replace(/^Bearer\s+/i, '').trim()
-    : authHeader.startsWith('Bearer ')
-      ? authHeader.slice(7).trim()
-      : '';
+  const token = String(rawToken || '').replace(/^Bearer\s+/i, '').trim();
   if (!token) return null;
   const parts = token.split('.');
   if (parts.length !== 3) return null;
@@ -166,6 +161,20 @@ async function verifyFirebaseIdTokenFromRequest(
   } catch {
     return null;
   }
+}
+
+async function verifyFirebaseIdTokenFromRequest(
+  req: Request
+): Promise<VerifiedSamvadUser | null> {
+  // Prefer X-Firebase-Auth so Cloud Run / reverse-proxy frontends do not intercept Authorization: Bearer
+  const customHeader = String(req.headers['x-firebase-auth'] || '').trim();
+  const authHeader = String(req.headers.authorization || '').trim();
+  const token = customHeader
+    ? customHeader.replace(/^Bearer\s+/i, '').trim()
+    : authHeader.startsWith('Bearer ')
+      ? authHeader.slice(7).trim()
+      : '';
+  return verifyFirebaseTokenString(token);
 }
 
 function checkServerCopyright(parts: Array<string | undefined | null>): string | null {
@@ -860,6 +869,7 @@ function persistBase64ThumbnailIfNeeded(safeId: string, thumbnail: string): stri
 
 async function startServer() {
   const app = express();
+  const server = http.createServer(app);
 
   app.use(express.json({ limit: '15mb' }));
 
@@ -2325,6 +2335,466 @@ async function startServer() {
       res.json({ ok: true, report: reports[idx] });
     } catch {
       res.status(500).json({ error: 'Report update failed' });
+    }
+  });
+
+  // ============================================================================
+  // DARSHANSAMVAD — REAL-TIME WEBRTC AUDIO & VIDEO CALLING SIGNALING (COPYRIGHT-FREE)
+  // ============================================================================
+  interface SamvadCallParticipant {
+    uid: string;
+    name: string;
+    handle: string;
+    joinedAtMs: number;
+    micMuted: boolean;
+    videoOff: boolean;
+  }
+
+  interface SamvadCallSession {
+    id: string;
+    roomCode: string;
+    circleId: string;
+    circleName: string;
+    callType: 'audio' | 'video';
+    hostUid: string;
+    hostName: string;
+    hostHandle: string;
+    participants: SamvadCallParticipant[];
+    status: 'ringing' | 'active' | 'ended';
+    createdAtMs: number;
+    createdAtLabel: string;
+    updatedAtMs: number;
+  }
+
+  interface SamvadCallClientMeta {
+    ws: WebSocket;
+    uid: string;
+    name: string;
+    handle: string;
+    callId: string | null;
+    isVerified: boolean;
+  }
+
+  const activeCallSessions = new Map<string, SamvadCallSession>();
+  const callSignalQueue = new Map<
+    string,
+    Array<{
+      id: string;
+      callId: string;
+      fromUid: string;
+      fromName: string;
+      toUid: string;
+      signalType: 'offer' | 'answer' | 'ice';
+      payload: unknown;
+      ts: number;
+    }>
+  >();
+  const callWsClients = new Set<SamvadCallClientMeta>();
+  const callWss = new WebSocketServer({ noServer: true });
+
+  function pruneExpiredCalls(): void {
+    const now = Date.now();
+    for (const [id, session] of activeCallSessions.entries()) {
+      const ageMs = now - session.updatedAtMs;
+      if ((session.status === 'ended' && ageMs > 120_000) || ageMs > 2 * 60 * 60 * 1000) {
+        activeCallSessions.delete(id);
+        callSignalQueue.delete(id);
+      }
+    }
+  }
+
+  function generateCallRoomCode(): string {
+    for (let i = 0; i < 12; i++) {
+      const code = String(Math.floor(100000 + Math.random() * 900000));
+      const clash = Array.from(activeCallSessions.values()).some(
+        (c) => c.status !== 'ended' && c.roomCode === code
+      );
+      if (!clash) return code;
+    }
+    return String(Math.floor(100000 + Math.random() * 900000));
+  }
+
+  function broadcastCallEvent(event: Record<string, unknown>, targetCallId?: string): void {
+    const serialized = JSON.stringify(event);
+    for (const client of callWsClients) {
+      if (client.ws.readyState !== WebSocket.OPEN) continue;
+      if (targetCallId && client.callId && client.callId !== targetCallId && event.type === 'call:signal') {
+        continue;
+      }
+      try {
+        client.ws.send(serialized);
+      } catch {
+        // ignore dropped socket
+      }
+    }
+  }
+
+  function broadcastActiveCallsSnapshot(): void {
+    pruneExpiredCalls();
+    const list = Array.from(activeCallSessions.values())
+      .filter((c) => c.status !== 'ended')
+      .sort((a, b) => b.createdAtMs - a.createdAtMs);
+    broadcastCallEvent({ type: 'calls:snapshot', calls: list });
+  }
+
+  server.on('upgrade', (req, socket, head) => {
+    const reqUrl = String(req.url || '');
+    if (!reqUrl.startsWith('/ws/samvad-calls')) {
+      return;
+    }
+    callWss.handleUpgrade(req, socket, head, (ws) => {
+      callWss.emit('connection', ws, req);
+    });
+  });
+
+  callWss.on('connection', (ws) => {
+    const meta: SamvadCallClientMeta = {
+      ws,
+      uid: '',
+      name: '',
+      handle: '',
+      callId: null,
+      isVerified: false,
+    };
+    callWsClients.add(meta);
+
+    pruneExpiredCalls();
+    ws.send(
+      JSON.stringify({
+        type: 'calls:snapshot',
+        calls: Array.from(activeCallSessions.values())
+          .filter((c) => c.status !== 'ended')
+          .sort((a, b) => b.createdAtMs - a.createdAtMs),
+      })
+    );
+
+    ws.on('message', async (raw) => {
+      try {
+        const msg = JSON.parse(String(raw || '{}')) as {
+          type?: string;
+          token?: string;
+          callId?: string;
+          toUid?: string;
+          signalType?: 'offer' | 'answer' | 'ice';
+          payload?: unknown;
+          handle?: string;
+          micMuted?: boolean;
+          videoOff?: boolean;
+        };
+
+        if (msg.type === 'auth' && msg.token) {
+          const verified = await verifyFirebaseTokenString(msg.token);
+          if (verified) {
+            const state = readSamvadState();
+            const ban = findBanRecord(state, verified);
+            if (!ban) {
+              meta.uid = verified.uid;
+              meta.name = verified.name;
+              meta.handle = String(msg.handle || `@${verified.email.split('@')[0]}`).slice(0, 32);
+              meta.isVerified = true;
+              ws.send(JSON.stringify({ type: 'auth:ok', uid: verified.uid }));
+            }
+          }
+          return;
+        }
+
+        if (msg.type === 'call:bind' && msg.callId) {
+          meta.callId = sanitizeId(msg.callId);
+          return;
+        }
+
+        if (!meta.isVerified || !meta.uid) return;
+
+        if (msg.type === 'call:signal' && msg.callId && msg.signalType) {
+          const safeCallId = sanitizeId(msg.callId);
+          const session = activeCallSessions.get(safeCallId);
+          if (!session || session.status === 'ended') return;
+          const signalPacket = {
+            id: `sig-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            callId: safeCallId,
+            fromUid: meta.uid,
+            fromName: meta.name,
+            toUid: String(msg.toUid || ''),
+            signalType: msg.signalType,
+            payload: msg.payload,
+            ts: Date.now(),
+          };
+          const q = callSignalQueue.get(safeCallId) || [];
+          q.push(signalPacket);
+          callSignalQueue.set(safeCallId, q.slice(-120));
+
+          for (const client of callWsClients) {
+            if (client.ws.readyState !== WebSocket.OPEN) continue;
+            if (client.uid === meta.uid) continue;
+            if (signalPacket.toUid && client.uid !== signalPacket.toUid) continue;
+            if (client.callId && client.callId !== safeCallId) continue;
+            client.ws.send(JSON.stringify({ type: 'call:signal', signal: signalPacket }));
+          }
+          return;
+        }
+
+        if (msg.type === 'call:media_state' && msg.callId) {
+          const safeCallId = sanitizeId(msg.callId);
+          const session = activeCallSessions.get(safeCallId);
+          if (!session) return;
+          session.participants = session.participants.map((p) =>
+            p.uid === meta.uid
+              ? {
+                  ...p,
+                  micMuted: typeof msg.micMuted === 'boolean' ? msg.micMuted : p.micMuted,
+                  videoOff: typeof msg.videoOff === 'boolean' ? msg.videoOff : p.videoOff,
+                }
+              : p
+          );
+          session.updatedAtMs = Date.now();
+          broadcastActiveCallsSnapshot();
+        }
+      } catch {
+        // Ignore malformed socket frames
+      }
+    });
+
+    ws.on('close', () => {
+      const prevCallId = meta.callId;
+      const prevUid = meta.uid;
+      callWsClients.delete(meta);
+      if (prevCallId && prevUid) {
+        const session = activeCallSessions.get(prevCallId);
+        if (session && session.status !== 'ended') {
+          session.participants = session.participants.filter((p) => p.uid !== prevUid);
+          if (session.participants.length === 0) {
+            session.status = 'ended';
+          }
+          session.updatedAtMs = Date.now();
+          broadcastActiveCallsSnapshot();
+        }
+      }
+    });
+  });
+
+  app.get('/api/samvad/calls/state', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    pruneExpiredCalls();
+    const viewer = await verifyFirebaseIdTokenFromRequest(req);
+    const callIdParam = typeof req.query.callId === 'string' ? sanitizeId(req.query.callId) : '';
+    const sinceTs = Number(req.query.since || 0);
+
+    const calls = Array.from(activeCallSessions.values())
+      .filter((c) => c.status !== 'ended')
+      .sort((a, b) => b.createdAtMs - a.createdAtMs);
+
+    const signals =
+      callIdParam && viewer
+        ? (callSignalQueue.get(callIdParam) || []).filter(
+            (s) =>
+              s.ts > sinceTs &&
+              s.fromUid !== viewer.uid &&
+              (!s.toUid || s.toUid === viewer.uid)
+          )
+        : [];
+
+    res.json({ calls, signals });
+  });
+
+  app.post('/api/samvad/calls', async (req: Request, res: Response) => {
+    try {
+      const verified = await verifyFirebaseIdTokenFromRequest(req);
+      if (!verified) {
+        res.status(401).json({
+          error: 'Audio/Video Call shuru karne ke liye Google Login zaroori hai.',
+        });
+        return;
+      }
+      const samvadState = readSamvadState();
+      const ban = findBanRecord(samvadState, verified);
+      if (ban) {
+        res.status(403).json({
+          error: `Account permanently banned (${ban.reason}).`,
+        });
+        return;
+      }
+      if (!verified.isAdmin && !checkSamvadRateLimit(`${verified.uid}:call`, 10)) {
+        res.status(429).json({ error: 'Kuch seconds ruk kar call try karein.' });
+        return;
+      }
+
+      const callType = req.body?.callType === 'audio' ? 'audio' : 'video';
+      const circleId = sanitizeId(String(req.body?.circleId || 'direct-samvad-call'));
+      const circleName = String(req.body?.circleName || 'DarshanSamvad Call Room')
+        .trim()
+        .slice(0, 64);
+      const handle = String(req.body?.handle || `@${verified.email.split('@')[0]}`)
+        .trim()
+        .slice(0, 32);
+
+      const illegalHit = checkServerIllegalContent([circleName]);
+      if (illegalHit) {
+        res.status(400).json({ error: illegalHit.message });
+        return;
+      }
+
+      const now = Date.now();
+      const callId = `call-${now}-${Math.random().toString(36).slice(2, 6)}`;
+      const session: SamvadCallSession = {
+        id: callId,
+        roomCode: generateCallRoomCode(),
+        circleId,
+        circleName,
+        callType,
+        hostUid: verified.uid,
+        hostName: verified.name,
+        hostHandle: handle,
+        participants: [
+          {
+            uid: verified.uid,
+            name: verified.name,
+            handle,
+            joinedAtMs: now,
+            micMuted: false,
+            videoOff: callType === 'audio',
+          },
+        ],
+        status: 'ringing',
+        createdAtMs: now,
+        createdAtLabel: new Date().toLocaleTimeString('en-IN', {
+          hour: '2-digit',
+          minute: '2-digit',
+        }),
+        updatedAtMs: now,
+      };
+
+      activeCallSessions.set(callId, session);
+      broadcastActiveCallsSnapshot();
+      broadcastCallEvent({ type: 'call:incoming', call: session });
+      res.json({ ok: true, call: session });
+    } catch {
+      res.status(500).json({ error: 'Audio/Video Call start nahi ho paya.' });
+    }
+  });
+
+  app.post('/api/samvad/calls/join', async (req: Request, res: Response) => {
+    try {
+      const verified = await verifyFirebaseIdTokenFromRequest(req);
+      if (!verified) {
+        res.status(401).json({ error: 'Call join karne ke liye Google Login karein.' });
+        return;
+      }
+      const samvadState = readSamvadState();
+      const ban = findBanRecord(samvadState, verified);
+      if (ban) {
+        res.status(403).json({ error: `Account permanently banned (${ban.reason}).` });
+        return;
+      }
+
+      const callId = req.body?.callId ? sanitizeId(String(req.body.callId)) : '';
+      const roomCode = req.body?.roomCode ? String(req.body.roomCode).trim() : '';
+      const handle = String(req.body?.handle || `@${verified.email.split('@')[0]}`)
+        .trim()
+        .slice(0, 32);
+
+      let target: SamvadCallSession | undefined;
+      if (callId) {
+        target = activeCallSessions.get(callId);
+      } else if (/^\d{6}$/.test(roomCode)) {
+        target = Array.from(activeCallSessions.values()).find(
+          (c) => c.status !== 'ended' && c.roomCode === roomCode
+        );
+      }
+
+      if (!target || target.status === 'ended') {
+        res.status(404).json({ error: 'Yeh Audio/Video Call abhi active nahi hai.' });
+        return;
+      }
+
+      const alreadyIn = target.participants.some((p) => p.uid === verified.uid);
+      if (!alreadyIn) {
+        target.participants.push({
+          uid: verified.uid,
+          name: verified.name,
+          handle,
+          joinedAtMs: Date.now(),
+          micMuted: false,
+          videoOff: target.callType === 'audio',
+        });
+      }
+      if (target.participants.length >= 2) {
+        target.status = 'active';
+      }
+      target.updatedAtMs = Date.now();
+      broadcastActiveCallsSnapshot();
+      res.json({ ok: true, call: target });
+    } catch {
+      res.status(500).json({ error: 'Call join nahi ho payi.' });
+    }
+  });
+
+  app.post('/api/samvad/calls/:id/signal', async (req: Request, res: Response) => {
+    try {
+      const verified = await verifyFirebaseIdTokenFromRequest(req);
+      if (!verified) {
+        res.status(401).json({ error: 'Verified Google login required' });
+        return;
+      }
+      const safeCallId = sanitizeId(String(req.params.id || ''));
+      const session = activeCallSessions.get(safeCallId);
+      if (!session || session.status === 'ended') {
+        res.status(404).json({ error: 'Call ended' });
+        return;
+      }
+      const signalType =
+        req.body?.signalType === 'offer' || req.body?.signalType === 'answer'
+          ? req.body.signalType
+          : 'ice';
+      const signalPacket = {
+        id: `sig-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        callId: safeCallId,
+        fromUid: verified.uid,
+        fromName: verified.name,
+        toUid: String(req.body?.toUid || ''),
+        signalType,
+        payload: req.body?.payload,
+        ts: Date.now(),
+      };
+      const q = callSignalQueue.get(safeCallId) || [];
+      q.push(signalPacket);
+      callSignalQueue.set(safeCallId, q.slice(-120));
+
+      for (const client of callWsClients) {
+        if (client.ws.readyState !== WebSocket.OPEN) continue;
+        if (client.uid === verified.uid) continue;
+        if (signalPacket.toUid && client.uid !== signalPacket.toUid) continue;
+        client.ws.send(JSON.stringify({ type: 'call:signal', signal: signalPacket }));
+      }
+      res.json({ ok: true });
+    } catch {
+      res.status(500).json({ error: 'Signal relay failed' });
+    }
+  });
+
+  app.post('/api/samvad/calls/:id/leave', async (req: Request, res: Response) => {
+    try {
+      const verified = await verifyFirebaseIdTokenFromRequest(req);
+      if (!verified) {
+        res.status(401).json({ error: 'Verified Google login required' });
+        return;
+      }
+      const safeCallId = sanitizeId(String(req.params.id || ''));
+      const session = activeCallSessions.get(safeCallId);
+      if (!session) {
+        res.json({ ok: true });
+        return;
+      }
+      const endForAll = Boolean(req.body?.endForAll) || session.hostUid === verified.uid;
+      session.participants = session.participants.filter((p) => p.uid !== verified.uid);
+      if (endForAll || session.participants.length === 0) {
+        session.status = 'ended';
+        broadcastCallEvent({ type: 'call:ended', callId: safeCallId });
+      }
+      session.updatedAtMs = Date.now();
+      broadcastActiveCallsSnapshot();
+      res.json({ ok: true });
+    } catch {
+      res.status(500).json({ error: 'Could not leave call' });
     }
   });
 
@@ -4093,7 +4563,7 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  server.listen(PORT, '0.0.0.0', () => {
     console.log(`DarshanDhana server listening on http://0.0.0.0:${PORT}`);
   });
 }
