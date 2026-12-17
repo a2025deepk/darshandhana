@@ -19,8 +19,6 @@ import {
   Megaphone,
   MessageCircleHeart,
   Mic,
-  Phone,
-  PhoneCall,
   Pin,
   Plus,
   Reply,
@@ -38,7 +36,6 @@ import {
   UserPlus,
   UserX,
   Users,
-  Video,
   Volume2,
   X,
 } from 'lucide-react';
@@ -77,7 +74,6 @@ import {
   submitLocalSafetyReport,
 } from '../utils/samvadStaticFallback';
 import darshanDualAppLogo from '../assets/images/darshan_dual_app_logo_1797351566415.jpg';
-import { CallJoinRequest, CallLaunchRequest, SamvadCallsPanel } from './SamvadCallsPanel';
 import { SamvadContactsPanel } from './SamvadContactsPanel';
 import { SamvadRoyalCardsGallery } from './SamvadRoyalCardsGallery';
 import { SamvadUpdatesChannelsPanel } from './SamvadUpdatesChannelsPanel';
@@ -669,7 +665,6 @@ interface DarshanSamvadViewProps {
   onSwitchToDarshanDhana?: () => void;
   activeSection?: SamvadSectionId;
   onSectionChange?: (section: SamvadSectionId) => void;
-  pendingJoinCall?: CallJoinRequest | null;
 }
 
 export function DarshanSamvadView({
@@ -680,7 +675,6 @@ export function DarshanSamvadView({
   onSwitchToDarshanDhana,
   activeSection,
   onSectionChange,
-  pendingJoinCall,
 }: DarshanSamvadViewProps) {
   const { lang, setLang, t } = useAppLanguage();
 
@@ -698,7 +692,6 @@ export function DarshanSamvadView({
   const currentSection: SamvadSectionId = activeSection ?? internalSection;
   const [activeCircleId, setActiveCircleId] = useState<string>('circle-jharkhand-jobs');
   const [mobileChatOpen, setMobileChatOpen] = useState(false);
-  const [pendingCallLaunch, setPendingCallLaunch] = useState<CallLaunchRequest | null>(null);
 
   // Chats Tab Search, Filters, Favorites, Unread, Locked Chats (PIN) & Personal Saved Notes
   const [chatSearch, setChatSearch] = useState('');
@@ -2652,11 +2645,6 @@ export function DarshanSamvadView({
                   icon: UserPlus,
                 },
                 {
-                  id: 'calls',
-                  label: t('कॉल्स', 'Calls'),
-                  icon: PhoneCall,
-                },
-                {
                   id: 'updates',
                   label: t('अपडेट्स व चैनल', 'Updates'),
                   icon: Megaphone,
@@ -3434,44 +3422,6 @@ export function DarshanSamvadView({
                   </div>
 
                   <div className="flex items-center gap-2 flex-wrap">
-                    <button
-                      type="button"
-                      disabled={isBannedUser}
-                      onClick={() =>
-                        setPendingCallLaunch({
-                          seq: Date.now(),
-                          callType: 'audio',
-                          circleId: activeCircle.id,
-                          circleName: getCircleName(activeCircle),
-                        })
-                      }
-                      aria-label={t('ऑडियो कॉल शुरू करें', 'Start Audio Call')}
-                      title={t('ऑडियो कॉल शुरू करें', 'Start Audio Call')}
-                      className="min-h-[40px] px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-xs cursor-pointer"
-                    >
-                      <Phone className="w-3.5 h-3.5" />
-                      <span>{t('ऑडियो', 'Audio')}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={isBannedUser}
-                      onClick={() =>
-                        setPendingCallLaunch({
-                          seq: Date.now(),
-                          callType: 'video',
-                          circleId: activeCircle.id,
-                          circleName: getCircleName(activeCircle),
-                        })
-                      }
-                      aria-label={t('वीडियो कॉल शुरू करें', 'Start Video Call')}
-                      title={t('वीडियो कॉल शुरू करें', 'Start Video Call')}
-                      className="min-h-[40px] px-3 py-1.5 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] disabled:opacity-50 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-xs cursor-pointer"
-                    >
-                      <Video className="w-3.5 h-3.5" />
-                      <span>{t('वीडियो कॉल', 'Video')}</span>
-                    </button>
-
                     {activeCircle.isPrivate && activeCircle.joinCode && (
                       <button
                         type="button"
@@ -4554,37 +4504,9 @@ export function DarshanSamvadView({
             }
             onToast(t('कॉन्टैक्ट हटाया गया।', 'Contact removed.'));
           }}
-          onCallContact={(contact, callType) => {
-            setPendingCallLaunch({
-              seq: Date.now(),
-              callType,
-              circleId: `contact-${contact.phoneDigits}`,
-              circleName: contact.name,
-              targetName: contact.name,
-              targetPhone: contact.phone,
-            });
-          }}
           onToast={onToast}
         />
       )}
-
-      {/* VIEW 6: AUDIO & VIDEO CALLING HUB + ALWAYS-MOUNTED LIVE WEBRTC CALL STAGE */}
-      <SamvadCallsPanel
-        visible={currentSection === 'calls'}
-        isVerifiedMember={isVerifiedMember}
-        isBannedUser={isBannedUser}
-        myUid={myUid}
-        myName={myName}
-        myHandle={myHandle}
-        circles={visibleCircles}
-        savedContacts={savedContacts}
-        notificationsEnabled={notificationsEnabled}
-        pendingLaunch={pendingCallLaunch}
-        pendingJoinCall={pendingJoinCall}
-        onSignIn={onSignIn}
-        onOpenContacts={() => selectSection('contacts')}
-        onToast={onToast}
-      />
 
       {/* Bottom Matching Dual-App Logo Bar (1 DarshanDhana & 2 DarshanSamvad) */}
       <section className="rounded-3xl bg-[#FFF5F7]/95 border border-[#FECDD3] px-4 py-3.5 shadow-sm flex flex-wrap items-center justify-between gap-3">

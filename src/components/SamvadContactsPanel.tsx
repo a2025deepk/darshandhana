@@ -1,13 +1,11 @@
 import {
   Check,
   Pencil,
-  Phone,
   Search,
   ShieldCheck,
   Trash2,
   UserPlus,
   Users,
-  Video,
   X,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
@@ -25,7 +23,6 @@ interface SamvadContactsPanelProps {
     phone: string;
   }) => Promise<{ ok: boolean; error?: string }>;
   onDeleteContact: (contactId: string) => Promise<void>;
-  onCallContact: (contact: SamvadContactItem, callType: 'audio' | 'video') => void;
   onToast: (msg: string) => void;
 }
 
@@ -43,7 +40,6 @@ export function SamvadContactsPanel({
   syncing = false,
   onAddOrUpdateContact,
   onDeleteContact,
-  onCallContact,
   onToast,
 }: SamvadContactsPanelProps) {
   const { t } = useAppLanguage();
@@ -147,15 +143,15 @@ export function SamvadContactsPanel({
               </span>
             </div>
             <h2 className="font-display text-lg sm:text-xl font-extrabold text-[#4C0519] mt-0.5 flex items-center gap-2">
-              <span>{t('कॉन्टैक्ट लिस्ट व डायरेक्ट कॉल', 'Saved Contact List & Direct Call')}</span>
+              <span>{t('सेव्ड कॉन्टैक्ट लिस्ट', 'Saved Contact List')}</span>
               <span className="px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-900 font-mono-num text-xs font-extrabold">
                 {contacts.length}
               </span>
             </h2>
             <p className="text-xs text-[#881337] mt-0.5">
               {t(
-                'नाम और मोबाइल नंबर एक बार सेव करें — फिर हर कॉन्टैक्ट के सामने से सीधे ऑडियो या वीडियो कॉल लगाएं।',
-                'Save Name & Mobile Number once — tap Audio or Video Call right next to any contact to call immediately.'
+                'नाम और मोबाइल नंबर एक बार सेव करें — आपके सभी नंबर हमेशा सुरक्षित रहेंगे।',
+                'Save Name & Mobile Number once — keep all your contacts permanently organized.'
               )}
             </p>
           </div>
@@ -365,32 +361,8 @@ export function SamvadContactsPanel({
                   </div>
                 </div>
 
-                {/* Direct 1-Tap Audio Call & Video Call Buttons + Edit/Delete */}
+                {/* Edit / Delete Contact Buttons */}
                 <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                  <button
-                    type="button"
-                    disabled={isBannedUser}
-                    onClick={() => onCallContact(contact, 'audio')}
-                    aria-label={`${t('ऑडियो कॉल करें', 'Audio Call')} ${contact.name}`}
-                    title={t('सीधे ऑडियो कॉल लगाएं', 'Direct Audio Call')}
-                    className="min-h-[40px] px-2.5 sm:px-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 active:scale-95 disabled:opacity-50 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-xs cursor-pointer transition-transform"
-                  >
-                    <Phone className="w-4 h-4 shrink-0" />
-                    <span className="hidden sm:inline">{t('ऑडियो', 'Audio')}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={isBannedUser}
-                    onClick={() => onCallContact(contact, 'video')}
-                    aria-label={`${t('वीडियो कॉल करें', 'Video Call')} ${contact.name}`}
-                    title={t('सीधे वीडियो कॉल लगाएं', 'Direct Video Call')}
-                    className="min-h-[40px] px-2.5 sm:px-3.5 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] active:scale-95 disabled:opacity-50 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-xs cursor-pointer transition-transform"
-                  >
-                    <Video className="w-4 h-4 shrink-0" />
-                    <span className="hidden sm:inline">{t('वीडियो', 'Video')}</span>
-                  </button>
-
                   <button
                     type="button"
                     onClick={() => openEditForm(contact)}

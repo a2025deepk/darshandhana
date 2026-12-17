@@ -1,6 +1,6 @@
 export type TabId = 'home' | 'samvad' | 'shorts' | 'songs' | 'news' | 'kids' | 'wallpapers' | 'reminders' | 'create' | 'shop' | 'profile' | 'owner';
 
-export type SamvadSectionId = 'chats' | 'contacts' | 'calls' | 'updates' | 'moments' | 'cards' | 'rooms' | 'notes' | 'locked';
+export type SamvadSectionId = 'chats' | 'contacts' | 'updates' | 'moments' | 'cards' | 'rooms' | 'notes' | 'locked';
 
 export interface SamvadContactItem {
   id: string;
