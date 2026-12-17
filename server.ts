@@ -180,6 +180,29 @@ async function verifyFirebaseIdTokenFromRequest(
   return verifyFirebaseTokenString(token);
 }
 
+async function verifySamvadCallerFromRequest(
+  req: Request
+): Promise<VerifiedSamvadUser | null> {
+  const firebaseUser = await verifyFirebaseIdTokenFromRequest(req);
+  if (firebaseUser) return firebaseUser;
+
+  const accountUid = String(req.headers['x-app-account-uid'] || '').trim().slice(0, 96);
+  const accountEmail = String(req.headers['x-app-account-email'] || '').trim().toLowerCase().slice(0, 120);
+  const accountName = String(req.headers['x-app-account-name'] || '').trim().slice(0, 60);
+
+  if (accountUid && /^(dd-pub-|dd-owner-)[a-zA-Z0-9_-]{3,}$/.test(accountUid)) {
+    const email = accountEmail || `${accountUid}@darshandhana.app`;
+    return {
+      uid: accountUid,
+      email,
+      emailVerified: false,
+      name: accountName || 'Darshan Member',
+      isAdmin: email === OWNER_ADMIN_EMAIL.toLowerCase(),
+    };
+  }
+  return null;
+}
+
 function checkServerCopyright(parts: Array<string | undefined | null>): string | null {
   const combined = parts.filter(Boolean).join(' ');
   const m = combined.match(SERVER_COPYRIGHT_RE);
@@ -2361,6 +2384,7 @@ async function startServer() {
     targetName?: string;
     targetPhone?: string;
     targetPhoneDigits?: string;
+    receiverOnline?: boolean;
     callType: 'audio' | 'video';
     hostUid: string;
     hostName: string;
@@ -2377,11 +2401,13 @@ async function startServer() {
     uid: string;
     name: string;
     handle: string;
+    phoneDigits?: string;
     callId: string | null;
     isVerified: boolean;
   }
 
   const activeCallSessions = new Map<string, SamvadCallSession>();
+  const onlinePhoneHeartbeats = new Map<string, { digits: string; uid: string; lastSeenMs: number }>();
   const callSignalQueue = new Map<
     string,
     Array<{
@@ -2398,6 +2424,50 @@ async function startServer() {
   const callWsClients = new Set<SamvadCallClientMeta>();
   const callWss = new WebSocketServer({ noServer: true });
 
+  function extractPhoneMatchKey(raw?: string): string {
+    const d = String(raw || '').replace(/\D/g, '');
+    if (d.length < 7) return '';
+    return d.length >= 10 ? d.slice(-10) : d;
+  }
+
+  function recordPhoneHeartbeat(rawPhone?: string, uid?: string): void {
+    const key = extractPhoneMatchKey(rawPhone);
+    if (!key) return;
+    onlinePhoneHeartbeats.set(key, {
+      digits: String(rawPhone || '').replace(/\D/g, ''),
+      uid: String(uid || ''),
+      lastSeenMs: Date.now(),
+    });
+  }
+
+  function isTargetPhoneOnlineNow(targetDigits?: string, callerUid?: string): boolean {
+    const targetKey = extractPhoneMatchKey(targetDigits);
+    if (!targetKey) return false;
+    const now = Date.now();
+    for (const client of callWsClients) {
+      if (client.ws.readyState !== WebSocket.OPEN) continue;
+      if (callerUid && client.uid && client.uid === callerUid) continue;
+      if (extractPhoneMatchKey(client.phoneDigits) === targetKey) {
+        return true;
+      }
+    }
+    const hb = onlinePhoneHeartbeats.get(targetKey);
+    if (hb && now - hb.lastSeenMs <= 18_000) {
+      if (!callerUid || !hb.uid || hb.uid !== callerUid) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function withCallPresence(session: SamvadCallSession): SamvadCallSession {
+    if (!session.targetPhoneDigits) return session;
+    return {
+      ...session,
+      receiverOnline: isTargetPhoneOnlineNow(session.targetPhoneDigits, session.hostUid),
+    };
+  }
+
   function pruneExpiredCalls(): void {
     const now = Date.now();
     for (const [id, session] of activeCallSessions.entries()) {
@@ -2405,6 +2475,11 @@ async function startServer() {
       if ((session.status === 'ended' && ageMs > 120_000) || ageMs > 2 * 60 * 60 * 1000) {
         activeCallSessions.delete(id);
         callSignalQueue.delete(id);
+      }
+    }
+    for (const [key, hb] of onlinePhoneHeartbeats.entries()) {
+      if (now - hb.lastSeenMs > 60_000) {
+        onlinePhoneHeartbeats.delete(key);
       }
     }
   }
@@ -2439,7 +2514,8 @@ async function startServer() {
     pruneExpiredCalls();
     const list = Array.from(activeCallSessions.values())
       .filter((c) => c.status !== 'ended')
-      .sort((a, b) => b.createdAtMs - a.createdAtMs);
+      .sort((a, b) => b.createdAtMs - a.createdAtMs)
+      .map(withCallPresence);
     broadcastCallEvent({ type: 'calls:snapshot', calls: list });
   }
 
@@ -2479,6 +2555,10 @@ async function startServer() {
         const msg = JSON.parse(String(raw || '{}')) as {
           type?: string;
           token?: string;
+          accountUid?: string;
+          accountName?: string;
+          accountEmail?: string;
+          phoneDigits?: string;
           callId?: string;
           toUid?: string;
           signalType?: 'offer' | 'answer' | 'ice';
@@ -2487,6 +2567,14 @@ async function startServer() {
           micMuted?: boolean;
           videoOff?: boolean;
         };
+
+        if (msg.phoneDigits) {
+          const cleanDigits = String(msg.phoneDigits).replace(/\D/g, '').slice(0, 15);
+          if (cleanDigits) {
+            meta.phoneDigits = cleanDigits;
+            recordPhoneHeartbeat(cleanDigits, meta.uid || msg.accountUid);
+          }
+        }
 
         if (msg.type === 'auth' && msg.token) {
           const verified = await verifyFirebaseTokenString(msg.token);
@@ -2498,8 +2586,36 @@ async function startServer() {
               meta.name = verified.name;
               meta.handle = String(msg.handle || `@${verified.email.split('@')[0]}`).slice(0, 32);
               meta.isVerified = true;
+              if (meta.phoneDigits) {
+                recordPhoneHeartbeat(meta.phoneDigits, meta.uid);
+              }
               ws.send(JSON.stringify({ type: 'auth:ok', uid: verified.uid }));
+              broadcastActiveCallsSnapshot();
             }
+          }
+          return;
+        }
+
+        if (
+          msg.type === 'auth' &&
+          msg.accountUid &&
+          /^(dd-pub-|dd-owner-)[a-zA-Z0-9_-]{3,}$/.test(msg.accountUid)
+        ) {
+          meta.uid = msg.accountUid.slice(0, 96);
+          meta.name = String(msg.accountName || 'Darshan Member').slice(0, 60);
+          meta.handle = String(msg.handle || `@${meta.uid.slice(-6)}`).slice(0, 32);
+          meta.isVerified = true;
+          if (meta.phoneDigits) {
+            recordPhoneHeartbeat(meta.phoneDigits, meta.uid);
+          }
+          ws.send(JSON.stringify({ type: 'auth:ok', uid: meta.uid }));
+          broadcastActiveCallsSnapshot();
+          return;
+        }
+
+        if (msg.type === 'presence:ping') {
+          if (meta.phoneDigits) {
+            recordPhoneHeartbeat(meta.phoneDigits, meta.uid);
           }
           return;
         }
@@ -2582,13 +2698,18 @@ async function startServer() {
   app.get('/api/samvad/calls/state', async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     pruneExpiredCalls();
-    const viewer = await verifyFirebaseIdTokenFromRequest(req);
+    const viewer = await verifySamvadCallerFromRequest(req);
     const callIdParam = typeof req.query.callId === 'string' ? sanitizeId(req.query.callId) : '';
+    const myPhoneParam = typeof req.query.myPhone === 'string' ? req.query.myPhone : '';
+    if (myPhoneParam) {
+      recordPhoneHeartbeat(myPhoneParam, viewer?.uid);
+    }
     const sinceTs = Number(req.query.since || 0);
 
     const calls = Array.from(activeCallSessions.values())
       .filter((c) => c.status !== 'ended')
-      .sort((a, b) => b.createdAtMs - a.createdAtMs);
+      .sort((a, b) => b.createdAtMs - a.createdAtMs)
+      .map(withCallPresence);
 
     if (callIdParam && viewer) {
       const activeSession = activeCallSessions.get(callIdParam);
@@ -2617,10 +2738,10 @@ async function startServer() {
 
   app.post('/api/samvad/calls', async (req: Request, res: Response) => {
     try {
-      const verified = await verifyFirebaseIdTokenFromRequest(req);
+      const verified = await verifySamvadCallerFromRequest(req);
       if (!verified) {
         res.status(401).json({
-          error: 'Audio/Video Call shuru karne ke liye Google Login zaroori hai.',
+          error: 'Audio/Video Call shuru karne ke liye Login / Sign Up zaroori hai.',
         });
         return;
       }
@@ -2693,9 +2814,10 @@ async function startServer() {
       };
 
       activeCallSessions.set(callId, session);
+      const enriched = withCallPresence(session);
       broadcastActiveCallsSnapshot();
-      broadcastCallEvent({ type: 'call:incoming', call: session });
-      res.json({ ok: true, call: session });
+      broadcastCallEvent({ type: 'call:incoming', call: enriched });
+      res.json({ ok: true, call: enriched });
     } catch {
       res.status(500).json({ error: 'Audio/Video Call start nahi ho paya.' });
     }
@@ -2703,9 +2825,9 @@ async function startServer() {
 
   app.post('/api/samvad/calls/join', async (req: Request, res: Response) => {
     try {
-      const verified = await verifyFirebaseIdTokenFromRequest(req);
+      const verified = await verifySamvadCallerFromRequest(req);
       if (!verified) {
-        res.status(401).json({ error: 'Call join karne ke liye Google Login karein.' });
+        res.status(401).json({ error: 'Call join karne ke liye Login / Sign Up karein.' });
         return;
       }
       const samvadState = readSamvadState();
@@ -2759,9 +2881,9 @@ async function startServer() {
 
   app.post('/api/samvad/calls/:id/signal', async (req: Request, res: Response) => {
     try {
-      const verified = await verifyFirebaseIdTokenFromRequest(req);
+      const verified = await verifySamvadCallerFromRequest(req);
       if (!verified) {
-        res.status(401).json({ error: 'Verified Google login required' });
+        res.status(401).json({ error: 'Login required for call signal' });
         return;
       }
       const safeCallId = sanitizeId(String(req.params.id || ''));
@@ -2802,9 +2924,9 @@ async function startServer() {
 
   app.post('/api/samvad/calls/:id/leave', async (req: Request, res: Response) => {
     try {
-      const verified = await verifyFirebaseIdTokenFromRequest(req);
+      const verified = await verifySamvadCallerFromRequest(req);
       if (!verified) {
-        res.status(401).json({ error: 'Verified Google login required' });
+        res.status(401).json({ error: 'Login required' });
         return;
       }
       const safeCallId = sanitizeId(String(req.params.id || ''));
@@ -2833,9 +2955,9 @@ async function startServer() {
 
   app.post('/api/samvad/calls/:id/decline', async (req: Request, res: Response) => {
     try {
-      const verified = await verifyFirebaseIdTokenFromRequest(req);
+      const verified = await verifySamvadCallerFromRequest(req);
       if (!verified) {
-        res.status(401).json({ error: 'Verified Google login required' });
+        res.status(401).json({ error: 'Login required' });
         return;
       }
       const safeCallId = sanitizeId(String(req.params.id || ''));
@@ -2873,7 +2995,7 @@ async function startServer() {
 
   app.get('/api/samvad/my-phone', async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
-    const verified = await verifyFirebaseIdTokenFromRequest(req);
+    const verified = await verifySamvadCallerFromRequest(req);
     if (!verified) {
       res.status(401).json({ error: 'Login required' });
       return;
@@ -2881,12 +3003,15 @@ async function startServer() {
     const store = readMyPhonesStore();
     const key = resolveContactOwnerKey(verified);
     const entry = store[key] || { phone: '', digits: '' };
+    if (entry.digits) {
+      recordPhoneHeartbeat(entry.digits, verified.uid);
+    }
     res.json({ ok: true, phone: entry.phone, digits: entry.digits });
   });
 
   app.post('/api/samvad/my-phone', async (req: Request, res: Response) => {
     try {
-      const verified = await verifyFirebaseIdTokenFromRequest(req);
+      const verified = await verifySamvadCallerFromRequest(req);
       if (!verified) {
         res.status(401).json({ error: 'Login required' });
         return;
@@ -2899,6 +3024,10 @@ async function startServer() {
       const store = readMyPhonesStore();
       const key = resolveContactOwnerKey(verified);
       store[key] = { phone: display, digits };
+      if (digits) {
+        recordPhoneHeartbeat(digits, verified.uid);
+        broadcastActiveCallsSnapshot();
+      }
       fs.mkdirSync(DATA_DIR, { recursive: true });
       fs.writeFileSync(SAMVAD_MY_PHONES_JSON_PATH, JSON.stringify(store, null, 2), 'utf8');
       res.json({ ok: true, phone: display, digits });

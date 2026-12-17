@@ -8,6 +8,8 @@ import { CommentsDrawer } from './components/CommentsDrawer';
 import { CreateView } from './components/CreateView';
 import { DarshanSamvadView } from './components/DarshanSamvadView';
 import { FloatingMiniPlayer } from './components/FloatingMiniPlayer';
+import { GlobalSamvadCallWatcher } from './components/GlobalSamvadCallWatcher';
+import type { CallJoinRequest } from './components/SamvadCallsPanel';
 import { FreeSoundLibraryModal } from './components/FreeSoundLibraryModal';
 import { HomeFeed } from './components/HomeFeed';
 import { youtubeSectionItemToVideoItem } from './components/HomeYouTubeHub';
@@ -296,7 +298,11 @@ interface NavSnapshot {
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabId>(() => {
     try {
-      const tabParam = new URLSearchParams(window.location.search).get('tab');
+      const params = new URLSearchParams(window.location.search);
+      const tabParam = params.get('tab');
+      if (params.get('callCode') || params.get('callId') || tabParam === 'samvad') {
+        return 'samvad';
+      }
       if (tabParam === 'reminders') return 'reminders';
     } catch {
       // Ignore URL parse error
@@ -308,7 +314,32 @@ export default function App() {
   const [viewingChannelHandle, setViewingChannelHandle] = useState<string | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState('');
-  const [samvadSection, setSamvadSection] = useState<SamvadSectionId>('chats');
+  const [samvadSection, setSamvadSection] = useState<SamvadSectionId>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('callCode') || params.get('callId')) return 'calls';
+    } catch {
+      // Ignore URL parse error
+    }
+    return 'chats';
+  });
+  const [pendingSamvadJoinCall, setPendingSamvadJoinCall] = useState<CallJoinRequest | null>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const code = params.get('callCode')?.trim();
+      const cid = params.get('callId')?.trim();
+      if (code || cid) {
+        return {
+          seq: Date.now(),
+          ...(cid ? { callId: cid } : {}),
+          ...(code ? { roomCode: code } : {}),
+        };
+      }
+    } catch {
+      // Ignore URL parse error
+    }
+    return null;
+  });
   const [accountSidebarOpen, setAccountSidebarOpen] = useState(false);
   const [liveBannerAlert, setLiveBannerAlert] = useState<InAppBannerAlert | null>(null);
   const [isSteppingBack, setIsSteppingBack] = useState(false);
@@ -3553,6 +3584,7 @@ export default function App() {
             onSwitchToDarshanDhana={() => handleSelectTab('home')}
             activeSection={samvadSection}
             onSectionChange={setSamvadSection}
+            pendingJoinCall={pendingSamvadJoinCall}
             onToast={showToast}
           />
         ) : activeTab === 'wallpapers' ? (
@@ -3765,6 +3797,25 @@ export default function App() {
         onStopAndDone={handleCompleteReminder}
         onSnooze={handleSnoozeReminder}
         onMuteSound={handleMuteRingingSound}
+      />
+
+      {/* App-Wide Incoming DarshanSamvad Call Watcher (alerts even when user is on Home / Shorts / Songs) */}
+      <GlobalSamvadCallWatcher
+        active={activeTab !== 'samvad'}
+        myUid={effectiveAuthUser?.uid || ''}
+        myName={effectiveAuthUser?.displayName || 'Darshan Member'}
+        myEmail={effectiveAuthUser?.email || ''}
+        myPhoneHint={completedAuth?.phone || ''}
+        notificationsEnabled={notifEnabled}
+        onAcceptCall={(call) => {
+          setPendingSamvadJoinCall({
+            seq: Date.now(),
+            callId: call.id,
+            callType: call.callType,
+          });
+          setSamvadSection('calls');
+          handleSelectTab('samvad');
+        }}
       />
 
       {/* Unified Account, Profile ID, Dual Language & Notifications Sidebar Drawer */}

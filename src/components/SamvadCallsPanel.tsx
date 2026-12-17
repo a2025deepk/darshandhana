@@ -1,8 +1,8 @@
 import {
   Check,
   Clock,
-  LogIn,
   Maximize2,
+  MessageCircle,
   Mic,
   MicOff,
   Minimize2,
@@ -22,12 +22,14 @@ import {
   VideoOff,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAppLanguage } from '../context/LanguageContext';
 import { auth } from '../firebase';
 import { sendSystemNotification } from '../services/pushNotifications';
 import { SamvadContactItem } from '../types';
+import { getAppShareUrl } from '../utils/appShare';
 
 export interface SamvadCallCircleRef {
   id: string;
@@ -54,6 +56,7 @@ export interface SamvadCallSession {
   targetName?: string;
   targetPhone?: string;
   targetPhoneDigits?: string;
+  receiverOnline?: boolean;
   callType: 'audio' | 'video';
   hostUid: string;
   hostName: string;
@@ -72,6 +75,13 @@ export interface CallLaunchRequest {
   circleName: string;
   targetName?: string;
   targetPhone?: string;
+}
+
+export interface CallJoinRequest {
+  seq: number;
+  callId?: string;
+  roomCode?: string;
+  callType?: 'audio' | 'video';
 }
 
 interface SamvadCallHistoryItem {
@@ -110,6 +120,7 @@ interface SamvadCallsPanelProps {
   savedContacts?: SamvadContactItem[];
   notificationsEnabled: boolean;
   pendingLaunch: CallLaunchRequest | null;
+  pendingJoinCall?: CallJoinRequest | null;
   onSignIn: () => void;
   onOpenContacts?: () => void;
   onToast: (msg: string) => void;
@@ -117,6 +128,35 @@ interface SamvadCallsPanelProps {
 
 const CALL_HISTORY_KEY = 'darshandhana_samvad_call_history_v1';
 const MY_PHONE_STORAGE_KEY = 'darshandhana_samvad_my_phone_v1';
+const COMPLETED_AUTH_KEY = 'darshandhana_completed_auth_v1';
+
+interface StoredAccountIdentity {
+  uid: string;
+  name: string;
+  email: string;
+  phone?: string;
+}
+
+function loadCompletedAccountIdentity(): StoredAccountIdentity | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw =
+      window.localStorage.getItem(COMPLETED_AUTH_KEY) ||
+      window.sessionStorage.getItem(COMPLETED_AUTH_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as StoredAccountIdentity;
+      if (parsed?.uid && parsed?.email) return parsed;
+    }
+    const match = document.cookie.match(/(?:^|;\s*)dd_verified_profile=([^;]+)/);
+    if (match?.[1]) {
+      const parsed = JSON.parse(decodeURIComponent(match[1])) as StoredAccountIdentity;
+      if (parsed?.uid && parsed?.email) return parsed;
+    }
+  } catch {
+    // ignore storage restrictions
+  }
+  return null;
+}
 
 const ICE_SERVERS: RTCConfiguration = {
   iceServers: [
@@ -150,12 +190,23 @@ function loadMyStoredPhone(): { phone: string; digits: string } {
   if (typeof window === 'undefined') return { phone: '', digits: '' };
   try {
     const raw = window.localStorage.getItem(MY_PHONE_STORAGE_KEY);
-    if (!raw) return { phone: '', digits: '' };
-    const parsed = JSON.parse(raw) as { phone?: string; digits?: string };
-    return {
-      phone: typeof parsed?.phone === 'string' ? parsed.phone : '',
-      digits: typeof parsed?.digits === 'string' ? parsed.digits : '',
-    };
+    if (raw) {
+      const parsed = JSON.parse(raw) as { phone?: string; digits?: string };
+      if (typeof parsed?.phone === 'string' && parsed.phone.trim()) {
+        return {
+          phone: parsed.phone,
+          digits: typeof parsed?.digits === 'string' ? parsed.digits : parsed.phone.replace(/\D/g, ''),
+        };
+      }
+    }
+    const acct = loadCompletedAccountIdentity();
+    if (acct?.phone) {
+      const digits = acct.phone.replace(/\D/g, '');
+      if (digits.length >= 10) {
+        return { phone: acct.phone, digits };
+      }
+    }
+    return { phone: '', digits: '' };
   } catch {
     return { phone: '', digits: '' };
   }
@@ -233,6 +284,12 @@ async function buildAuthHeaders(): Promise<Record<string, string>> {
   } catch {
     // ignore
   }
+  const acct = loadCompletedAccountIdentity();
+  if (acct?.uid) {
+    headers['X-App-Account-Uid'] = acct.uid;
+    headers['X-App-Account-Name'] = acct.name || 'Darshan Member';
+    headers['X-App-Account-Email'] = acct.email || '';
+  }
   return headers;
 }
 
@@ -247,11 +304,19 @@ export function SamvadCallsPanel({
   savedContacts = [],
   notificationsEnabled,
   pendingLaunch,
+  pendingJoinCall,
   onSignIn,
   onOpenContacts,
   onToast,
 }: SamvadCallsPanelProps) {
   const { lang, t } = useAppLanguage();
+  const accountIdentity = useMemo(() => loadCompletedAccountIdentity(), []);
+  const effectiveUid = myUid || accountIdentity?.uid || '';
+  const effectiveName =
+    (myName && myName !== 'दर्शन मित्र' && myName !== 'Darshan Mitra' ? myName : '') ||
+    accountIdentity?.name ||
+    myName;
+  const canPlaceServerCalls = Boolean(isVerifiedMember || effectiveUid);
 
   const [activeCalls, setActiveCalls] = useState<SamvadCallSession[]>([]);
   const [currentCall, setCurrentCall] = useState<SamvadCallSession | null>(null);
@@ -283,6 +348,12 @@ export function SamvadCallsPanel({
   const [peerConnected, setPeerConnected] = useState(false);
   const [mediaNotice, setMediaNotice] = useState<string | null>(null);
   const [dismissedIncomingIds, setDismissedIncomingIds] = useState<string[]>([]);
+  const [callBridgePrompt, setCallBridgePrompt] = useState<{
+    targetName: string;
+    targetPhone: string;
+    callType: 'audio' | 'video';
+    reason: string;
+  } | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
   const pcRef = useRef<RTCPeerConnection | null>(null);
@@ -296,6 +367,7 @@ export function SamvadCallsPanel({
   const processedSignalIdsRef = useRef<Set<string>>(new Set());
   const announcedCallIdsRef = useRef<Set<string>>(new Set());
   const handledLaunchSeqRef = useRef<number>(0);
+  const handledJoinSeqRef = useRef<number>(0);
   const remotePeerUidRef = useRef<string>('');
   const callStartedAtMsRef = useRef<number>(0);
   const syncSeqRef = useRef<number>(0);
@@ -305,8 +377,8 @@ export function SamvadCallsPanel({
   onToastRef.current = onToast;
   const tRef = useRef(t);
   tRef.current = t;
-  const myUidRef = useRef(myUid);
-  myUidRef.current = myUid;
+  const myUidRef = useRef(effectiveUid);
+  myUidRef.current = effectiveUid;
   const notifEnabledRef = useRef(notificationsEnabled);
   notifEnabledRef.current = notificationsEnabled;
   const myPhoneDigitsRef = useRef(myPhoneDigits);
@@ -322,9 +394,9 @@ export function SamvadCallsPanel({
     }
   }, [circles, selectedCircleId]);
 
-  // Sync user's registered calling number from backend when signed in
+  // Sync user's registered calling number from backend or signup profile when signed in
   useEffect(() => {
-    if (!isVerifiedMember) return;
+    if (!canPlaceServerCalls) return;
     let active = true;
     void (async () => {
       try {
@@ -337,6 +409,16 @@ export function SamvadCallsPanel({
           setMyPhoneDigits(data.digits || '');
           setMyPhoneDraft(data.phone);
           saveMyStoredPhone(data.phone, data.digits || '');
+        } else if (accountIdentity?.phone) {
+          const digits = accountIdentity.phone.replace(/\D/g, '');
+          if (digits.length >= 10) {
+            saveMyStoredPhone(accountIdentity.phone, digits);
+            await fetch('/api/samvad/my-phone', {
+              method: 'POST',
+              headers,
+              body: JSON.stringify({ phone: accountIdentity.phone }),
+            }).catch(() => {});
+          }
         }
       } catch {
         // ignore offline
@@ -345,7 +427,7 @@ export function SamvadCallsPanel({
     return () => {
       active = false;
     };
-  }, [isVerifiedMember]);
+  }, [accountIdentity?.phone, canPlaceServerCalls]);
 
   const handleSaveMyPhone = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -361,7 +443,7 @@ export function SamvadCallsPanel({
       setMyPhoneDisplay(cleaned);
       setMyPhoneDigits(digits);
 
-      if (isVerifiedMember) {
+      if (canPlaceServerCalls) {
         const headers = await buildAuthHeaders();
         await fetch('/api/samvad/my-phone', {
           method: 'POST',
@@ -546,7 +628,7 @@ export function SamvadCallsPanel({
   const handleIncomingSignal = useCallback(
     async (sig: SignalPacket) => {
       const active = currentCallRef.current;
-      if (!active || sig.callId !== active.id || sig.fromUid === myUid) return;
+      if (!active || sig.callId !== active.id || sig.fromUid === effectiveUid) return;
       if (processedSignalIdsRef.current.has(sig.id)) return;
       processedSignalIdsRef.current.add(sig.id);
       if (sig.ts > lastSignalTsRef.current) {
@@ -577,18 +659,18 @@ export function SamvadCallsPanel({
         // ignore transient WebRTC state race
       }
     },
-    [initPeerConnection, myUid, sendSignalPacket]
+    [effectiveUid, initPeerConnection, sendSignalPacket]
   );
 
   // Trigger WebRTC offer when a 2nd participant picks up the direct call
   useEffect(() => {
-    if (!currentCall || !myUid) return;
-    const other = currentCall.participants.find((p) => p.uid !== myUid);
+    if (!currentCall || !effectiveUid) return;
+    const other = currentCall.participants.find((p) => p.uid !== effectiveUid);
     if (!other) return;
     if (remotePeerUidRef.current === other.uid && pcRef.current) return;
 
     remotePeerUidRef.current = other.uid;
-    const isCallerInitiator = myUid < other.uid || currentCall.hostUid === myUid;
+    const isCallerInitiator = effectiveUid < other.uid || currentCall.hostUid === effectiveUid;
     const pc = initPeerConnection(currentCall.id, other.uid);
 
     if (isCallerInitiator && pc.signalingState === 'stable') {
@@ -602,7 +684,7 @@ export function SamvadCallsPanel({
         }
       })();
     }
-  }, [currentCall, initPeerConnection, myUid, sendSignalPacket]);
+  }, [currentCall, effectiveUid, initPeerConnection, sendSignalPacket]);
 
   // Call duration timer
   useEffect(() => {
@@ -649,11 +731,23 @@ export function SamvadCallsPanel({
         wsRef.current = ws;
 
         ws.onopen = async () => {
-          if (isVerifiedMember) {
+          const phoneDigits = myPhoneDigitsRef.current;
+          if (canPlaceServerCalls) {
             try {
-              const token = await auth.currentUser?.getIdToken();
+              const token = isVerifiedMember ? await auth.currentUser?.getIdToken() : '';
               if (token && ws.readyState === WebSocket.OPEN) {
-                ws.send(JSON.stringify({ type: 'auth', token, handle: myHandle }));
+                ws.send(JSON.stringify({ type: 'auth', token, handle: myHandle, phoneDigits }));
+              } else if (effectiveUid && ws.readyState === WebSocket.OPEN) {
+                ws.send(
+                  JSON.stringify({
+                    type: 'auth',
+                    accountUid: effectiveUid,
+                    accountName: effectiveName,
+                    accountEmail: accountIdentity?.email || '',
+                    handle: myHandle,
+                    phoneDigits,
+                  })
+                );
               }
               if (
                 currentCallRef.current &&
@@ -665,6 +759,8 @@ export function SamvadCallsPanel({
             } catch {
               // ignore
             }
+          } else if (phoneDigits && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: 'presence:ping', phoneDigits }));
           }
         };
 
@@ -763,8 +859,17 @@ export function SamvadCallsPanel({
 
     void connectWs();
 
+    const pingTimer = window.setInterval(() => {
+      if (wsRef.current?.readyState === WebSocket.OPEN && myPhoneDigitsRef.current) {
+        wsRef.current.send(
+          JSON.stringify({ type: 'presence:ping', phoneDigits: myPhoneDigitsRef.current })
+        );
+      }
+    }, 10_000);
+
     return () => {
       closed = true;
+      window.clearInterval(pingTimer);
       if (reconnectTimer) window.clearTimeout(reconnectTimer);
       if (wsRef.current) {
         try {
@@ -775,7 +880,13 @@ export function SamvadCallsPanel({
         wsRef.current = null;
       }
     };
-  }, [isVerifiedMember, myHandle]);
+  }, [accountIdentity?.email, canPlaceServerCalls, effectiveName, effectiveUid, isVerifiedMember, myHandle]);
+
+  useEffect(() => {
+    if (myPhoneDigits && wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: 'presence:ping', phoneDigits: myPhoneDigits }));
+    }
+  }, [myPhoneDigits]);
 
   const currentCallId = currentCall?.id || '';
 
@@ -784,15 +895,22 @@ export function SamvadCallsPanel({
     const syncState = async () => {
       const reqSeq = ++syncSeqRef.current;
       try {
-        const headers = isVerifiedMember ? await buildAuthHeaders() : {};
+        const headers = canPlaceServerCalls ? await buildAuthHeaders() : {};
         const activeId =
           currentCallRef.current && !currentCallRef.current.id.startsWith('local-call-')
             ? currentCallRef.current.id
             : '';
-        const qs = activeId
-          ? `?callId=${encodeURIComponent(activeId)}&since=${lastSignalTsRef.current}`
-          : '';
-        const res = await fetch(`/api/samvad/calls/state${qs}`, { headers });
+        const params = new URLSearchParams();
+        if (activeId) {
+          params.set('callId', activeId);
+          params.set('since', String(lastSignalTsRef.current));
+        }
+        if (myPhoneDigitsRef.current) {
+          params.set('myPhone', myPhoneDigitsRef.current);
+        }
+        const qsStr = params.toString();
+        const qs = qsStr ? `?${qsStr}` : '';
+        const res = await fetch(`/api/samvad/calls/state${qs}`, { headers, cache: 'no-store' });
         if (!res.ok || reqSeq !== syncSeqRef.current) return;
         const data = (await res.json()) as {
           calls?: SamvadCallSession[];
@@ -832,13 +950,13 @@ export function SamvadCallsPanel({
     };
 
     void syncState();
-    const intervalMs = currentCallId && !currentCallId.startsWith('local-call-') ? 2000 : 7000;
+    const intervalMs = currentCallId && !currentCallId.startsWith('local-call-') ? 2000 : 3500;
     const timer = window.setInterval(() => {
       if (currentCallRef.current?.id.startsWith('local-call-')) return;
       void syncState();
     }, intervalMs);
     return () => window.clearInterval(timer);
-  }, [currentCallId, isVerifiedMember]);
+  }, [canPlaceServerCalls, currentCallId, myPhoneDigits]);
 
   const acquireUserMedia = useCallback(
     async (callType: 'audio' | 'video', facing: 'user' | 'environment' = 'user') => {
@@ -890,11 +1008,11 @@ export function SamvadCallsPanel({
         onToast(t('आपका अकाउंट प्रतिबंधित है।', 'Your account is suspended.'));
         return;
       }
-      if (!isVerifiedMember && !targetOpts?.targetPhone) {
+      if (!canPlaceServerCalls) {
         onToast(
           t(
-            'कॉपीराइट-फ्री ऑडियो/वीडियो कॉल के लिए Google Login करें।',
-            'Please sign in with Google to start an Audio/Video Call.'
+            'ऑडियो/वीडियो कॉल के लिए पहले Login / Sign Up पूरा करें।',
+            'Please complete Login / Sign Up to start an Audio/Video Call.'
           )
         );
         onSignIn();
@@ -903,57 +1021,6 @@ export function SamvadCallsPanel({
       if (busyStarting) return;
       setBusyStarting(true);
       try {
-        await acquireUserMedia(callType, facingMode);
-        const digits = targetOpts?.targetPhone
-          ? targetOpts.targetPhone.replace(/\D/g, '')
-          : undefined;
-
-        // Instant Direct Contact Call stage even when user hasn't signed into Google yet
-        if (!isVerifiedMember && targetOpts?.targetPhone) {
-          const now = Date.now();
-          const localSession: SamvadCallSession = {
-            id: `local-call-${now}`,
-            roomCode: String(Math.floor(100000 + Math.random() * 900000)),
-            circleId,
-            circleName: targetOpts.targetName || circleName,
-            targetName: targetOpts.targetName,
-            targetPhone: targetOpts.targetPhone,
-            targetPhoneDigits: digits,
-            callType,
-            hostUid: myUid || 'local_caller',
-            hostName: myName,
-            hostHandle: myHandle,
-            participants: [
-              {
-                uid: myUid || 'local_caller',
-                name: myName,
-                handle: myHandle,
-                joinedAtMs: now,
-                micMuted: false,
-                videoOff: callType === 'audio',
-              },
-            ],
-            status: 'ringing',
-            createdAtMs: now,
-            createdAtLabel: new Date().toLocaleTimeString('en-IN', {
-              hour: '2-digit',
-              minute: '2-digit',
-            }),
-            updatedAtMs: now,
-          };
-          callStartedAtMsRef.current = now;
-          setCurrentCall(localSession);
-          setCallMinimized(false);
-          playSyntheticRingBurst('ringing');
-          onToast(
-            t(
-              `${targetOpts.targetName || targetOpts.targetPhone} पर सीधी कॉल लग रही है...`,
-              `Calling ${targetOpts.targetName || targetOpts.targetPhone}...`
-            )
-          );
-          return;
-        }
-
         const headers = await buildAuthHeaders();
         const res = await fetch('/api/samvad/calls', {
           method: 'POST',
@@ -974,49 +1041,23 @@ export function SamvadCallsPanel({
         };
         if (!res.ok || !data.call) {
           if (targetOpts?.targetPhone) {
-            const now = Date.now();
-            const fallbackSession: SamvadCallSession = {
-              id: `local-call-${now}`,
-              roomCode: String(Math.floor(100000 + Math.random() * 900000)),
-              circleId,
-              circleName: targetOpts.targetName || circleName,
-              targetName: targetOpts.targetName,
+            setCallBridgePrompt({
+              targetName: targetOpts.targetName || targetOpts.targetPhone,
               targetPhone: targetOpts.targetPhone,
-              targetPhoneDigits: digits,
               callType,
-              hostUid: myUid || 'local_caller',
-              hostName: myName,
-              hostHandle: myHandle,
-              participants: [
-                {
-                  uid: myUid || 'local_caller',
-                  name: myName,
-                  handle: myHandle,
-                  joinedAtMs: now,
-                  micMuted: false,
-                  videoOff: callType === 'audio',
-                },
-              ],
-              status: 'ringing',
-              createdAtMs: now,
-              createdAtLabel: new Date().toLocaleTimeString('en-IN', {
-                hour: '2-digit',
-                minute: '2-digit',
-              }),
-              updatedAtMs: now,
-            };
-            syncSeqRef.current += 1;
-            missingSyncCountRef.current = 0;
-            callStartedAtMsRef.current = now;
-            setCurrentCall(fallbackSession);
-            setCallMinimized(false);
-            playSyntheticRingBurst('ringing');
+              reason:
+                data.error ||
+                t(
+                  'इन-ऐप लाइव कॉल सर्वर अभी कनेक्ट नहीं है — आप सीधे मोबाइल SIM कॉल या WhatsApp पर कॉल लिंक भेजकर बात कर सकते हैं।',
+                  'Live in-app call server is not connected on this link — use Direct SIM Call or send a 1-tap Call Invite on WhatsApp.'
+                ),
+            });
             return;
           }
-          stopLocalAndPeerMedia();
           onToast(data.error || t('कॉल शुरू नहीं हो सकी।', 'Could not start call.'));
           return;
         }
+        await acquireUserMedia(callType, facingMode);
         syncSeqRef.current += 1;
         missingSyncCountRef.current = 0;
         processedSignalIdsRef.current.clear();
@@ -1030,10 +1071,15 @@ export function SamvadCallsPanel({
         playSyntheticRingBurst('ringing');
         onToast(
           targetOpts?.targetPhone
-            ? t(
-                `${targetOpts.targetName || targetOpts.targetPhone} पर ${callType === 'video' ? 'वीडियो' : 'ऑडियो'} कॉल लग रही है...`,
-                `Calling ${targetOpts.targetName || targetOpts.targetPhone}...`
-              )
+            ? data.call.receiverOnline
+              ? t(
+                  `सामने वाले (${targetOpts.targetName || targetOpts.targetPhone}) का ऐप ऑनलाइन है — रिंग जा रही है!`,
+                  `${targetOpts.targetName || targetOpts.targetPhone} is online on DarshanSamvad — ringing now!`
+                )
+              : t(
+                  `${targetOpts.targetName || targetOpts.targetPhone} अभी ऐप पर ऑनलाइन नहीं जुड़े — ऐप खुलने का इंतज़ार करें या WhatsApp लिंक भेजें।`,
+                  `${targetOpts.targetName || targetOpts.targetPhone} isn't online on the app yet — wait or send a WhatsApp Call Link.`
+                )
             : t(
                 `${circleName} में ${callType === 'video' ? 'वीडियो' : 'ऑडियो'} कॉल शुरू हुई।`,
                 `${callType === 'video' ? 'Video' : 'Audio'} Call started for ${circleName}.`
@@ -1041,44 +1087,15 @@ export function SamvadCallsPanel({
         );
       } catch {
         if (targetOpts?.targetPhone) {
-          const now = Date.now();
-          const digits = targetOpts.targetPhone.replace(/\D/g, '');
-          const fallbackSession: SamvadCallSession = {
-            id: `local-call-${now}`,
-            roomCode: String(Math.floor(100000 + Math.random() * 900000)),
-            circleId,
-            circleName: targetOpts.targetName || circleName,
-            targetName: targetOpts.targetName,
+          setCallBridgePrompt({
+            targetName: targetOpts.targetName || targetOpts.targetPhone,
             targetPhone: targetOpts.targetPhone,
-            targetPhoneDigits: digits,
             callType,
-            hostUid: myUid || 'local_caller',
-            hostName: myName,
-            hostHandle: myHandle,
-            participants: [
-              {
-                uid: myUid || 'local_caller',
-                name: myName,
-                handle: myHandle,
-                joinedAtMs: now,
-                micMuted: false,
-                videoOff: callType === 'audio',
-              },
-            ],
-            status: 'ringing',
-            createdAtMs: now,
-            createdAtLabel: new Date().toLocaleTimeString('en-IN', {
-              hour: '2-digit',
-              minute: '2-digit',
-            }),
-            updatedAtMs: now,
-          };
-          syncSeqRef.current += 1;
-          missingSyncCountRef.current = 0;
-          callStartedAtMsRef.current = now;
-          setCurrentCall(fallbackSession);
-          setCallMinimized(false);
-          playSyntheticRingBurst('ringing');
+            reason: t(
+              'लाइव कॉल सर्वर से संपर्क नहीं हो पाया — सीधे SIM कॉल लगाएं या WhatsApp पर कॉल लिंक भेजें।',
+              'Could not reach live call server — use Direct SIM Call or share a Call Link on WhatsApp.'
+            ),
+          });
         } else {
           stopLocalAndPeerMedia();
           onToast(t('कॉल कनेक्ट नहीं हो सकी।', 'Unable to connect call.'));
@@ -1090,12 +1107,10 @@ export function SamvadCallsPanel({
     [
       acquireUserMedia,
       busyStarting,
+      canPlaceServerCalls,
       facingMode,
       isBannedUser,
-      isVerifiedMember,
       myHandle,
-      myName,
-      myUid,
       onSignIn,
       onToast,
       stopLocalAndPeerMedia,
@@ -1121,9 +1136,9 @@ export function SamvadCallsPanel({
   }, [pendingLaunch, handleStartCall]);
 
   const handleAcceptCall = useCallback(
-    async (callId: string, preferredType?: 'audio' | 'video') => {
+    async (callIdOrCode: { callId?: string; roomCode?: string }, preferredType?: 'audio' | 'video') => {
       if (isBannedUser) return;
-      if (!isVerifiedMember) {
+      if (!canPlaceServerCalls) {
         onSignIn();
         return;
       }
@@ -1135,7 +1150,8 @@ export function SamvadCallsPanel({
           method: 'POST',
           headers,
           body: JSON.stringify({
-            callId,
+            ...(callIdOrCode.callId ? { callId: callIdOrCode.callId } : {}),
+            ...(callIdOrCode.roomCode ? { roomCode: callIdOrCode.roomCode } : {}),
             handle: myHandle,
           }),
         });
@@ -1169,9 +1185,9 @@ export function SamvadCallsPanel({
     [
       acquireUserMedia,
       busyStarting,
+      canPlaceServerCalls,
       facingMode,
       isBannedUser,
-      isVerifiedMember,
       myHandle,
       onSignIn,
       onToast,
@@ -1179,12 +1195,27 @@ export function SamvadCallsPanel({
     ]
   );
 
+  // Auto-join when accepted from Global App Watcher OR opened via ?callCode=XXXXXX WhatsApp invite link
+  useEffect(() => {
+    if (!pendingJoinCall || pendingJoinCall.seq === handledJoinSeqRef.current) return;
+    if (!canPlaceServerCalls) return;
+    if (!pendingJoinCall.callId && !pendingJoinCall.roomCode) return;
+    handledJoinSeqRef.current = pendingJoinCall.seq;
+    void handleAcceptCall(
+      {
+        callId: pendingJoinCall.callId,
+        roomCode: pendingJoinCall.roomCode,
+      },
+      pendingJoinCall.callType
+    );
+  }, [canPlaceServerCalls, handleAcceptCall, pendingJoinCall]);
+
   const handleDeclineIncoming = useCallback(
     async (inc: SamvadCallSession) => {
       setDismissedIncomingIds((prev) => [...prev, inc.id]);
       recordHistory(inc, 'missed', 0);
       playSyntheticRingBurst('ended');
-      if (isVerifiedMember && !inc.id.startsWith('local-call-')) {
+      if (canPlaceServerCalls && !inc.id.startsWith('local-call-')) {
         try {
           const headers = await buildAuthHeaders();
           await fetch(`/api/samvad/calls/${encodeURIComponent(inc.id)}/decline`, {
@@ -1196,7 +1227,7 @@ export function SamvadCallsPanel({
         }
       }
     },
-    [isVerifiedMember, recordHistory]
+    [canPlaceServerCalls, recordHistory]
   );
 
   const handleEndCall = useCallback(async () => {
@@ -1209,7 +1240,7 @@ export function SamvadCallsPanel({
 
     recordHistory(
       active,
-      active.hostUid === myUid ? 'outgoing' : 'incoming',
+      active.hostUid === effectiveUid ? 'outgoing' : 'incoming',
       duration
     );
 
@@ -1219,7 +1250,7 @@ export function SamvadCallsPanel({
         await fetch(`/api/samvad/calls/${encodeURIComponent(active.id)}/leave`, {
           method: 'POST',
           headers,
-          body: JSON.stringify({ endForAll: active.hostUid === myUid }),
+          body: JSON.stringify({ endForAll: active.hostUid === effectiveUid }),
         });
       } catch {
         // ignore
@@ -1231,7 +1262,7 @@ export function SamvadCallsPanel({
         `Call ended (${formatDuration(duration)}).`
       )
     );
-  }, [elapsedSec, myUid, onToast, recordHistory, stopLocalAndPeerMedia, t]);
+  }, [elapsedSec, effectiveUid, onToast, recordHistory, stopLocalAndPeerMedia, t]);
 
   const toggleMic = () => {
     const next = !micMuted;
@@ -1324,7 +1355,11 @@ export function SamvadCallsPanel({
   const incomingCalls = useMemo(
     () =>
       activeCalls.filter((c) => {
-        if (c.id === currentCall?.id || c.hostUid === myUid || dismissedIncomingIds.includes(c.id)) {
+        if (
+          c.id === currentCall?.id ||
+          c.hostUid === effectiveUid ||
+          dismissedIncomingIds.includes(c.id)
+        ) {
           return false;
         }
         if (c.targetPhoneDigits) {
@@ -1332,8 +1367,37 @@ export function SamvadCallsPanel({
         }
         return true;
       }),
-    [activeCalls, currentCall?.id, dismissedIncomingIds, myPhoneDigits, myUid]
+    [activeCalls, currentCall?.id, dismissedIncomingIds, effectiveUid, myPhoneDigits]
   );
+
+  // Looping incoming ringtone every 2.4s + notification when incoming call banner is open
+  useEffect(() => {
+    if (currentCall || incomingCalls.length === 0) return;
+    const first = incomingCalls[0];
+    if (!announcedCallIdsRef.current.has(first.id)) {
+      announcedCallIdsRef.current.add(first.id);
+      if (notificationsEnabled) {
+        void sendSystemNotification({
+          title:
+            first.callType === 'video'
+              ? t('📹 DarshanSamvad वीडियो कॉल आ रही है', '📹 Incoming DarshanSamvad Video Call')
+              : t('📞 DarshanSamvad ऑडियो कॉल आ रही है', '📞 Incoming DarshanSamvad Audio Call'),
+          body: first.targetPhone ? `${first.hostName} → ${first.targetPhone}` : first.hostName,
+          tag: `samvad-call-${first.id}`,
+          source: 'samvad',
+        });
+      }
+    }
+    if (notificationsEnabled) {
+      playSyntheticRingBurst('incoming');
+    }
+    const timer = window.setInterval(() => {
+      if (notificationsEnabled) {
+        playSyntheticRingBurst('incoming');
+      }
+    }, 2400);
+    return () => window.clearInterval(timer);
+  }, [currentCall, incomingCalls, notificationsEnabled, t]);
 
   const filteredContacts = useMemo(() => {
     const q = contactFilter.trim().toLowerCase();
@@ -1352,11 +1416,45 @@ export function SamvadCallsPanel({
     [circles, selectedCircleId]
   );
 
-  const handleQuickDial = (mode: 'audio' | 'video') => {
+  const openWhatsAppCallInvite = useCallback(
+    (phoneDigitsOrDisplay: string, targetName: string, mode: 'audio' | 'video', roomCode?: string) => {
+      const digits = phoneDigitsOrDisplay.replace(/\D/g, '');
+      const waDigits = digits.length === 10 ? `91${digits}` : digits;
+      // When an active call room exists, share the live app host + ?callCode=XXXXXX so Phone 2 joins this exact call server in 1 tap
+      const joinUrl =
+        roomCode && typeof window !== 'undefined' && !window.location.hostname.includes('vercel.app')
+          ? `${window.location.origin}/?tab=samvad&callCode=${encodeURIComponent(roomCode)}`
+          : roomCode
+            ? `${getAppShareUrl()}?tab=samvad&callCode=${encodeURIComponent(roomCode)}`
+            : getAppShareUrl();
+      const msg = t(
+        `नमस्ते ${targetName}! मैं आपको DarshanSamvad पर ${mode === 'video' ? 'वीडियो' : 'ऑडियो'} कॉल कर रहा हूँ। कॉल Receive करने के लिए अभी यह लिंक खोलें:\n${joinUrl}`,
+        `Namaste ${targetName}! Calling you on DarshanSamvad (${mode === 'video' ? 'Video' : 'Audio'} Call). Open this link now to Receive:\n${joinUrl}`
+      );
+      const waUrl = waDigits
+        ? `https://wa.me/${waDigits}?text=${encodeURIComponent(msg)}`
+        : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+      const a = document.createElement('a');
+      a.href = waUrl;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.click();
+    },
+    [t]
+  );
+
+  const handleQuickDial = (mode: 'audio' | 'video' | 'sim') => {
     const cleaned = dialPhoneInput.replace(/[^\d+\s()-]/g, '').trim();
     const digits = cleaned.replace(/\D/g, '');
     if (digits.length < 7 || digits.length > 15) {
       onToast(t('कृपया 7–15 अंकों का सही मोबाइल नंबर डालें।', 'Please enter a valid 7–15 digit phone number.'));
+      return;
+    }
+    if (mode === 'sim') {
+      const telTarget = cleaned.replace(/[^\d+]/g, '');
+      const a = document.createElement('a');
+      a.href = `tel:${telTarget}`;
+      a.click();
       return;
     }
     const matched = savedContacts.find((c) => phoneDigitsMatch(c.phoneDigits, digits));
@@ -1368,7 +1466,7 @@ export function SamvadCallsPanel({
 
   const activePeerName = currentCall
     ? currentCall.targetName ||
-      currentCall.participants.find((p) => p.uid !== myUid)?.name ||
+      currentCall.participants.find((p) => p.uid !== effectiveUid)?.name ||
       currentCall.circleName
     : '';
 
@@ -1423,7 +1521,7 @@ export function SamvadCallsPanel({
                   </button>
                   <button
                     type="button"
-                    onClick={() => void handleAcceptCall(inc.id)}
+                    onClick={() => void handleAcceptCall({ callId: inc.id })}
                     className="min-h-[42px] px-3 rounded-full bg-emerald-400 hover:bg-emerald-300 text-[#064E3B] text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     {inc.callType === 'video' ? (
@@ -1500,12 +1598,22 @@ export function SamvadCallsPanel({
                     {currentCall.targetPhone}
                   </p>
                 )}
-                <p className="text-xs text-white/75 font-mono-num mt-0.5">
+                <p
+                  className={`text-xs font-mono-num mt-0.5 font-bold ${
+                    !peerConnected && currentCall.targetPhone && currentCall.receiverOnline === false
+                      ? 'text-amber-300'
+                      : 'text-emerald-200'
+                  }`}
+                >
                   {peerConnected
                     ? formatDuration(elapsedSec)
-                    : elapsedSec < 2
-                      ? t('कॉल लग रही है...', 'Calling...')
-                      : t('घंटी बज रही है...', 'Ringing...')}
+                    : currentCall.targetPhone && currentCall.receiverOnline === false
+                      ? t('सामने वाला अभी ऐप पर ऑनलाइन नहीं है', 'Recipient offline on app right now')
+                      : currentCall.targetPhone && currentCall.receiverOnline
+                        ? t('सामने वाले का मोबाइल ऑनलाइन — घंटी बज रही है!', 'Recipient online — Ringing!')
+                        : elapsedSec < 2
+                          ? t('कॉल लग रही है...', 'Calling...')
+                          : t('घंटी बज रही है...', 'Ringing...')}
                 </p>
               </div>
 
@@ -1529,23 +1637,63 @@ export function SamvadCallsPanel({
                     className={`w-full h-full object-cover ${peerConnected ? 'block' : 'hidden'}`}
                   />
                   {!peerConnected && (
-                    <div className="flex flex-col items-center justify-center text-center p-6 space-y-4">
+                    <div className="flex flex-col items-center justify-center text-center p-6 space-y-4 max-w-sm">
                       <div className="relative">
                         <span className="absolute -inset-3 rounded-full bg-emerald-400/25 animate-ping" />
                         <span className="relative w-24 h-24 rounded-full bg-gradient-to-br from-emerald-600 to-teal-900 flex items-center justify-center text-3xl font-black ring-4 ring-emerald-300/50 shadow-2xl">
                           {activePeerName.slice(0, 2).toUpperCase()}
                         </span>
                       </div>
-                      <div className="space-y-1">
+                      <div className="space-y-1.5">
                         <div className="font-display text-lg font-extrabold">
                           {activePeerName}
                         </div>
-                        <div className="text-xs text-emerald-200/90">
-                          {elapsedSec < 2
-                            ? t('वीडियो कॉल कनेक्ट हो रही है...', 'Connecting HD Video Call...')
-                            : t('सामने वाले का फ़ोन बज रहा है...', 'Ringing on recipient device...')}
+                        <div
+                          className={`text-xs font-bold px-3 py-1.5 rounded-xl border ${
+                            currentCall.targetPhone && currentCall.receiverOnline === false
+                              ? 'bg-amber-500/20 border-amber-300/40 text-amber-100'
+                              : 'bg-emerald-500/20 border-emerald-300/40 text-emerald-100'
+                          }`}
+                        >
+                          {currentCall.targetPhone && currentCall.receiverOnline === false
+                            ? t(
+                                'सामने वाला अभी इस ऐप लिंक पर ऑनलाइन नहीं है — घंटी जाने के लिए नीचे WhatsApp Call Link भेजें या SIM कॉल करें:',
+                                'Recipient is not open on this app link yet — send a 1-tap WhatsApp Call Link or use SIM Call:'
+                              )
+                            : currentCall.targetPhone && currentCall.receiverOnline
+                              ? t(
+                                  '✅ सामने वाले के फ़ोन पर Receive स्क्रीन भेज दी गई है!',
+                                  '✅ Ringing on recipient device right now!'
+                                )
+                              : t('वीडियो कॉल कनेक्ट हो रही है...', 'Ringing on recipient device...')}
                         </div>
                       </div>
+                      {currentCall.targetPhone && (
+                        <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openWhatsAppCallInvite(
+                                currentCall.targetPhone || '',
+                                activePeerName,
+                                currentCall.callType,
+                                currentCall.roomCode
+                              )
+                            }
+                            className="px-3.5 py-2 rounded-xl bg-[#25D366] hover:bg-[#1EBE5D] text-[#052E16] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow"
+                          >
+                            <MessageCircle className="w-4 h-4" />
+                            <span>{t('WhatsApp लिंक भेजें', 'WhatsApp Invite')}</span>
+                          </button>
+                          <a
+                            href={`tel:${currentCall.targetPhone.replace(/[^\d+]/g, '')}`}
+                            className="px-3.5 py-2 rounded-xl bg-white text-[#064E3B] text-xs font-extrabold inline-flex items-center gap-1.5 shadow"
+                          >
+                            <Smartphone className="w-4 h-4" />
+                            <span>{t('SIM कॉल', 'SIM Call')}</span>
+                          </a>
+                        </div>
+                      )}
                     </div>
                   )}
 
@@ -1578,20 +1726,79 @@ export function SamvadCallsPanel({
                       {activePeerName.slice(0, 2).toUpperCase()}
                     </span>
                   </div>
-                  <div className="space-y-1">
+                  <div className="space-y-1.5">
                     <div className="font-display text-xl font-black">{activePeerName}</div>
                     {currentCall.targetPhone && (
                       <div className="font-mono-num text-xs text-emerald-200/90">
                         {currentCall.targetPhone}
                       </div>
                     )}
-                    <div className="text-xs text-emerald-200 flex items-center justify-center gap-1.5 pt-1">
-                      <Volume2 className="w-4 h-4" />
-                      <span>
-                        {peerConnected
-                          ? t('HD वॉइस कॉल लाइव है', 'HD Voice Call Connected')
-                          : t('घंटी बज रही है...', 'Ringing...')}
+                    <div className="text-xs flex flex-col items-center justify-center gap-2.5 pt-1 max-w-xs">
+                      <span
+                        className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full font-bold ${
+                          peerConnected || currentCall.receiverOnline
+                            ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/40'
+                            : currentCall.targetPhone && currentCall.receiverOnline === false
+                              ? 'bg-amber-500/25 text-amber-200 border border-amber-300/50'
+                              : 'text-emerald-200'
+                        }`}
+                      >
+                        <Volume2 className="w-4 h-4 shrink-0" />
+                        <span>
+                          {peerConnected
+                            ? t('HD वॉइस कॉल लाइव है', 'HD Voice Call Connected')
+                            : currentCall.targetPhone && currentCall.receiverOnline
+                              ? t('✅ सामने वाले का मोबाइल ऑनलाइन है — रिंग जा रही है!', '✅ Online — Ringing inside DarshanSamvad!')
+                              : currentCall.targetPhone && currentCall.receiverOnline === false
+                                ? t('सामने वाला अभी ऐप पर ऑनलाइन नहीं जुड़ा है', 'Recipient not online on this app link yet')
+                                : t('इन-ऐप घंटी बज रही है...', 'Ringing inside DarshanSamvad...')}
+                        </span>
                       </span>
+                      {!peerConnected && currentCall.targetPhone && (
+                        <div
+                          className={`rounded-2xl px-3.5 py-2.5 text-[11px] leading-snug space-y-2.5 border ${
+                            currentCall.receiverOnline === false
+                              ? 'bg-amber-500/15 border-amber-300/40 text-amber-100'
+                              : 'bg-white/10 border-white/15 text-emerald-100'
+                          }`}
+                        >
+                          <p>
+                            {currentCall.receiverOnline === false
+                              ? t(
+                                  'दूसरे मोबाइल में घंटी बजने के लिए उसमें यही ऐप लिंक खुला होना ज़रूरी है। अभी 1-टैप WhatsApp लिंक भेजें या नॉर्मल SIM कॉल करें:',
+                                  'To ring inside the app, the other phone must open this same app link. Send a 1-tap WhatsApp join link or place a SIM Call:'
+                                )
+                              : t(
+                                  'अगर वे तुरंत कॉल न उठाएं तो आप WhatsApp Call Link या SIM Call भी कर सकते हैं:',
+                                  'You can also ping them via WhatsApp Call Link or direct SIM Call:'
+                                )}
+                          </p>
+                          <div className="flex items-center justify-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openWhatsAppCallInvite(
+                                  currentCall.targetPhone || '',
+                                  activePeerName,
+                                  currentCall.callType,
+                                  currentCall.roomCode
+                                )
+                              }
+                              className="px-3.5 py-2 rounded-xl bg-[#25D366] hover:bg-[#1EBE5D] text-[#052E16] text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer shadow"
+                            >
+                              <MessageCircle className="w-3.5 h-3.5" />
+                              <span>{t('WhatsApp लिंक भेजें', 'WhatsApp Invite')}</span>
+                            </button>
+                            <a
+                              href={`tel:${currentCall.targetPhone.replace(/[^\d+]/g, '')}`}
+                              className="px-3.5 py-2 rounded-xl bg-white text-[#064E3B] text-[11px] font-extrabold inline-flex items-center gap-1 shadow"
+                            >
+                              <Smartphone className="w-3.5 h-3.5" />
+                              <span>{t('SIM कॉल', 'SIM Call')}</span>
+                            </a>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -1678,6 +1885,77 @@ export function SamvadCallsPanel({
           </div>
         ))}
 
+      {/* CALL DELIVERY BRIDGE MODAL (When server signaling isn't reachable on static link) */}
+      {callBridgePrompt && (
+        <div
+          className="fixed inset-0 z-[9990] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setCallBridgePrompt(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-3xl bg-white border border-emerald-200 shadow-2xl p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <div className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-700">
+                  {t('कॉल डिलीवरी विकल्प', 'Direct Call Options')}
+                </div>
+                <h3 className="font-display text-lg font-black text-[#064E3B] mt-0.5">
+                  {callBridgePrompt.targetName}
+                </h3>
+                <p className="text-xs font-mono-num font-bold text-slate-600">
+                  {callBridgePrompt.targetPhone}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCallBridgePrompt(null)}
+                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center cursor-pointer"
+                aria-label={t('बंद करें', 'Close')}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="rounded-2xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-950 font-semibold leading-relaxed">
+              {callBridgePrompt.reason}
+            </div>
+
+            <div className="space-y-2.5">
+              <a
+                href={`tel:${callBridgePrompt.targetPhone.replace(/[^\d+]/g, '')}`}
+                onClick={() => setCallBridgePrompt(null)}
+                className="w-full min-h-[46px] px-4 py-2.5 rounded-2xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm"
+              >
+                <Smartphone className="w-4 h-4" />
+                <span>{t('📞 नॉर्मल SIM फ़ोन कॉल लगाएं', '📞 Direct Mobile SIM Call')}</span>
+              </a>
+
+              <button
+                type="button"
+                onClick={() => {
+                  openWhatsAppCallInvite(
+                    callBridgePrompt.targetPhone,
+                    callBridgePrompt.targetName,
+                    callBridgePrompt.callType
+                  );
+                  setCallBridgePrompt(null);
+                }}
+                className="w-full min-h-[46px] px-4 py-2.5 rounded-2xl bg-[#25D366] hover:bg-[#1EBE5D] text-[#052E16] text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <MessageCircle className="w-4 h-4" />
+                <span>
+                  {t(
+                    '📲 WhatsApp पर कॉल लिंक भेजें (Receive के लिए)',
+                    '📲 Send Call Join Link on WhatsApp'
+                  )}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* DEDICATED DIRECT CALLS TAB VIEW */}
       {visible && (
         <div className="space-y-4">
@@ -1699,64 +1977,73 @@ export function SamvadCallsPanel({
                 </h2>
                 <p className="text-xs text-[#334155] mt-0.5">
                   {t(
-                    'किसी भी सेव्ड कॉन्टैक्ट को दबाएं या सीधे मोबाइल नंबर डालकर तुरंत 1-टैप में ऑडियो या वीडियो कॉल लगाएं।',
-                    'Tap any saved contact or dial a mobile number directly for instant 1-tap Audio & Video calling.'
+                    'नंबर डालकर ऐप कॉल या सीधे नॉर्मल SIM कॉल लगाएं (इन-ऐप कॉल तभी बजेगी जब सामने वाले में भी DarshanDhana खुला हो)।',
+                    'Dial a number for In-App Call or Direct SIM Call (In-App calls ring when the recipient also has DarshanDhana open).'
                   )}
                 </p>
               </div>
-
-              {!isVerifiedMember && (
-                <button
-                  type="button"
-                  onClick={onSignIn}
-                  className="min-h-[40px] px-4 py-2 rounded-xl bg-[#064E3B] hover:bg-[#047857] text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
-                >
-                  <LogIn className="w-4 h-4 text-[#FDE047]" />
-                  <span>{t('Google Login करें', 'Google Sign In')}</span>
-                </button>
-              )}
             </div>
 
-            {/* Quick Mobile Number Dialer Row */}
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-              <div className="relative flex-1">
-                <PhoneCall className="w-4 h-4 text-emerald-700 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="tel"
-                  inputMode="tel"
-                  value={dialPhoneInput}
-                  onChange={(e) => setDialPhoneInput(e.target.value)}
-                  placeholder={t(
-                    'सीधे कॉल के लिए मोबाइल नंबर डालें (उदा. 9876543210)...',
-                    'Enter mobile number to call directly (e.g. 9876543210)...'
+            {/* Quick Mobile Number Dialer Row (Receiver Number) */}
+            <div className="space-y-2">
+              <div className="text-[11px] font-extrabold text-[#064E3B] flex items-center gap-1.5">
+                <PhoneOutgoing className="w-3.5 h-3.5 text-emerald-700" />
+                <span>
+                  {t(
+                    'जिसको कॉल करना है उसका मोबाइल नंबर डालें (Receiver Number):',
+                    'Enter Receiver Mobile Number to Call:'
                   )}
-                  className="w-full h-11 pl-9 pr-3 rounded-xl bg-white border border-emerald-300 text-xs font-mono-num font-bold text-[#0F172A]"
-                />
+                </span>
               </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  disabled={busyStarting || isBannedUser}
-                  onClick={() => handleQuickDial('audio')}
-                  className="flex-1 sm:flex-none h-11 px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Phone className="w-4 h-4" />
-                  <span>{t('ऑडियो कॉल', 'Audio Call')}</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={busyStarting || isBannedUser}
-                  onClick={() => handleQuickDial('video')}
-                  className="flex-1 sm:flex-none h-11 px-4 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] disabled:opacity-50 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Video className="w-4 h-4" />
-                  <span>{t('वीडियो कॉल', 'Video Call')}</span>
-                </button>
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                <div className="relative flex-1">
+                  <PhoneCall className="w-4 h-4 text-emerald-700 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="tel"
+                    inputMode="tel"
+                    value={dialPhoneInput}
+                    onChange={(e) => setDialPhoneInput(e.target.value)}
+                    placeholder={t(
+                      'कॉल करने के लिए नंबर डालें (उदा. 9876543210)...',
+                      'Enter number to call (e.g. 9876543210)...'
+                    )}
+                    className="w-full h-11 pl-9 pr-3 rounded-xl bg-white border border-emerald-300 text-xs font-mono-num font-bold text-[#0F172A]"
+                  />
+                </div>
+                <div className="grid grid-cols-3 sm:flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={busyStarting || isBannedUser}
+                    onClick={() => handleQuickDial('audio')}
+                    className="h-11 px-3 sm:px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Phone className="w-3.5 h-3.5" />
+                    <span>{t('ऑडियो', 'Audio')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyStarting || isBannedUser}
+                    onClick={() => handleQuickDial('video')}
+                    className="h-11 px-3 sm:px-4 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] disabled:opacity-50 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Video className="w-3.5 h-3.5" />
+                    <span>{t('वीडियो', 'Video')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyStarting}
+                    onClick={() => handleQuickDial('sim')}
+                    className="h-11 px-3 sm:px-4 rounded-xl bg-[#0F172A] hover:bg-[#1E293B] text-white text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Smartphone className="w-3.5 h-3.5 text-emerald-300" />
+                    <span>{t('SIM कॉल', 'SIM Call')}</span>
+                  </button>
+                </div>
               </div>
             </div>
 
-            {/* My Own Calling Number Sync Strip */}
-            <div className="pt-2 border-t border-emerald-200/80">
+            {/* My Own Calling Number Sync Strip (Clearly marked as Receiver Identity, not a second dialer) */}
+            <div className="pt-2.5 border-t border-emerald-200/80">
               {!editingMyPhone ? (
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <div className="flex items-center gap-2 text-[#064E3B] font-bold">
@@ -1764,12 +2051,12 @@ export function SamvadCallsPanel({
                     <span>
                       {myPhoneDisplay
                         ? t(
-                            `आपका इनकमिंग कॉल नंबर: ${myPhoneDisplay}`,
-                            `Your Incoming Call Number: ${myPhoneDisplay}`
+                            `आपका खुद का नंबर (जिस पर आपको कॉल आएगी): ${myPhoneDisplay}`,
+                            `Your Own Number (To Receive Calls Here): ${myPhoneDisplay}`
                           )
                         : t(
-                            'अपना मोबाइल नंबर जोड़ें ताकि कोई भी आपको सीधे कॉल कर सके',
-                            'Set your number so friends can call you directly here'
+                            'आपका खुद का नंबर सेव नहीं है (इनकमिंग कॉल पाने के लिए जोड़ें)',
+                            'Your own number not set (add once to receive incoming app calls)'
                           )}
                     </span>
                   </div>
@@ -1781,37 +2068,45 @@ export function SamvadCallsPanel({
                     }}
                     className="px-3 py-1 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-900 font-extrabold cursor-pointer"
                   >
-                    {myPhoneDisplay ? t('नंबर बदलें', 'Change') : t('+ नंबर सेट करें', '+ Set My Number')}
+                    {myPhoneDisplay ? t('बदलें', 'Edit My Number') : t('+ अपना नंबर जोड़ें', '+ Set My Own Number')}
                   </button>
                 </div>
               ) : (
                 <form
                   onSubmit={(e) => void handleSaveMyPhone(e)}
-                  className="flex flex-wrap items-center gap-2"
+                  className="space-y-1.5 rounded-2xl bg-emerald-50/70 border border-emerald-200 p-3"
                 >
-                  <input
-                    type="tel"
-                    inputMode="tel"
-                    value={myPhoneDraft}
-                    onChange={(e) => setMyPhoneDraft(e.target.value)}
-                    placeholder={t('अपना 10-अंकों का नंबर लिखें...', 'Enter your 10-digit number...')}
-                    className="flex-1 min-w-[180px] h-9 px-3 rounded-lg bg-white border border-emerald-300 text-xs font-mono-num font-bold text-[#0F172A]"
-                  />
-                  <button
-                    type="submit"
-                    disabled={savingMyPhone}
-                    className="h-9 px-3.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer"
-                  >
-                    <Check className="w-3.5 h-3.5" />
-                    <span>{t('सेव', 'Save')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setEditingMyPhone(false)}
-                    className="h-9 px-3 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-bold cursor-pointer"
-                  >
-                    {t('रद्द', 'Cancel')}
-                  </button>
+                  <div className="text-[11px] font-extrabold text-[#064E3B]">
+                    {t(
+                      'यह आपका खुद का नंबर है (ताकि कोई आपको कॉल करे तो यहाँ रिंग बजे — डायल करने के लिए ऊपर वाला बॉक्स है):',
+                      'Save YOUR OWN number here (so incoming calls ring on your screen — use the top box to dial others):'
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="tel"
+                      inputMode="tel"
+                      value={myPhoneDraft}
+                      onChange={(e) => setMyPhoneDraft(e.target.value)}
+                      placeholder={t('आपका अपना 10-अंकों का नंबर...', 'Your own 10-digit number...')}
+                      className="flex-1 min-w-[180px] h-9 px-3 rounded-lg bg-white border border-emerald-300 text-xs font-mono-num font-bold text-[#0F172A]"
+                    />
+                    <button
+                      type="submit"
+                      disabled={savingMyPhone}
+                      className="h-9 px-3.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer"
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                      <span>{t('सेव करें', 'Save')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditingMyPhone(false)}
+                      className="h-9 px-3 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-bold cursor-pointer"
+                    >
+                      {t('बंद करें', 'Cancel')}
+                    </button>
+                  </div>
                 </form>
               )}
             </div>

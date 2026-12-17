@@ -77,7 +77,7 @@ import {
   submitLocalSafetyReport,
 } from '../utils/samvadStaticFallback';
 import darshanDualAppLogo from '../assets/images/darshan_dual_app_logo_1797351566415.jpg';
-import { CallLaunchRequest, SamvadCallsPanel } from './SamvadCallsPanel';
+import { CallJoinRequest, CallLaunchRequest, SamvadCallsPanel } from './SamvadCallsPanel';
 import { SamvadContactsPanel } from './SamvadContactsPanel';
 import { SamvadRoyalCardsGallery } from './SamvadRoyalCardsGallery';
 import { SamvadUpdatesChannelsPanel } from './SamvadUpdatesChannelsPanel';
@@ -669,6 +669,7 @@ interface DarshanSamvadViewProps {
   onSwitchToDarshanDhana?: () => void;
   activeSection?: SamvadSectionId;
   onSectionChange?: (section: SamvadSectionId) => void;
+  pendingJoinCall?: CallJoinRequest | null;
 }
 
 export function DarshanSamvadView({
@@ -679,6 +680,7 @@ export function DarshanSamvadView({
   onSwitchToDarshanDhana,
   activeSection,
   onSectionChange,
+  pendingJoinCall,
 }: DarshanSamvadViewProps) {
   const { lang, setLang, t } = useAppLanguage();
 
@@ -4578,6 +4580,7 @@ export function DarshanSamvadView({
         savedContacts={savedContacts}
         notificationsEnabled={notificationsEnabled}
         pendingLaunch={pendingCallLaunch}
+        pendingJoinCall={pendingJoinCall}
         onSignIn={onSignIn}
         onOpenContacts={() => selectSection('contacts')}
         onToast={onToast}
