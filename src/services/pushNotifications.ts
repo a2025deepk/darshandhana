@@ -154,7 +154,6 @@ export interface SystemNotificationPayload {
   force?: boolean;
   requireInteraction?: boolean;
   vibrate?: number[];
-  reminderId?: string;
   source?: 'darshandhana' | 'samvad';
   silentInApp?: boolean;
 }
@@ -220,15 +219,8 @@ export async function sendSystemNotification(
     requireInteraction: Boolean(payload.requireInteraction),
     vibrate: payload.vibrate ?? [160, 80, 160],
     silent: false,
-    data: { url: payload.url || '/', reminderId: payload.reminderId || '' },
+    data: { url: payload.url || '/' },
   };
-
-  if (payload.reminderId) {
-    notifOptions.actions = [
-      { action: 'done', title: 'Done ✓' },
-      { action: 'snooze', title: 'Snooze 5 min' },
-    ];
-  }
 
   if (safeImage) {
     notifOptions.image = safeImage;
@@ -266,30 +258,5 @@ export async function sendSystemNotification(
     return true;
   } catch {
     return true;
-  }
-}
-
-export async function syncRemindersWithServiceWorker(
-  reminders: Array<{
-    id: string;
-    title: string;
-    warningMessage: string;
-    enabled: boolean;
-    notifyOutside: boolean;
-    triggerAtMs: number;
-  }>
-): Promise<void> {
-  if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
-  try {
-    const reg = await registerNotificationServiceWorker();
-    const target = reg?.active || navigator.serviceWorker.controller;
-    if (target) {
-      target.postMessage({
-        type: 'SYNC_REMINDERS',
-        reminders,
-      });
-    }
-  } catch {
-    // Ignore SW sync errors
   }
 }

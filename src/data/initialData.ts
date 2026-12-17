@@ -49,7 +49,6 @@ export const VIDEO_CATEGORIES = [
   'All',
   'Kids Zone (4-12)',
   'Jharkhand Shops',
-  'Smart Reminder',
   'Score Update',
   'Pitch & Predictions',
   'Match Schedule',

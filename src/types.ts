@@ -1,16 +1,6 @@
-export type TabId = 'home' | 'samvad' | 'shorts' | 'songs' | 'news' | 'kids' | 'wallpapers' | 'reminders' | 'create' | 'shop' | 'profile' | 'owner';
+export type TabId = 'home' | 'samvad' | 'shorts' | 'songs' | 'news' | 'kids' | 'wallpapers' | 'create' | 'shop' | 'profile' | 'owner';
 
-export type SamvadSectionId = 'chats' | 'contacts' | 'updates' | 'moments' | 'cards' | 'rooms' | 'notes' | 'locked';
-
-export interface SamvadContactItem {
-  id: string;
-  name: string;
-  phone: string;
-  phoneDigits: string;
-  avatarColor: string;
-  createdAtMs: number;
-  updatedAtMs: number;
-}
+export type SamvadSectionId = 'chats' | 'updates' | 'moments' | 'cards' | 'rooms' | 'notes' | 'locked';
 
 export type SongMood =
   | 'trending'
@@ -305,24 +295,6 @@ export interface ShopAdItem {
   updatedAtMs: number;
 }
 
-export type SmartReminderRepeat = 'once' | 'daily' | 'weekly';
 
-export interface SmartReminderItem {
-  id: string;
-  title: string;
-  category: 'Dawai' | 'Meeting' | 'Pani Peena' | 'Exercise' | 'Bill / Payment' | 'Study' | 'Custom';
-  date: string; // YYYY-MM-DD
-  time: string; // HH:MM
-  repeat: SmartReminderRepeat;
-  warningMessage: string;
-  alarmEnabled: boolean;
-  notificationEnabled: boolean;
-  voiceAlertEnabled: boolean;
-  enabled: boolean;
-  completed: boolean;
-  lastTriggeredKey?: string;
-  createdAtMs: number;
-  updatedAtMs: number;
-}
 
 

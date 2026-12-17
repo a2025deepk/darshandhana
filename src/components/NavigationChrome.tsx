@@ -1,6 +1,5 @@
 import {
   Baby,
-  BellRing,
   BookmarkCheck,
   Bot,
   Clapperboard,
@@ -17,7 +16,6 @@ import {
   ShoppingBag,
   Sparkles,
   User,
-  UserPlus,
 } from 'lucide-react';
 import darshanDualAppLogo from '../assets/images/darshan_dual_app_logo_1797351566415.jpg';
 import { useAppLanguage } from '../context/LanguageContext';
@@ -46,7 +44,6 @@ const HOME_NAV_ITEMS: Array<{
   { id: 'shorts', hiLabel: 'शॉर्ट्स', enLabel: 'Shorts', icon: Clapperboard },
   { id: 'songs', hiLabel: 'गीत', enLabel: 'Songs', icon: Music },
   { id: 'news', hiLabel: 'न्यूज़', enLabel: 'News', icon: Newspaper },
-  { id: 'reminders', hiLabel: 'रिमाइंडर', enLabel: 'Reminders', icon: BellRing },
   { id: 'wallpapers', hiLabel: 'वॉलपेपर', enLabel: 'Wallpapers', icon: ImageIcon },
   { id: 'create', hiLabel: 'बनाएं', enLabel: 'Create', icon: Plus },
   { id: 'shop', hiLabel: 'दुकान', enLabel: 'Shop', icon: ShoppingBag },
@@ -61,7 +58,6 @@ const SAMVAD_NAV_ITEMS: Array<{
 }> = [
   { id: 'home', hiLabel: '1 · होम', enLabel: '1 · Home', icon: Home },
   { id: 'chats', hiLabel: '2 · चैट्स', enLabel: '2 · Chats', icon: MessageCircleHeart },
-  { id: 'contacts', hiLabel: 'कॉन्टैक्ट्स', enLabel: 'Contacts', icon: UserPlus },
   { id: 'updates', hiLabel: 'अपडेट्स', enLabel: 'Updates', icon: Megaphone },
   { id: 'moments', hiLabel: 'मोमेंट्स', enLabel: 'Moments', icon: Sparkles },
   { id: 'cards', hiLabel: 'कार्ड्स', enLabel: 'Cards', icon: Crown },

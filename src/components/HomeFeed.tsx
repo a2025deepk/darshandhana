@@ -22,7 +22,6 @@ import {
   LocalAd,
   NewsArticle,
   ShopAdItem,
-  SmartReminderItem,
   VideoItem,
   YouTubeSectionId,
   YouTubeSectionItem,
@@ -33,7 +32,6 @@ import { AllHomeExtrasShowcase, WallpapersView } from './WallpapersView';
 import { AllDocKidsShowcase, DocumentaryView } from './DocumentaryKidsView';
 import { AllCricketLiveShowcase, CricketCenterView } from './CricketCenterView';
 import { AllJharkhandShopsShowcase } from './ShopView';
-import { AllSmartRemindersShowcase } from './SmartReminderView';
 import { AllDiscoverNewsShowcase } from './NewsView';
 import { AllKidsZoneShowcase, KidsSubSection } from './KidsZoneView';
 
@@ -75,8 +73,6 @@ interface HomeFeedProps {
   onDeleteVideo?: (videoId: string) => void;
   shopAds?: ShopAdItem[];
   onOpenShopSection?: () => void;
-  reminders?: SmartReminderItem[];
-  onOpenReminders?: () => void;
   discoverNews?: NewsArticle[];
   discoverNewsUpdatedAt?: string;
   onOpenNewsTab?: () => void;
@@ -115,8 +111,6 @@ export function HomeFeed({
   onDeleteVideo,
   shopAds = [],
   onOpenShopSection,
-  reminders = [],
-  onOpenReminders,
   discoverNews = [],
   discoverNewsUpdatedAt = 'Live',
   onOpenNewsTab,
@@ -692,7 +686,7 @@ export function HomeFeed({
         </div>
       ) : (
         <>
-          {/* Inside Home -> All, showcase Age-Locked Kids Zone (4-12 Years), Live Discover News, Smart Reminders, Jharkhand Shop Ads, Live Cricket, Documentary, Wallpapers & Motivational Quotes */}
+          {/* Inside Home -> All, showcase Age-Locked Kids Zone (4-12 Years), Live Discover News, Jharkhand Shop Ads, Live Cricket, Documentary, Wallpapers & Motivational Quotes */}
           {selectedCategory === 'All' && (
             <>
               <AllKidsZoneShowcase
@@ -705,12 +699,6 @@ export function HomeFeed({
                 updatedAt={discoverNewsUpdatedAt}
                 onOpenNewsTab={() => (onOpenNewsTab ? onOpenNewsTab() : onSelectCategory('All'))}
                 onToast={onToast}
-              />
-              <AllSmartRemindersShowcase
-                reminders={reminders}
-                onOpenReminders={() =>
-                  onOpenReminders ? onOpenReminders() : onSelectCategory('Smart Reminder')
-                }
               />
               <AllJharkhandShopsShowcase
                 shopAds={shopAds}

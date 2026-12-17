@@ -1,6 +1,5 @@
 import {
   Baby,
-  BellRing,
   BookOpen,
   ChevronLeft,
   ChevronRight,
@@ -24,7 +23,7 @@ export type AdvantageActionTarget =
   | { type: 'kids'; sub: KidsSubSection }
   | {
       type: 'tab';
-      tab: 'samvad' | 'news' | 'reminders' | 'shop' | 'songs' | 'wallpapers' | 'shorts';
+      tab: 'samvad' | 'news' | 'shop' | 'songs' | 'wallpapers' | 'shorts';
     }
   | { type: 'category'; category: string };
 
@@ -100,26 +99,6 @@ const ADVANTAGE_SLIDES: AdvantageSlide[] = [
     accentBg: 'bg-emerald-200 text-[#064E3B]',
     icon: Newspaper,
     action: { type: 'tab', tab: 'news' },
-  },
-  {
-    id: 'smart-reminder',
-    tag: {
-      hi: 'स्मार्ट अलार्म और अलर्ट · ऐप के बाहर भी नोटिफिकेशन',
-      en: 'Smart Alarm & Alerts · Outside-App Notifications',
-    },
-    headline: {
-      hi: 'दवाई, मीटिंग और पानी का Smart Reminder — समय होते ही बजेगा अलार्म!',
-      en: 'Smart Reminder for Medicine, Meetings & Water — Automatic Alarms!',
-    },
-    advantageText: {
-      hi: 'तारीख और समय सेट करें, रोज़ या हर हफ्ते रिपीट चुनें — टाइम आते ही चेतावनी मैसेज, नोटिफिकेशन और अलार्म अपने-आप बजेगा।',
-      en: 'Set date, time, and daily/weekly repeat — get instant warning messages, voice alerts, and alarms right on time.',
-    },
-    ctaLabel: { hi: 'रिमाइंडर सेट करें', en: 'Set Reminder' },
-    gradientClass: 'from-[#7C3AED] via-[#6366F1] to-[#2563EB]',
-    accentBg: 'bg-indigo-200 text-[#312E81]',
-    icon: BellRing,
-    action: { type: 'tab', tab: 'reminders' },
   },
   {
     id: 'jharkhand-shops',
@@ -241,16 +220,6 @@ const MARQUEE_FEATURES: MarqueeFeatureItem[] = [
     colorClass: 'bg-[#10B981] text-white',
     icon: Newspaper,
     action: { type: 'tab', tab: 'news' },
-  },
-  {
-    id: 'm-reminder',
-    label: {
-      hi: 'स्मार्ट रिमाइंडर और अलार्म (दवाई, मीटिंग · ऐप के बाहर अलर्ट)',
-      en: 'Smart Reminder & Alarm (Medicine, Meetings · Outside-App Alerts)',
-    },
-    colorClass: 'bg-[#7C3AED] text-white',
-    icon: BellRing,
-    action: { type: 'tab', tab: 'reminders' },
   },
   {
     id: 'm-shop',

@@ -332,8 +332,8 @@ export function AppAccountSidebar({
                       '✓ Mobile-safe In-App live notification banners & chime are active for both apps.'
                     )
                 : t(
-                    'नोटिफिकेशन अभी बंद हैं। दोनों ऐप्स के नए मैसेज, मोमेंट्स और रिमाइंडर पाने के लिए ऊपर से ON करें।',
-                    'Notifications are muted. Switch ON above to get live alerts for Chats, Moments & Reminders.'
+                    'नोटिफिकेशन अभी बंद हैं। दोनों ऐप्स के नए मैसेज, मोमेंट्स और अपडेट्स पाने के लिए ऊपर से ON करें।',
+                    'Notifications are muted. Switch ON above to get live alerts for Chats, Moments & Updates.'
                   )}
             </p>
 
