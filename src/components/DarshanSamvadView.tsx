@@ -6,6 +6,8 @@ import {
   Bell,
   BellOff,
   BookmarkCheck,
+  Check,
+  CheckCheck,
   CheckCircle2,
   Copy,
   Crown,
@@ -18,7 +20,9 @@ import {
   LogIn,
   Megaphone,
   MessageCircleHeart,
+  MessageSquarePlus,
   Mic,
+  Phone,
   Pin,
   Plus,
   Reply,
@@ -33,8 +37,10 @@ import {
   Timer,
   Trash2,
   Unlock,
+  UserPlus,
   UserX,
   Users,
+  Video,
   Volume2,
   X,
 } from 'lucide-react';
@@ -130,10 +136,27 @@ export interface SamvadCircle {
   hostHandle: string;
   hostUid?: string;
   isPrivate: boolean;
+  isDirect?: boolean;
+  participantUids?: string[];
+  participantPhones?: string[];
+  participantNames?: Record<string, string>;
   joinCode?: string;
   memberCount: number;
   accentColor: string;
   createdAtMs: number;
+}
+
+export interface SamvadContact {
+  id: string;
+  ownerUid: string;
+  name: string;
+  phone: string;
+  phoneDigits: string;
+  about?: string;
+  avatarColor: string;
+  linkedUid?: string;
+  createdAtMs: number;
+  updatedAtMs: number;
 }
 
 export interface SamvadPollOption {
@@ -150,9 +173,10 @@ export interface SamvadMessage {
   authorUid: string;
   authorEmail?: string;
   text: string;
-  mediaType: 'text' | 'photo' | 'audio' | 'poll';
+  mediaType: 'text' | 'photo' | 'audio' | 'video' | 'poll';
   mediaUrl?: string;
   originalFileName?: string;
+  fileSizeBytes?: number;
   pollQuestion?: string;
   pollOptions?: SamvadPollOption[];
   replyToId?: string;
@@ -272,6 +296,63 @@ const CIRCLE_TOPICS: Array<{ value: string; hi: string; en: string }> = [
   { value: 'Local News & Help', hi: 'लोकल समाचार व मदद', en: 'Local News & Help' },
 ];
 
+const SAMVAD_CONTACTS_KEY_PREFIX = 'darshandhana_samvad_contacts_v1_';
+const COMPLETED_AUTH_STORAGE_KEY = 'darshandhana_completed_auth_v1';
+
+function normalizeSamvadPhone(raw: string): string {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (digits.length > 10 && digits.startsWith('91')) return digits.slice(-10);
+  if (digits.length > 10 && digits.startsWith('0')) return digits.slice(-10);
+  return digits;
+}
+
+function formatChatTimeShort(ms: number): string {
+  if (!ms) return '';
+  const d = new Date(ms);
+  const now = new Date();
+  const isToday =
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate();
+  if (isToday) {
+    return d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
+  }
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  const isYesterday =
+    d.getFullYear() === yesterday.getFullYear() &&
+    d.getMonth() === yesterday.getMonth() &&
+    d.getDate() === yesterday.getDate();
+  if (isYesterday) return 'Yesterday';
+  return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'numeric', year: '2-digit' });
+}
+
+function formatFileSizeShort(bytes?: number): string {
+  if (!bytes || bytes <= 0) return '';
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function loadCachedSamvadContacts(uid: string): SamvadContact[] {
+  if (typeof window === 'undefined' || !uid) return [];
+  try {
+    const raw = window.localStorage.getItem(`${SAMVAD_CONTACTS_KEY_PREFIX}${uid}`);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? (parsed as SamvadContact[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveCachedSamvadContacts(uid: string, list: SamvadContact[]): void {
+  if (typeof window === 'undefined' || !uid) return;
+  try {
+    window.localStorage.setItem(`${SAMVAD_CONTACTS_KEY_PREFIX}${uid}`, JSON.stringify(list));
+  } catch {
+    // ignore
+  }
+}
+
 async function getFirebaseAuthHeaders(
   extra?: Record<string, string>,
   forceRefresh = false
@@ -287,7 +368,16 @@ async function getFirebaseAuthHeaders(
       }
     }
   } catch {
-    // Token retrieval failed; server will return 401 on protected routes
+    // Token retrieval failed; server checks app-account UID header/cookie as fallback
+  }
+  try {
+    const rawAcc = window.localStorage.getItem(COMPLETED_AUTH_STORAGE_KEY);
+    if (rawAcc) {
+      const parsed = JSON.parse(rawAcc) as { uid?: string };
+      if (parsed?.uid) headers['X-App-Account-Uid'] = parsed.uid;
+    }
+  } catch {
+    // ignore
   }
   return headers;
 }
@@ -587,16 +677,32 @@ function compressPhotoFile(file: File): Promise<string> {
   });
 }
 
-async function uploadVoiceBlobToServer(msgId: string, blob: Blob): Promise<string> {
-  const res = await fetch(`/api/published-videos/${encodeURIComponent(msgId)}/media`, {
+async function uploadSamvadMediaToServer(
+  msgId: string,
+  blob: Blob,
+  fileName?: string
+): Promise<string> {
+  const headers = await getFirebaseAuthHeaders({
+    'Content-Type': blob.type || 'application/octet-stream',
+    ...(fileName ? { 'X-File-Name': encodeURIComponent(fileName) } : {}),
+  });
+  const res = await fetch(`/api/samvad/media/${encodeURIComponent(msgId)}`, {
     method: 'POST',
-    headers: { 'Content-Type': blob.type || 'audio/webm' },
+    headers,
     body: blob,
   });
-  if (!res.ok) throw new Error('Voice upload failed');
-  const data = (await res.json()) as { videoUrl?: string };
-  if (!data.videoUrl) throw new Error('Missing audio url');
-  return data.videoUrl;
+  if (isBackendRouteMissing(res)) {
+    throw new Error('BACKEND_ROUTE_MISSING');
+  }
+  const data = (await res.json()) as { ok?: boolean; mediaUrl?: string; error?: string; reason?: string };
+  if (!res.ok || !data.mediaUrl) {
+    throw new Error(data.reason || data.error || 'Media upload failed');
+  }
+  return data.mediaUrl;
+}
+
+async function uploadVoiceBlobToServer(msgId: string, blob: Blob): Promise<string> {
+  return uploadSamvadMediaToServer(msgId, blob, 'voice-note.webm');
 }
 
 function speakMessage(text: string, lang: 'hi' | 'en'): void {
@@ -654,9 +760,11 @@ export function DarshanSamvadView({
   const [activeCircleId, setActiveCircleId] = useState<string>('circle-jharkhand-jobs');
   const [mobileChatOpen, setMobileChatOpen] = useState(false);
 
-  // Chats Tab Search, Filters, Favorites, Unread, Locked Chats (PIN) & Personal Saved Notes
+  // Chats Tab Search, Filters, Contacts, Favorites, Unread, Locked Chats (PIN) & Personal Saved Notes
   const [chatSearch, setChatSearch] = useState('');
-  const [chatFilter, setChatFilter] = useState<'all' | 'unread' | 'favorites' | 'groups' | 'locked'>('all');
+  const [chatFilter, setChatFilter] = useState<
+    'all' | 'unread' | 'contacts' | 'favorites' | 'groups' | 'locked'
+  >('all');
   const [favoriteChatIds, setFavoriteChatIds] = useState<string[]>(() => {
     if (typeof window === 'undefined') return [];
     try {
@@ -989,10 +1097,23 @@ export function DarshanSamvadView({
   const [draftPhotoName, setDraftPhotoName] = useState('');
   const [draftAudioBlob, setDraftAudioBlob] = useState<Blob | null>(null);
   const [draftAudioPreview, setDraftAudioPreview] = useState('');
+  const [draftVideoFile, setDraftVideoFile] = useState<File | null>(null);
+  const [draftVideoPreview, setDraftVideoPreview] = useState('');
+  const [draftVideoName, setDraftVideoName] = useState('');
+  const [draftVideoSize, setDraftVideoSize] = useState(0);
   const [isRecordingVoice, setIsRecordingVoice] = useState(false);
   const [voiceSec, setVoiceSec] = useState(0);
   const [expiresInHours, setExpiresInHours] = useState<0 | 1 | 24>(0);
   const [replyingTo, setReplyingTo] = useState<SamvadMessage | null>(null);
+
+  // Saved Normal Contacts & 1-on-1 Direct Contact Chat Modal State
+  const [contacts, setContacts] = useState<SamvadContact[]>([]);
+  const [contactModalOpen, setContactModalOpen] = useState(false);
+  const [contactNameDraft, setContactNameDraft] = useState('');
+  const [contactPhoneDraft, setContactPhoneDraft] = useState('');
+  const [contactAboutDraft, setContactAboutDraft] = useState('');
+  const [contactError, setContactError] = useState<string | null>(null);
+  const [savingContact, setSavingContact] = useState(false);
 
   const [pollQuestion, setPollQuestion] = useState('');
   const [pollOpt1, setPollOpt1] = useState('');
@@ -1037,6 +1158,7 @@ export function DarshanSamvadView({
   const [reportSubmitting, setReportSubmitting] = useState(false);
 
   const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const videoInputRef = useRef<HTMLInputElement | null>(null);
   const momentPhotoInputRef = useRef<HTMLInputElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const voiceChunksRef = useRef<Blob[]>([]);
@@ -1063,8 +1185,23 @@ export function DarshanSamvadView({
   const isBannedUser = Boolean(activeBanBanner);
 
   const getCircleName = useCallback(
-    (c: SamvadCircle) => SAMVAD_CIRCLE_I18N[c.id]?.name[lang] ?? c.name,
-    [lang]
+    (c: SamvadCircle) => {
+      if (c.isDirect) {
+        if (c.participantNames) {
+          const otherEntry = Object.entries(c.participantNames).find(([k]) => k !== myUid);
+          if (c.hostUid !== myUid) {
+            const hostNameEntry = c.hostUid ? c.participantNames[c.hostUid] : c.hostName;
+            return hostNameEntry || otherEntry?.[1] || c.hostName || c.name;
+          }
+          if (otherEntry?.[1]) {
+            return c.name || otherEntry[1];
+          }
+        }
+        return c.hostUid !== myUid ? c.hostName || c.name : c.name;
+      }
+      return SAMVAD_CIRCLE_I18N[c.id]?.name[lang] ?? c.name;
+    },
+    [lang, myUid]
   );
   const getCircleTopic = useCallback(
     (c: SamvadCircle) => SAMVAD_CIRCLE_I18N[c.id]?.topic[lang] ?? c.topic,
@@ -1093,6 +1230,32 @@ export function DarshanSamvadView({
     [lang]
   );
 
+  const reloadContacts = useCallback(async () => {
+    if (!myUid) {
+      setContacts([]);
+      return;
+    }
+    const localList = loadCachedSamvadContacts(myUid);
+    if (localList.length > 0) setContacts(localList);
+    try {
+      const headers = await getFirebaseAuthHeaders();
+      const res = await fetch('/api/samvad/contacts', { cache: 'no-store', headers });
+      if (isBackendRouteMissing(res)) return;
+      if (!res.ok) return;
+      const data = (await res.json()) as { contacts?: SamvadContact[] };
+      if (Array.isArray(data.contacts)) {
+        const merged = [...data.contacts];
+        localList.forEach((lc) => {
+          if (!merged.some((sc) => sc.phoneDigits === lc.phoneDigits)) merged.push(lc);
+        });
+        setContacts(merged);
+        saveCachedSamvadContacts(myUid, merged);
+      }
+    } catch {
+      // keep cached contacts
+    }
+  }, [myUid]);
+
   const reloadState = useCallback(async () => {
     try {
       const serverData = await fetchSamvadState(joinedCodes);
@@ -1114,10 +1277,60 @@ export function DarshanSamvadView({
 
   useEffect(() => {
     void reloadState();
-    const onSync = () => void reloadState();
+    void reloadContacts();
+    const onSync = () => {
+      void reloadState();
+      void reloadContacts();
+    };
     window.addEventListener(SAMVAD_SYNC_EVENT, onSync);
     return () => window.removeEventListener(SAMVAD_SYNC_EVENT, onSync);
-  }, [reloadState, authUser?.uid]);
+  }, [reloadState, reloadContacts, authUser?.uid]);
+
+  // Real-time WebSocket subscription for instant multi-user chat & video delivery
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('WebSocket' in window)) return;
+    let ws: WebSocket | null = null;
+    let closedByCleanup = false;
+    let retryTimer: number | null = null;
+    let retryDelay = 2000;
+
+    const connect = () => {
+      if (closedByCleanup) return;
+      try {
+        const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        ws = new WebSocket(`${proto}//${window.location.host}/ws/samvad-chat`);
+        ws.onopen = () => {
+          retryDelay = 2000;
+        };
+        ws.onmessage = () => {
+          void reloadState();
+        };
+        ws.onerror = () => {
+          // handled on close
+        };
+        ws.onclose = () => {
+          if (closedByCleanup) return;
+          retryTimer = window.setTimeout(() => {
+            retryDelay = Math.min(30000, retryDelay * 1.6);
+            connect();
+          }, retryDelay);
+        };
+      } catch {
+        // ignore static environment without WebSocket server
+      }
+    };
+
+    connect();
+    return () => {
+      closedByCleanup = true;
+      if (retryTimer) window.clearTimeout(retryTimer);
+      try {
+        ws?.close();
+      } catch {
+        // ignore
+      }
+    };
+  }, [reloadState]);
 
   useEffect(() => {
     if (loading) return;
@@ -1171,8 +1384,9 @@ export function DarshanSamvadView({
     return () => {
       if (voiceTimerRef.current) window.clearInterval(voiceTimerRef.current);
       if (draftAudioPreview.startsWith('blob:')) URL.revokeObjectURL(draftAudioPreview);
+      if (draftVideoPreview.startsWith('blob:')) URL.revokeObjectURL(draftVideoPreview);
     };
-  }, [draftAudioPreview]);
+  }, [draftAudioPreview, draftVideoPreview]);
 
   const visibleCircles = state.circles;
 
@@ -1498,6 +1712,11 @@ export function DarshanSamvadView({
     }
     try {
       const compressed = await compressPhotoFile(file);
+      if (draftVideoPreview.startsWith('blob:')) URL.revokeObjectURL(draftVideoPreview);
+      setDraftVideoFile(null);
+      setDraftVideoPreview('');
+      setDraftVideoName('');
+      setDraftVideoSize(0);
       setDraftPhotoUrl(compressed);
       setDraftPhotoName(file.name);
       setComposerMode('text');
@@ -1505,6 +1724,230 @@ export function DarshanSamvadView({
       onToast(t('फोटो लोड नहीं हो पाई।', 'Could not read photo file.'));
     }
     e.target.value = '';
+  };
+
+  const handlePickChatVideo = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!requireVerifiedAccount()) {
+      e.target.value = '';
+      return;
+    }
+    setCopyrightReject(null);
+    if (!file.type.startsWith('video/')) {
+      onToast(
+        t('सिर्फ ओरिजिनल वीडियो फाइल (MP4/WebM/MOV) चुनें।', 'Please select a valid video file (MP4/WebM/MOV).')
+      );
+      e.target.value = '';
+      return;
+    }
+    if (file.size > 90 * 1024 * 1024) {
+      onToast(
+        t('वीडियो साइज 90 MB से कम रखें ताकि तेजी से भेजा जा सके।', 'Keep video size under 90 MB for fast sending.')
+      );
+      e.target.value = '';
+      return;
+    }
+    const audit = await inspectFileForCopyright(file);
+    if (!audit.allowed) {
+      recordBlockedCopyrightAttempt({
+        source: 'channel_update',
+        channelHandle: activeCircle?.name || 'DarshanSamvad',
+        fileName: file.name,
+        snippet: file.name,
+        reason: audit.reason,
+      });
+      setCopyrightReject({ banner: audit.banner, reason: audit.reason });
+      onToast(COPYRIGHT_REJECT_BANNER);
+      e.target.value = '';
+      return;
+    }
+    if (draftVideoPreview.startsWith('blob:')) URL.revokeObjectURL(draftVideoPreview);
+    setDraftPhotoUrl('');
+    setDraftPhotoName('');
+    setDraftAudioBlob(null);
+    if (draftAudioPreview.startsWith('blob:')) URL.revokeObjectURL(draftAudioPreview);
+    setDraftAudioPreview('');
+    setDraftVideoFile(file);
+    setDraftVideoPreview(URL.createObjectURL(file));
+    setDraftVideoName(file.name);
+    setDraftVideoSize(file.size);
+    setComposerMode('text');
+    e.target.value = '';
+  };
+
+  const handleOpenDirectContactChat = async (contact: SamvadContact) => {
+    if (!requireVerifiedAccount()) {
+      onSignIn();
+      return;
+    }
+    const digits = contact.phoneDigits || normalizeSamvadPhone(contact.phone);
+    const localExisting = state.circles.find(
+      (c) =>
+        c.isDirect &&
+        (c.participantPhones?.includes(digits) || c.topic === contact.phone)
+    );
+    if (localExisting) {
+      setActiveCircleId(localExisting.id);
+      markCircleRead(localExisting.id);
+      setMobileChatOpen(true);
+      return;
+    }
+
+    try {
+      const headers = await getFirebaseAuthHeaders({ 'Content-Type': 'application/json' });
+      const res = await fetch('/api/samvad/direct-chats/open', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          contactId: contact.id,
+          contactName: contact.name,
+          contactPhone: contact.phone,
+        }),
+      });
+      let dmCircle: SamvadCircle | undefined;
+      if (isBackendRouteMissing(res)) {
+        dmCircle = {
+          id: `dm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          name: contact.name,
+          topic: contact.phone,
+          description: `Direct Chat · ${contact.phone}`,
+          hostName: myName,
+          hostHandle: myHandle,
+          hostUid: myUid,
+          isPrivate: true,
+          isDirect: true,
+          participantUids: [myUid, ...(contact.linkedUid ? [contact.linkedUid] : [])],
+          participantPhones: [digits],
+          participantNames: { [myUid]: myName, [digits]: contact.name },
+          memberCount: 2,
+          accentColor: contact.avatarColor || '#059669',
+          createdAtMs: Date.now(),
+        };
+      } else {
+        const data = (await res.json()) as { ok?: boolean; circle?: SamvadCircle; error?: string };
+        if (!res.ok || !data.ok || !data.circle) {
+          onToast(data.error || t('चैट खुल नहीं पाई।', 'Could not open contact chat.'));
+          return;
+        }
+        dmCircle = data.circle;
+      }
+
+      setState((prev) => {
+        const next = {
+          ...prev,
+          circles: [dmCircle!, ...prev.circles.filter((c) => c.id !== dmCircle!.id)],
+        };
+        saveCachedSamvadState(next);
+        return next;
+      });
+      setActiveCircleId(dmCircle.id);
+      markCircleRead(dmCircle.id);
+      setMobileChatOpen(true);
+      emitSamvadSync();
+    } catch {
+      onToast(t('नेटवर्क त्रुटि: चैट खुल नहीं पाई।', 'Network error opening chat.'));
+    }
+  };
+
+  const handleSaveContact = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setContactError(null);
+    if (!requireVerifiedAccount()) {
+      onSignIn();
+      return;
+    }
+    const name = contactNameDraft.trim().slice(0, 60);
+    const phone = contactPhoneDraft.trim().slice(0, 24);
+    const about = contactAboutDraft.trim().slice(0, 120);
+    const digits = normalizeSamvadPhone(phone);
+
+    if (!name) {
+      setContactError(t('कॉन्टैक्ट का नाम लिखें।', 'Please enter contact name.'));
+      return;
+    }
+    if (digits.length < 6) {
+      setContactError(t('सही मोबाइल नंबर डालें (6–10 अंक)।', 'Enter a valid mobile number (6–10 digits).'));
+      return;
+    }
+
+    const illegalAudit = auditSamvadSafety([name, about]);
+    if (!illegalAudit.safe) {
+      setContactError(illegalAudit.reason);
+      return;
+    }
+    const copyAudit = auditUploadForCopyright({ textParts: [name, about] });
+    if (!copyAudit.allowed) {
+      setContactError(copyAudit.reason);
+      return;
+    }
+
+    setSavingContact(true);
+    try {
+      const headers = await getFirebaseAuthHeaders({ 'Content-Type': 'application/json' });
+      const res = await fetch('/api/samvad/contacts', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ name, phone, about }),
+      });
+
+      let savedContact: SamvadContact | undefined;
+      if (isBackendRouteMissing(res)) {
+        const now = Date.now();
+        const palette = ['#059669', '#0F766E', '#BE123C', '#2563EB', '#7C3AED', '#D97706'];
+        savedContact = {
+          id: `ct-${now}-${Math.random().toString(36).slice(2, 6)}`,
+          ownerUid: myUid,
+          name,
+          phone,
+          phoneDigits: digits,
+          about: about || undefined,
+          avatarColor: palette[contacts.length % palette.length],
+          createdAtMs: now,
+          updatedAtMs: now,
+        };
+      } else {
+        const data = (await res.json()) as { ok?: boolean; contact?: SamvadContact; error?: string };
+        if (!res.ok || !data.ok || !data.contact) {
+          setContactError(data.error || t('कॉन्टैक्ट सेव नहीं हो पाया।', 'Could not save contact.'));
+          return;
+        }
+        savedContact = data.contact;
+      }
+
+      const nextContacts = [
+        savedContact,
+        ...contacts.filter((c) => c.phoneDigits !== savedContact!.phoneDigits && c.id !== savedContact!.id),
+      ];
+      setContacts(nextContacts);
+      saveCachedSamvadContacts(myUid, nextContacts);
+      setContactModalOpen(false);
+      setContactNameDraft('');
+      setContactPhoneDraft('');
+      setContactAboutDraft('');
+      onToast(t(`"${savedContact.name}" कॉन्टैक्ट सेव हो गया!`, `Contact "${savedContact.name}" saved!`));
+      await handleOpenDirectContactChat(savedContact);
+    } catch {
+      setContactError(t('नेटवर्क त्रुटि: कॉन्टैक्ट सेव नहीं हो पाया।', 'Network error saving contact.'));
+    } finally {
+      setSavingContact(false);
+    }
+  };
+
+  const handleDeleteContact = async (contact: SamvadContact) => {
+    const next = contacts.filter((c) => c.id !== contact.id);
+    setContacts(next);
+    if (myUid) saveCachedSamvadContacts(myUid, next);
+    try {
+      const headers = await getFirebaseAuthHeaders();
+      await fetch(`/api/samvad/contacts/${encodeURIComponent(contact.id)}`, {
+        method: 'DELETE',
+        headers,
+      });
+    } catch {
+      // keep optimistic deletion
+    }
+    onToast(t('कॉन्टैक्ट डिलीट कर दिया गया।', 'Contact removed.'));
   };
 
   const handleSendMessage = async (e: React.FormEvent) => {
@@ -1538,11 +1981,11 @@ export function DarshanSamvadView({
         );
         return;
       }
-    } else if (!cleanText && !draftPhotoUrl && !draftAudioBlob) {
+    } else if (!cleanText && !draftPhotoUrl && !draftAudioBlob && !draftVideoFile) {
       setMsgNotice(
         t(
-          'अपना ओरिजिनल मैसेज लिखें, वॉइस नोट रिकॉर्ड करें या ओरिजिनल फोटो चुनें।',
-          'Type an original message, record a voice note, or attach an original photo.'
+          'अपना ओरिजिनल मैसेज लिखें, वीडियो चुनें, वॉइस नोट रिकॉर्ड करें या फोटो चुनें।',
+          'Type an original message, attach a video, record a voice note, or attach a photo.'
         )
       );
       return;
@@ -1552,7 +1995,7 @@ export function DarshanSamvadView({
       ? `${pollQuestion} ${pollOpts.map((o) => o.label).join(' ')}`
       : cleanText;
 
-    const illegalCheck = auditSamvadSafety([combinedText, draftPhotoName]);
+    const illegalCheck = auditSamvadSafety([combinedText, draftPhotoName, draftVideoName]);
     if (!illegalCheck.safe) {
       setCopyrightReject({ banner: illegalCheck.banner, reason: illegalCheck.reason });
       onToast(illegalCheck.banner);
@@ -1572,13 +2015,13 @@ export function DarshanSamvadView({
 
     const audit = auditUploadForCopyright({
       textParts: isPoll ? [pollQuestion, ...pollOpts.map((o) => o.label)] : [cleanText],
-      fileName: draftPhotoName,
+      fileName: draftVideoName || draftPhotoName,
     });
     if (!audit.allowed) {
       recordBlockedCopyrightAttempt({
         source: 'channel_update',
         channelHandle: activeCircle.name,
-        fileName: draftPhotoName || undefined,
+        fileName: draftVideoName || draftPhotoName || undefined,
         snippet: (isPoll ? pollQuestion : cleanText).slice(0, 90),
         reason: audit.reason,
       });
@@ -1592,12 +2035,45 @@ export function DarshanSamvadView({
       const msgId = `sm-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
       let mediaType: SamvadMessage['mediaType'] = isPoll ? 'poll' : 'text';
       let mediaUrl = '';
+      let attachedFileName = draftPhotoName;
+      let attachedFileSize: number | undefined;
 
-      if (!isPoll && draftPhotoUrl) {
+      if (!isPoll && draftVideoFile) {
+        mediaType = 'video';
+        attachedFileName = draftVideoName || draftVideoFile.name;
+        attachedFileSize = draftVideoSize || draftVideoFile.size;
+        try {
+          mediaUrl = await uploadSamvadMediaToServer(msgId, draftVideoFile, attachedFileName);
+        } catch (uploadErr) {
+          if (
+            uploadErr instanceof Error &&
+            uploadErr.message !== 'BACKEND_ROUTE_MISSING' &&
+            !uploadErr.message.includes('Failed to fetch')
+          ) {
+            setCopyrightReject({
+              banner: COPYRIGHT_REJECT_BANNER,
+              reason: uploadErr.message,
+            });
+            setSendingMsg(false);
+            return;
+          }
+          if (draftVideoFile.size <= 3 * 1024 * 1024) {
+            mediaUrl = await new Promise<string>((resolve) => {
+              const reader = new FileReader();
+              reader.onload = () => resolve(String(reader.result || ''));
+              reader.onerror = () => resolve('');
+              reader.readAsDataURL(draftVideoFile);
+            });
+          } else {
+            mediaUrl = draftVideoPreview;
+          }
+        }
+      } else if (!isPoll && draftPhotoUrl) {
         mediaType = 'photo';
         mediaUrl = draftPhotoUrl;
       } else if (!isPoll && draftAudioBlob) {
         mediaType = 'audio';
+        attachedFileSize = draftAudioBlob.size;
         try {
           mediaUrl = await uploadVoiceBlobToServer(msgId, draftAudioBlob);
         } catch {
@@ -1621,7 +2097,8 @@ export function DarshanSamvadView({
           text: isPoll ? pollQuestion.trim() : cleanText,
           mediaType,
           mediaUrl,
-          originalFileName: draftPhotoName,
+          originalFileName: attachedFileName,
+          fileSizeBytes: attachedFileSize,
           pollQuestion: isPoll ? pollQuestion.trim() : undefined,
           pollOptions: isPoll ? pollOpts : undefined,
           replyToId: replyingTo?.id,
@@ -1645,7 +2122,8 @@ export function DarshanSamvadView({
           text: isPoll ? pollQuestion.trim() : cleanText,
           mediaType,
           mediaUrl: mediaUrl || undefined,
-          originalFileName: draftPhotoName || undefined,
+          originalFileName: attachedFileName || undefined,
+          fileSizeBytes: attachedFileSize,
           pollQuestion: isPoll ? pollQuestion.trim() : undefined,
           pollOptions: isPoll
             ? pollOpts.map((o, idx) => ({ id: `opt-${idx + 1}`, label: o.label, votes: 0 }))
@@ -1659,7 +2137,10 @@ export function DarshanSamvadView({
           pinned: false,
           reportCount: 0,
           reactions: { heart: 0, like: 0, fire: 0, namaste: 0 },
-          status: activeCircle.isPrivate || isAdminUser ? 'approved' : 'pending',
+          status:
+            activeCircle.isDirect || activeCircle.isPrivate || isAdminUser
+              ? 'approved'
+              : 'pending',
           createdAt: formatSamvadTimestamp(now),
           createdAtMs: now,
         };
@@ -1690,13 +2171,24 @@ export function DarshanSamvadView({
       }
 
       setState((prev) => {
-        const next = { ...prev, messages: [...prev.messages, savedMessage!] };
+        const next = {
+          ...prev,
+          messages: [
+            ...prev.messages.filter((m) => m.id !== savedMessage!.id),
+            savedMessage!,
+          ],
+        };
         saveCachedSamvadState(next);
         return next;
       });
       setDraftText('');
       setDraftPhotoUrl('');
       setDraftPhotoName('');
+      setDraftVideoFile(null);
+      if (draftVideoPreview.startsWith('blob:')) URL.revokeObjectURL(draftVideoPreview);
+      setDraftVideoPreview('');
+      setDraftVideoName('');
+      setDraftVideoSize(0);
       setDraftAudioBlob(null);
       if (draftAudioPreview.startsWith('blob:')) URL.revokeObjectURL(draftAudioPreview);
       setDraftAudioPreview('');
@@ -1718,9 +2210,11 @@ export function DarshanSamvadView({
         onToast(t('एडमिन अप्रूवल के लिए भेज दिया गया!', 'Sent for Admin approval!'));
       } else {
         onToast(
-          activeCircle.isPrivate
-            ? t('प्राइवेट रूम में मैसेज भेज दिया गया!', 'Message sent to Private Room!')
-            : t('मैसेज लाइव हो गया!', 'Message is now live!')
+          activeCircle.isDirect
+            ? t('मैसेज भेज दिया गया ✓✓', 'Message sent ✓✓')
+            : activeCircle.isPrivate
+              ? t('प्राइवेट रूम में मैसेज भेज दिया गया!', 'Message sent to Private Room!')
+              : t('मैसेज लाइव हो गया!', 'Message is now live!')
         );
       }
     } catch {
@@ -2734,31 +3228,50 @@ export function DarshanSamvadView({
           </section>
         ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-          {/* LEFT COLUMN: Circles Directory & Secret Room Join */}
+          {/* LEFT COLUMN: WhatsApp-style Copyright-Free Chats & Contacts Directory */}
           <aside
-            className={`lg:col-span-4 rounded-3xl bg-[#FFF5F7]/95 border border-[#FECDD3] p-4 space-y-4 ${
+            className={`relative lg:col-span-4 rounded-3xl bg-[#FFF5F7]/95 border border-[#FECDD3] p-4 pb-20 space-y-3.5 ${
               mobileChatOpen ? 'hidden lg:block' : 'block'
             }`}
           >
             <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display text-base font-extrabold text-[#4C0519]">
-                {t(`सर्किल्स और रूम्स (${visibleCircles.length})`, `Circles & Rooms (${visibleCircles.length})`)}
+              <h2 className="font-display text-lg font-extrabold text-[#4C0519]">
+                {t('चैट्स और कॉन्टैक्ट्स', 'Chats')}
               </h2>
-              <button
-                type="button"
-                disabled={isBannedUser}
-                onClick={() => {
-                  if (!isVerifiedMember) {
-                    onSignIn();
-                    return;
-                  }
-                  setCreateCircleOpen((v) => !v);
-                }}
-                className="min-h-[40px] px-3 py-1.5 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] disabled:opacity-50 text-white text-xs font-extrabold flex items-center gap-1 whitespace-nowrap cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>{t('नया सर्किल', 'New Circle')}</span>
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={isBannedUser}
+                  onClick={() => {
+                    if (!isVerifiedMember) {
+                      onSignIn();
+                      return;
+                    }
+                    setContactError(null);
+                    setContactModalOpen(true);
+                  }}
+                  className="min-h-[38px] px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-xs font-extrabold flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>{t('कॉन्टैक्ट सेव', 'Save Contact')}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isBannedUser}
+                  onClick={() => {
+                    if (!isVerifiedMember) {
+                      onSignIn();
+                      return;
+                    }
+                    setCreateCircleOpen((v) => !v);
+                  }}
+                  className="min-h-[38px] px-2.5 py-1.5 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] disabled:opacity-50 text-white text-xs font-extrabold flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                  title={t('नया ग्रुप या सीक्रेट रूम बनाएं', 'Create Group or Secret Room')}
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>{t('ग्रुप', 'Group')}</span>
+                </button>
+              </div>
             </div>
 
             {/* Join Private 6-Digit Secret Room */}
@@ -2772,13 +3285,13 @@ export function DarshanSamvadView({
                   value={joinCodeInput}
                   onChange={(e) => setJoinCodeInput(e.target.value.replace(/\D/g, ''))}
                   placeholder={t('6-अंकों का सीक्रेट रूम कोड', '6-Digit Secret Room Code')}
-                  className="w-full h-11 pl-9 pr-3 rounded-xl bg-white border border-[#FDA4AF] text-xs font-mono-num text-[#4C0519]"
+                  className="w-full h-10 pl-9 pr-3 rounded-xl bg-white border border-[#FDA4AF] text-xs font-mono-num text-[#4C0519]"
                 />
               </div>
               <button
                 type="submit"
                 disabled={isBannedUser}
-                className="h-11 px-3.5 rounded-xl bg-[#4C0519] hover:bg-[#881337] disabled:opacity-50 text-white text-xs font-extrabold whitespace-nowrap cursor-pointer"
+                className="h-10 px-3.5 rounded-xl bg-[#4C0519] hover:bg-[#881337] disabled:opacity-50 text-white text-xs font-extrabold whitespace-nowrap cursor-pointer"
               >
                 {t('जुड़ें', 'Join')}
               </button>
@@ -2792,7 +3305,7 @@ export function DarshanSamvadView({
               >
                 <div className="flex items-center justify-between">
                   <span className="font-display text-xs font-extrabold text-[#4C0519]">
-                    {t('नया सर्किल या प्राइवेट सीक्रेट रूम बनाएं', 'Create New Circle or Private Secret Room')}
+                    {t('नया ग्रुप या प्राइवेट सीक्रेट रूम बनाएं', 'Create New Group or Secret Room')}
                   </span>
                   <button
                     type="button"
@@ -2808,7 +3321,7 @@ export function DarshanSamvadView({
                   required
                   value={newCircleName}
                   onChange={(e) => setNewCircleName(e.target.value)}
-                  placeholder={t('सर्किल / रूम का नाम (जैसे राँची परिवार)', 'Circle / Room name (e.g. Ranchi Family)')}
+                  placeholder={t('ग्रुप / रूम का नाम (जैसे राँची परिवार)', 'Group / Room name (e.g. Ranchi Family)')}
                   className="w-full h-10 px-3 rounded-xl bg-[#FFF5F7] border border-[#FDA4AF] text-xs text-[#4C0519]"
                 />
 
@@ -2872,33 +3385,33 @@ export function DarshanSamvadView({
                 >
                   {newCirclePrivate
                     ? t('प्राइवेट सीक्रेट रूम बनाएं', 'Create Private Secret Room')
-                    : t('पब्लिक सर्किल बनाएं', 'Create Public Circle')}
+                    : t('ग्रुप बनाएं', 'Create Group')}
                 </button>
               </form>
             )}
 
-            {/* Search Chats Input */}
+            {/* Search Chats & Contacts Input */}
             <div className="relative">
-              <Search className="w-4 h-4 text-[#9F1239] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-4 h-4 text-[#9F1239] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={chatSearch}
                 onChange={(e) => setChatSearch(e.target.value)}
-                placeholder={t('चैट्स, ग्रुप या मैसेज खोजें...', 'Search chats, rooms or messages...')}
-                className="w-full h-11 pl-9 pr-8 rounded-xl bg-white border border-[#FDA4AF] text-xs text-[#4C0519] focus:outline-none focus:border-[#E11D48]"
+                placeholder={t('नाम, नंबर या चैट खोजें...', 'Search contacts, chats or messages...')}
+                className="w-full h-11 pl-10 pr-8 rounded-full bg-white border border-[#FDA4AF] text-xs text-[#4C0519] focus:outline-none focus:border-emerald-600"
               />
               {chatSearch && (
                 <button
                   type="button"
                   onClick={() => setChatSearch('')}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg flex items-center justify-center text-[#881337] cursor-pointer"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full flex items-center justify-center text-[#881337] cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
               )}
             </div>
 
-            {/* Messenger Filter Tabs: All / Unread / Favorites / Groups / Locked Chats */}
+            {/* Clean Messenger Filter Chips */}
             {(() => {
               const getUnreadCount = (circleId: string) => {
                 const lastRead = lastReadMap[circleId] || 0;
@@ -2913,9 +3426,10 @@ export function DarshanSamvadView({
               const totalUnreadChats = visibleCircles.filter(
                 (c) => !lockedChatIds.includes(c.id) && getUnreadCount(c.id) > 0
               ).length;
+              const groupCirclesCount = visibleCircles.filter((c) => !c.isDirect).length;
 
               const filterOptions: {
-                id: 'all' | 'unread' | 'favorites' | 'groups' | 'locked';
+                id: 'all' | 'unread' | 'contacts' | 'favorites' | 'groups' | 'locked';
                 label: string;
               }[] = [
                 { id: 'all', label: t('सभी', 'All') },
@@ -2927,23 +3441,59 @@ export function DarshanSamvadView({
                       : t('अनपढ़े', 'Unread'),
                 },
                 {
+                  id: 'contacts',
+                  label:
+                    contacts.length > 0
+                      ? `${t('कॉन्टैक्ट्स', 'Contacts')} ${contacts.length}`
+                      : t('कॉन्टैक्ट्स', 'Contacts'),
+                },
+                {
                   id: 'favorites',
                   label:
                     favoriteChatIds.length > 0
                       ? `${t('पसंदीदा', 'Favorites')} ${favoriteChatIds.length}`
                       : t('पसंदीदा', 'Favorites'),
                 },
-                { id: 'groups', label: `${t('ग्रुप्स', 'Groups')} ${visibleCircles.length}` },
+                { id: 'groups', label: `${t('ग्रुप्स', 'Groups')} ${groupCirclesCount}` },
                 {
                   id: 'locked',
                   label:
                     lockedChatIds.length > 0
                       ? `${t('लॉक्ड', 'Locked')} ${lockedChatIds.length}`
-                      : t('लॉक्ड चैट्स', 'Locked'),
+                      : t('लॉक्ड', 'Locked'),
                 },
               ];
 
-              const filteredList = visibleCircles.filter((circle) => {
+              const q = chatSearch.trim().toLowerCase();
+
+              // Saved contacts that don't yet appear as an active DM thread (or shown cleanly under Contacts)
+              const filteredContacts = contacts.filter((ct) => {
+                if (chatFilter === 'groups' || chatFilter === 'locked' || chatFilter === 'unread' || chatFilter === 'favorites') {
+                  return false;
+                }
+                const hasExistingDm = visibleCircles.some(
+                  (c) => c.isDirect && c.participantPhones?.includes(ct.phoneDigits)
+                );
+                if (chatFilter === 'all' && hasExistingDm && !q) return false;
+                if (!q) return true;
+                return (
+                  ct.name.toLowerCase().includes(q) ||
+                  ct.phone.toLowerCase().includes(q) ||
+                  ct.phoneDigits.includes(q)
+                );
+              });
+
+              const sortedCircles = [...visibleCircles].sort((a, b) => {
+                const aLast = state.messages
+                  .filter((m) => m.circleId === a.id && m.status === 'approved')
+                  .slice(-1)[0]?.createdAtMs ?? a.createdAtMs;
+                const bLast = state.messages
+                  .filter((m) => m.circleId === b.id && m.status === 'approved')
+                  .slice(-1)[0]?.createdAtMs ?? b.createdAtMs;
+                return bLast - aLast;
+              });
+
+              const filteredList = sortedCircles.filter((circle) => {
                 const isLocked = lockedChatIds.includes(circle.id);
                 if (chatFilter === 'locked') {
                   if (!isLocked) return false;
@@ -2952,8 +3502,9 @@ export function DarshanSamvadView({
                 }
                 if (chatFilter === 'unread' && getUnreadCount(circle.id) === 0) return false;
                 if (chatFilter === 'favorites' && !favoriteChatIds.includes(circle.id)) return false;
+                if (chatFilter === 'groups' && circle.isDirect) return false;
+                if (chatFilter === 'contacts' && !circle.isDirect) return false;
 
-                const q = chatSearch.trim().toLowerCase();
                 if (!q) return true;
                 const cName = getCircleName(circle).toLowerCase();
                 const cTopic = getCircleTopic(circle).toLowerCase();
@@ -2983,9 +3534,9 @@ export function DarshanSamvadView({
                             }
                             setChatFilter(opt.id);
                           }}
-                          className={`min-h-[36px] px-3 py-1 rounded-xl text-[11px] font-extrabold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                          className={`min-h-[34px] px-3 py-1 rounded-full text-[11px] font-extrabold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                             active
-                              ? 'bg-[#4C0519] text-white shadow-sm'
+                              ? 'bg-emerald-700 text-white shadow-xs'
                               : 'bg-white border border-[#FECDD3] text-[#881337] hover:bg-[#FFE4E8]'
                           }`}
                         >
@@ -2995,68 +3546,164 @@ export function DarshanSamvadView({
                     })}
                   </div>
 
-                  {/* Circle & Personal Notes List Cards */}
+                  {/* Unified Chat Rows Container */}
                   <div className="divide-y divide-[#FFE4E8] rounded-2xl bg-white border border-[#FECDD3] overflow-hidden">
+                    {/* Quick Locked Chats Entry Row */}
+                    {chatFilter !== 'locked' && !q && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (chatLockPin && !lockedChatsUnlocked) {
+                            setPendingLockCircleId(null);
+                            setPinInput('');
+                            setPinError('');
+                            setPinModalOpen(true);
+                            return;
+                          }
+                          setChatFilter('locked');
+                        }}
+                        className="w-full px-3.5 py-2.5 text-left hover:bg-[#FFF5F7] transition-colors flex items-center justify-between gap-3 cursor-pointer"
+                      >
+                        <div className="flex items-center gap-3">
+                          <span className="w-9 h-9 rounded-full bg-[#FFE4E8] text-[#4C0519] flex items-center justify-center shrink-0">
+                            <Lock className="w-4 h-4" />
+                          </span>
+                          <span className="font-display text-xs font-extrabold text-[#4C0519]">
+                            {t('लॉक्ड चैट्स', 'Locked chats')}
+                          </span>
+                        </div>
+                        {lockedChatIds.length > 0 && (
+                          <span className="text-xs font-mono-num font-bold text-emerald-700">
+                            {lockedChatIds.length}
+                          </span>
+                        )}
+                      </button>
+                    )}
+
                     {/* Personal Saved Notes ("You") Row */}
-                    {(chatFilter === 'all' || chatFilter === 'favorites') && !chatSearch.trim() && (
+                    {(chatFilter === 'all' || chatFilter === 'favorites') && !q && (
                       <button
                         type="button"
                         onClick={() => {
                           setActiveCircleId(PERSONAL_NOTES_CIRCLE_ID);
                           setMobileChatOpen(true);
                         }}
-                        className={`w-full p-3.5 text-left transition-colors cursor-pointer flex items-start gap-3 ${
+                        className={`w-full p-3.5 text-left transition-colors cursor-pointer flex items-center gap-3 ${
                           activeCircleId === PERSONAL_NOTES_CIRCLE_ID
-                            ? 'bg-[#FFE4E8]/85'
+                            ? 'bg-emerald-50'
                             : 'hover:bg-[#FFF5F7]'
                         }`}
                       >
-                        <span className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#4C0519] to-[#BE123C] text-[#F5D37A] flex items-center justify-center shrink-0 shadow-xs">
+                        <span className="w-11 h-11 rounded-full bg-gradient-to-br from-[#4C0519] to-[#BE123C] text-[#F5D37A] flex items-center justify-center shrink-0 shadow-xs">
                           <BookmarkCheck className="w-5 h-5" />
                         </span>
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-display text-sm font-extrabold text-[#4C0519] truncate">
                               {isVerifiedMember
-                                ? `${myName} (${t('आप · नोट्स', 'You')})`
-                                : t('पर्सनल सेव्ड नोट्स (आप)', 'Saved Notes (You)')}
+                                ? `${myName} (${t('आप', 'You')})`
+                                : t('सेव्ड नोट्स (आप)', 'Saved Notes (You)')}
                             </span>
-                            <span className="text-[10px] font-bold text-emerald-700 shrink-0">
+                            <span className="text-[11px] font-bold text-emerald-700 shrink-0">
                               {personalNotes.length} {t('नोट्स', 'notes')}
                             </span>
                           </div>
-                          <p className="text-[11px] text-[#881337] mt-0.5 truncate">
+                          <p className="text-xs text-[#6B122B] mt-0.5 truncate">
                             {personalNotes[personalNotes.length - 1]?.text ||
                               t(
                                 'अपने निजी नोट्स, लिंक और यादें यहाँ सुरक्षित रखें',
-                                'Save your private notes & links here'
+                                'Save your private notes, videos & links here'
                               )}
                           </p>
                         </div>
                       </button>
                     )}
 
+                    {/* Saved Contacts Rows (1-Tap Direct Chat) */}
+                    {filteredContacts.map((ct) => (
+                      <div
+                        key={ct.id}
+                        className="flex items-center gap-1 pr-2 hover:bg-emerald-50/40 transition-colors"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => void handleOpenDirectContactChat(ct)}
+                          className="flex-1 min-w-0 p-3.5 text-left cursor-pointer flex items-center gap-3"
+                        >
+                          <span
+                            className="w-11 h-11 rounded-full text-white font-display text-sm font-extrabold flex items-center justify-center shrink-0"
+                            style={{ backgroundColor: ct.avatarColor || '#059669' }}
+                          >
+                            {ct.name.slice(0, 2).toUpperCase()}
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-display text-sm font-extrabold text-[#4C0519] truncate">
+                                {ct.name}
+                              </span>
+                              <span className="text-[11px] font-bold text-emerald-700 shrink-0">
+                                {ct.linkedUid ? t('ऐप पर', 'On Samvad') : t('कॉन्टैक्ट', 'Contact')}
+                              </span>
+                            </div>
+                            <p className="text-xs text-[#6B122B] mt-0.5 truncate font-mono-num">
+                              {ct.phone} · {t('चैट करने के लिए टैप करें', 'Tap to message')}
+                            </p>
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteContact(ct)}
+                          aria-label={t('कॉन्टैक्ट हटाएं', 'Delete contact')}
+                          className="w-9 h-9 rounded-full text-[#9F1239]/60 hover:text-red-700 hover:bg-red-50 flex items-center justify-center cursor-pointer shrink-0"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    ))}
+
                     {loading && visibleCircles.length === 0 ? (
                       <div className="p-4 text-xs text-[#881337]">
-                        {t('सर्किल्स लोड हो रहे हैं...', 'Loading chats...')}
+                        {t('चैट्स लोड हो रही हैं...', 'Loading chats...')}
                       </div>
-                    ) : filteredList.length === 0 ? (
-                      <div className="p-5 text-center space-y-2">
+                    ) : filteredList.length === 0 && filteredContacts.length === 0 ? (
+                      <div className="p-6 text-center space-y-2.5">
                         <p className="text-xs font-bold text-[#881337]">
-                          {chatFilter === 'locked'
+                          {chatFilter === 'contacts'
                             ? t(
-                                'अभी कोई लॉक्ड चैट नहीं है। किसी भी चैट के 🔒 आइकन पर टैप करके उसे लॉक करें।',
-                                'No locked chats yet. Tap the 🔒 icon on any chat to lock it.'
+                                'अभी कोई कॉन्टैक्ट सेव नहीं है। नीचे हरे + बटन से नंबर और नाम सेव करें।',
+                                'No saved contacts yet. Tap + below to save a contact and start chatting.'
                               )
-                            : chatFilter === 'favorites'
-                            ? t(
-                                'अभी कोई पसंदीदा चैट नहीं है। किसी भी चैट के ★ पर टैप करें।',
-                                'No favorite chats yet. Tap ★ on any chat.'
-                              )
-                            : chatFilter === 'unread'
-                            ? t('सभी चैट्स पढ़ी जा चुकी हैं ✓', 'All chats are caught up ✓')
-                            : t('कोई चैट नहीं मिली।', 'No chats matched your search.')}
+                            : chatFilter === 'locked'
+                              ? t(
+                                  'अभी कोई लॉक्ड चैट नहीं है। किसी भी चैट के 🔒 पर टैप करके लॉक करें।',
+                                  'No locked chats yet. Tap 🔒 on any chat to lock it.'
+                                )
+                              : chatFilter === 'favorites'
+                                ? t(
+                                    'अभी कोई पसंदीदा चैट नहीं है। किसी भी चैट के ★ पर टैप करें।',
+                                    'No favorite chats yet. Tap ★ on any chat.'
+                                  )
+                                : chatFilter === 'unread'
+                                  ? t('सभी चैट्स पढ़ी जा चुकी हैं ✓', 'All chats are caught up ✓')
+                                  : t('कोई चैट नहीं मिली।', 'No chats matched your search.')}
                         </p>
+                        {chatFilter === 'contacts' && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!isVerifiedMember) {
+                                onSignIn();
+                                return;
+                              }
+                              setContactError(null);
+                              setContactModalOpen(true);
+                            }}
+                            className="min-h-[40px] px-4 py-2 rounded-xl bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <UserPlus className="w-4 h-4" />
+                            <span>{t('नया कॉन्टैक्ट सेव करें', 'Save New Contact')}</span>
+                          </button>
+                        )}
                       </div>
                     ) : (
                       filteredList.map((circle) => {
@@ -3065,16 +3712,19 @@ export function DarshanSamvadView({
                           (m) => m.circleId === circle.id && m.status === 'approved'
                         );
                         const lastMsg = approvedMsgs[approvedMsgs.length - 1];
+                        const isLastMine = Boolean(lastMsg && myUid && lastMsg.authorUid === myUid);
                         const unread = getUnreadCount(circle.id);
                         const isFav = favoriteChatIds.includes(circle.id);
                         const isLocked = lockedChatIds.includes(circle.id);
                         const cName = getCircleName(circle);
                         const cTopic = getCircleTopic(circle);
+                        const lastTime = lastMsg ? formatChatTimeShort(lastMsg.createdAtMs) : '';
+
                         return (
                           <div
                             key={circle.id}
-                            className={`flex items-center gap-1.5 pr-2 transition-colors ${
-                              selected ? 'bg-[#FFE4E8]/85' : 'hover:bg-[#FFF5F7]'
+                            className={`flex items-center gap-1 pr-2 transition-colors ${
+                              selected ? 'bg-emerald-50/90' : 'hover:bg-[#FFF5F7]'
                             }`}
                           >
                             <button
@@ -3084,16 +3734,16 @@ export function DarshanSamvadView({
                                 markCircleRead(circle.id);
                                 setMobileChatOpen(true);
                               }}
-                              className="flex-1 min-w-0 p-3.5 text-left cursor-pointer flex items-start gap-3"
+                              className="flex-1 min-w-0 p-3.5 text-left cursor-pointer flex items-center gap-3"
                             >
                               <span
-                                className="w-10 h-10 rounded-xl text-white font-display text-xs font-extrabold flex items-center justify-center shrink-0"
+                                className="w-11 h-11 rounded-full text-white font-display text-sm font-extrabold flex items-center justify-center shrink-0"
                                 style={{ backgroundColor: circle.accentColor }}
                               >
-                                {circle.isPrivate ? (
+                                {circle.isPrivate && !circle.isDirect ? (
                                   <Lock className="w-4 h-4" />
                                 ) : (
-                                  circle.name.slice(0, 2).toUpperCase()
+                                  cName.slice(0, 2).toUpperCase()
                                 )}
                               </span>
                               <div className="min-w-0 flex-1">
@@ -3101,32 +3751,74 @@ export function DarshanSamvadView({
                                   <span className="font-display text-sm font-extrabold text-[#4C0519] truncate">
                                     {cName}
                                   </span>
+                                  {lastTime && (
+                                    <span
+                                      className={`text-[11px] font-mono-num shrink-0 ${
+                                        unread > 0 ? 'text-emerald-700 font-extrabold' : 'text-[#881337]'
+                                      }`}
+                                    >
+                                      {lastTime}
+                                    </span>
+                                  )}
+                                </div>
+
+                                <div className="flex items-center justify-between gap-2 mt-0.5">
+                                  <div className="flex items-center gap-1 min-w-0 text-xs text-[#6B122B]">
+                                    {isLastMine && (
+                                      <CheckCheck className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                                    )}
+                                    {lastMsg?.mediaType === 'video' && (
+                                      <Video className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                                    )}
+                                    {lastMsg?.mediaType === 'photo' && (
+                                      <ImageIcon className="w-3.5 h-3.5 text-[#E11D48] shrink-0" />
+                                    )}
+                                    {lastMsg?.mediaType === 'audio' && (
+                                      <Mic className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                                    )}
+                                    <span className="truncate">
+                                      {lastMsg
+                                        ? circle.isDirect
+                                          ? getMsgText(lastMsg) ||
+                                            (lastMsg.mediaType === 'video'
+                                              ? t('वीडियो मैसेज', 'Video')
+                                              : lastMsg.mediaType === 'photo'
+                                                ? t('फोटो', 'Photo')
+                                                : lastMsg.mediaType === 'audio'
+                                                  ? t('वॉइस नोट', 'Voice note')
+                                                  : t('मैसेज', 'Message'))
+                                          : `${lastMsg.authorName}: ${
+                                              getMsgText(lastMsg) ||
+                                              (lastMsg.mediaType === 'video'
+                                                ? t('वीडियो', 'Video')
+                                                : lastMsg.mediaType === 'photo'
+                                                  ? t('फोटो', 'Photo')
+                                                  : t('वॉइस', 'Voice'))
+                                            }`
+                                        : circle.isDirect
+                                          ? `${circle.topic} · ${t('मैसेज भेजें', 'Tap to send message')}`
+                                          : circle.isPrivate
+                                            ? `${t('प्राइवेट कोड:', 'Private Code:')} ${circle.joinCode}`
+                                            : `${cTopic} · ${circle.memberCount.toLocaleString('en-IN')} ${t('सदस्य', 'members')}`}
+                                    </span>
+                                  </div>
+
                                   {unread > 0 && (
                                     <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-emerald-600 text-white text-[10px] font-extrabold flex items-center justify-center shrink-0">
                                       {unread > 99 ? '99+' : unread}
                                     </span>
                                   )}
                                 </div>
-                                <div className="text-[11px] text-[#881337] mt-0.5 truncate">
-                                  {lastMsg
-                                    ? `${lastMsg.authorName}: ${getMsgText(lastMsg) || t('फोटो / वॉइस', 'Photo / Voice')}`
-                                    : circle.isPrivate
-                                    ? `${t('प्राइवेट कोड:', 'Private Code:')} ${circle.joinCode}`
-                                    : `${cTopic} · ${circle.memberCount.toLocaleString('en-IN')} ${t('सदस्य', 'members')}`}
-                                </div>
-                                <div className="text-[10px] text-[#6B122B] font-mono-num mt-0.5">
-                                  {lastMsg ? lastMsg.createdAt : `${approvedMsgs.length} ${t('पोस्ट', 'posts')}`}
-                                </div>
                               </div>
                             </button>
 
-                            <div className="flex flex-col items-center gap-1 shrink-0">
+                            <div className="flex flex-col items-center gap-0.5 shrink-0">
                               <button
                                 type="button"
                                 onClick={() => toggleFavoriteChat(circle.id)}
                                 aria-label={t('पसंदीदा टॉगल', 'Toggle favorite')}
                                 title={isFav ? t('पसंदीदा से हटाएं', 'Unfavorite') : t('पसंदीदा बनाएं', 'Favorite')}
-                                className={`w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer ${
+                                className={`w-7 h-7 rounded-lg flex items-center justify-center cursor-pointer ${
                                   isFav
                                     ? 'text-amber-500 bg-amber-50'
                                     : 'text-[#9F1239]/50 hover:text-amber-600 hover:bg-[#FFE4E8]'
@@ -3139,7 +3831,7 @@ export function DarshanSamvadView({
                                 onClick={() => handleToggleLockChat(circle.id)}
                                 aria-label={isLocked ? t('अनलॉक करें', 'Unlock chat') : t('चैट लॉक करें', 'Lock chat')}
                                 title={isLocked ? t('लॉक्ड से हटाएं', 'Unlock chat') : t('लॉक्ड चैट्स में भेजें', 'Move to Locked Chats')}
-                                className={`w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer ${
+                                className={`w-7 h-7 rounded-lg flex items-center justify-center cursor-pointer ${
                                   isLocked
                                     ? 'text-emerald-700 bg-emerald-50'
                                     : 'text-[#9F1239]/50 hover:text-[#4C0519] hover:bg-[#FFE4E8]'
@@ -3160,6 +3852,25 @@ export function DarshanSamvadView({
                 </>
               );
             })()}
+
+            {/* Floating Green New Chat / Save Contact Button (Copyright-Free Original Icon) */}
+            <button
+              type="button"
+              disabled={isBannedUser}
+              onClick={() => {
+                if (!isVerifiedMember) {
+                  onSignIn();
+                  return;
+                }
+                setContactError(null);
+                setContactModalOpen(true);
+              }}
+              aria-label={t('नया कॉन्टैक्ट सेव कर चैट शुरू करें', 'Save Contact & Start New Chat')}
+              title={t('नया कॉन्टैक्ट सेव कर चैट शुरू करें', 'Save Contact & Start New Chat')}
+              className="absolute bottom-4 right-4 w-13 h-13 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white shadow-lg flex items-center justify-center cursor-pointer transition-transform active:scale-95"
+            >
+              <MessageSquarePlus className="w-6 h-6" />
+            </button>
           </aside>
 
           {/* RIGHT COLUMN: Active Circle Chat Stream + Safety-Gated Composer */}
@@ -3273,37 +3984,66 @@ export function DarshanSamvadView({
                       type="button"
                       onClick={() => setMobileChatOpen(false)}
                       className="lg:hidden min-h-[44px] min-w-[44px] rounded-xl bg-[#FFE4E8] text-[#4C0519] flex items-center justify-center cursor-pointer"
-                      aria-label={t('सर्किल्स पर वापस जाएं', 'Back to circles')}
+                      aria-label={t('चैट्स पर वापस जाएं', 'Back to chats')}
                     >
                       <ArrowLeft className="w-5 h-5" />
                     </button>
                     <div
-                      className="w-10 h-10 rounded-xl text-white font-display text-xs font-extrabold flex items-center justify-center shrink-0"
+                      className="w-11 h-11 rounded-full text-white font-display text-sm font-extrabold flex items-center justify-center shrink-0"
                       style={{ backgroundColor: activeCircle.accentColor }}
                     >
-                      {activeCircle.isPrivate ? (
+                      {activeCircle.isPrivate && !activeCircle.isDirect ? (
                         <Lock className="w-4 h-4" />
                       ) : (
-                        activeCircle.name.slice(0, 2).toUpperCase()
+                        getCircleName(activeCircle).slice(0, 2).toUpperCase()
                       )}
                     </div>
                     <div className="min-w-0">
                       <h2 className="font-display text-base font-extrabold text-[#4C0519] truncate">
                         {getCircleName(activeCircle)}
                       </h2>
-                      <p className="text-xs text-[#881337] truncate">
-                        {activeCircle.isPrivate
-                          ? `${t('प्राइवेट सीक्रेट रूम · कोड', 'Private Secret Room · Code')} ${activeCircle.joinCode}`
-                          : `${getCircleTopic(activeCircle)} · ${activeCircle.memberCount.toLocaleString('en-IN')} ${t('सदस्य · एडमिन मॉडरेटेड', 'members · Admin Moderated')}`}
-                      </p>
-                      <p className="text-[11px] text-[#6B122B] line-clamp-1 mt-0.5">
-                        {getCircleDesc(activeCircle)}
+                      <p className="text-xs text-[#6B122B] truncate font-mono-num">
+                        {activeCircle.isDirect
+                          ? `${activeCircle.topic} · ${t('सुरक्षित डायरेक्ट चैट', 'Safe Direct Chat')}`
+                          : activeCircle.isPrivate
+                            ? `${t('प्राइवेट सीक्रेट रूम · कोड', 'Private Secret Room · Code')} ${activeCircle.joinCode}`
+                            : `${getCircleTopic(activeCircle)} · ${activeCircle.memberCount.toLocaleString('en-IN')} ${t('सदस्य', 'members')}`}
                       </p>
                     </div>
                   </div>
 
                   <div className="flex items-center gap-2 flex-wrap">
-                    {activeCircle.isPrivate && activeCircle.joinCode && (
+                    <button
+                      type="button"
+                      onClick={() => toggleFavoriteChat(activeCircle.id)}
+                      aria-label={t('पसंदीदा टॉगल', 'Toggle favorite')}
+                      className={`w-9 h-9 rounded-xl flex items-center justify-center border cursor-pointer ${
+                        favoriteChatIds.includes(activeCircle.id)
+                          ? 'bg-amber-50 border-amber-300 text-amber-600'
+                          : 'bg-white border-[#FECDD3] text-[#881337]'
+                      }`}
+                    >
+                      <Star
+                        className={`w-4 h-4 ${favoriteChatIds.includes(activeCircle.id) ? 'fill-current' : ''}`}
+                      />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleLockChat(activeCircle.id)}
+                      aria-label={t('चैट लॉक टॉगल', 'Toggle chat lock')}
+                      className={`w-9 h-9 rounded-xl flex items-center justify-center border cursor-pointer ${
+                        lockedChatIds.includes(activeCircle.id)
+                          ? 'bg-emerald-50 border-emerald-300 text-emerald-700'
+                          : 'bg-white border-[#FECDD3] text-[#881337]'
+                      }`}
+                    >
+                      {lockedChatIds.includes(activeCircle.id) ? (
+                        <Unlock className="w-4 h-4" />
+                      ) : (
+                        <Lock className="w-4 h-4" />
+                      )}
+                    </button>
+                    {activeCircle.isPrivate && !activeCircle.isDirect && activeCircle.joinCode && (
                       <button
                         type="button"
                         onClick={() => {
@@ -3315,7 +4055,7 @@ export function DarshanSamvadView({
                             )
                           );
                         }}
-                        className="min-h-[40px] px-3 py-1.5 rounded-xl bg-[#4C0519] text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+                        className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#4C0519] text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
                       >
                         <Copy className="w-3.5 h-3.5" />
                         <span className="font-mono-num">
@@ -3335,14 +4075,19 @@ export function DarshanSamvadView({
                   </div>
                 )}
 
-                {/* Chat Message Cards */}
-                <div className="p-4 space-y-3.5 max-h-[540px] overflow-y-auto">
+                {/* Chat Message Bubbles (WhatsApp-style Left/Right Layout, 100% Copyright-Free) */}
+                <div className="p-3.5 sm:p-4 space-y-3 min-h-[340px] max-h-[560px] overflow-y-auto bg-[#FBF6F3]">
                   {activeCircleMessages.length === 0 ? (
-                    <div className="rounded-2xl bg-white border border-[#FECDD3] p-5 text-center text-xs sm:text-sm text-[#881337]">
-                      {t(
-                        'इस सर्किल में पहला ओरिजिनल मैसेज, वॉइस नोट, फोटो या पोल शेयर करें!',
-                        'Share the first original message, voice note, photo, or poll in this circle!'
-                      )}
+                    <div className="rounded-2xl bg-white border border-[#FECDD3] p-6 text-center text-xs sm:text-sm text-[#881337] max-w-md mx-auto my-6">
+                      {activeCircle.isDirect
+                        ? t(
+                            `नमस्ते! ${getCircleName(activeCircle)} को पहला मैसेज, वीडियो, फोटो या वॉइस नोट भेजें।`,
+                            `Say hello! Send your first message, video, photo or voice note to ${getCircleName(activeCircle)}.`
+                          )
+                        : t(
+                            'इस ग्रुप में पहला ओरिजिनल मैसेज, वीडियो, वॉइस नोट, फोटो या पोल शेयर करें!',
+                            'Share the first original message, video, voice note, photo, or poll in this group!'
+                          )}
                     </div>
                   ) : (
                     activeCircleMessages.map((msg) => {
@@ -3357,69 +4102,87 @@ export function DarshanSamvadView({
                       return (
                         <article
                           key={msg.id}
-                          className={`rounded-2xl p-3.5 sm:p-4 border space-y-2.5 ${
+                          className={`rounded-2xl p-3 sm:p-3.5 border space-y-2 shadow-2xs ${
+                            activeCircle.isDirect
+                              ? 'max-w-[88%] sm:max-w-[78%]'
+                              : 'w-full'
+                          } ${
                             msg.status === 'pending'
-                              ? 'bg-amber-50/90 border-amber-300'
+                              ? 'bg-amber-50/95 border-amber-300 ml-auto'
                               : msg.status === 'rejected'
-                                ? 'bg-red-50 border-red-200'
+                                ? 'bg-red-50 border-red-200 ml-auto'
                                 : isMine
-                                  ? 'bg-[#FFE4E8]/70 border-[#FDA4AF]'
-                                  : 'bg-white border-[#FECDD3]'
+                                  ? 'bg-[#DCFCE7] border-emerald-300 ml-auto rounded-tr-xs'
+                                  : 'bg-white border-[#FECDD3] mr-auto rounded-tl-xs'
                           }`}
                         >
-                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                              <span className="font-display font-extrabold text-[#4C0519]">
-                                {msg.authorName}
-                              </span>
-                              <span className="text-[#881337] font-mono-num">
-                                {msg.authorHandle}
-                              </span>
-                              <span aria-hidden="true" className="text-[#FDA4AF]">
-                                ·
-                              </span>
-                              <span className="text-[#881337] font-mono-num">{msg.createdAt}</span>
-                              {msg.expiresInHours ? (
-                                <>
-                                  <span aria-hidden="true" className="text-[#FDA4AF]">
-                                    ·
+                          {(!activeCircle.isDirect || !isMine || msg.status !== 'approved') && (
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                              <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                                <span className="font-display font-extrabold text-[#4C0519]">
+                                  {msg.authorName}
+                                </span>
+                                {!activeCircle.isDirect && (
+                                  <span className="text-[#881337] font-mono-num">
+                                    {msg.authorHandle}
                                   </span>
-                                  <span className="text-[#BE123C] font-bold">
-                                    {t(`ऑटो-डिलीट ${msg.expiresInHours}घं`, `Auto-Delete ${msg.expiresInHours}h`)}
-                                  </span>
-                                </>
-                              ) : null}
-                              {msg.status !== 'approved' && (
-                                <>
-                                  <span aria-hidden="true" className="text-[#FDA4AF]">
-                                    ·
-                                  </span>
-                                  <span
-                                    className={`font-extrabold ${
-                                      msg.status === 'pending'
-                                        ? 'text-amber-800'
-                                        : 'text-red-700'
-                                    }`}
-                                  >
-                                    {msg.status === 'pending'
-                                      ? t('एडमिन अप्रूवल की प्रतीक्षा', 'Waiting Admin Approval')
-                                      : `${t('रिजेक्टेड', 'Rejected')} (${msg.rejectionReason || 'Policy'})`}
-                                  </span>
-                                </>
-                              )}
+                                )}
+                                {msg.expiresInHours ? (
+                                  <>
+                                    <span aria-hidden="true" className="text-[#FDA4AF]">
+                                      ·
+                                    </span>
+                                    <span className="text-[#BE123C] font-bold">
+                                      {t(`ऑटो-डिलीट ${msg.expiresInHours}घं`, `Auto-Delete ${msg.expiresInHours}h`)}
+                                    </span>
+                                  </>
+                                ) : null}
+                                {msg.status !== 'approved' && (
+                                  <>
+                                    <span aria-hidden="true" className="text-[#FDA4AF]">
+                                      ·
+                                    </span>
+                                    <span
+                                      className={`font-extrabold ${
+                                        msg.status === 'pending'
+                                          ? 'text-amber-800'
+                                          : 'text-red-700'
+                                      }`}
+                                    >
+                                      {msg.status === 'pending'
+                                        ? t('एडमिन अप्रूवल की प्रतीक्षा', 'Waiting Admin Approval')
+                                        : `${t('रिजेक्टेड', 'Rejected')} (${msg.rejectionReason || 'Policy'})`}
+                                    </span>
+                                  </>
+                                )}
+                              </div>
                             </div>
-                          </div>
+                          )}
 
                           {msg.replyToPreview && (
-                            <div className="rounded-xl bg-[#FFF5F7] border border-[#FECDD3] px-3 py-1.5 text-[11px] text-[#6B122B] truncate">
+                            <div className="rounded-xl bg-black/5 border-l-4 border-emerald-600 px-3 py-1.5 text-[11px] text-[#4C0519] truncate">
                               {t('जवाब:', 'Replying to')} {msg.replyToPreview}
                             </div>
                           )}
 
-                          {msg.mediaType !== 'poll' && localizedMsgText && (
-                            <p className="text-sm text-[#4C0519] leading-relaxed whitespace-pre-wrap">
-                              {localizedMsgText}
-                            </p>
+                          {msg.mediaType === 'video' && msg.mediaUrl && (
+                            <div className="rounded-xl overflow-hidden bg-black border border-black/10 space-y-1">
+                              <video
+                                src={msg.mediaUrl}
+                                controls
+                                playsInline
+                                preload="metadata"
+                                className="w-full max-h-72 object-contain bg-black"
+                              />
+                              {(msg.originalFileName || msg.fileSizeBytes) && (
+                                <div className="px-2.5 py-1 bg-black/80 text-[10px] text-white/85 flex items-center justify-between gap-2 font-mono-num">
+                                  <span className="truncate">{msg.originalFileName || 'Original Video'}</span>
+                                  {msg.fileSizeBytes ? (
+                                    <span className="shrink-0">{formatFileSizeShort(msg.fileSizeBytes)}</span>
+                                  ) : null}
+                                </div>
+                              )}
+                            </div>
                           )}
 
                           {msg.mediaType === 'photo' && msg.mediaUrl && (
@@ -3432,12 +4195,19 @@ export function DarshanSamvadView({
                           )}
 
                           {msg.mediaType === 'audio' && msg.mediaUrl && (
-                            <div className="rounded-xl bg-[#FFF5F7] border border-[#FECDD3] p-2.5">
-                              <div className="text-[11px] font-bold text-[#881337] mb-1">
-                                {t('ओरिजिनल वॉइस नोट', 'Original Voice Note')}
+                            <div className="rounded-xl bg-white/80 border border-emerald-200 p-2">
+                              <div className="text-[11px] font-bold text-emerald-900 mb-1 flex items-center gap-1">
+                                <Mic className="w-3.5 h-3.5" />
+                                <span>{t('ओरिजिनल वॉइस नोट', 'Original Voice Note')}</span>
                               </div>
                               <audio src={msg.mediaUrl} controls className="w-full h-9" />
                             </div>
+                          )}
+
+                          {msg.mediaType !== 'poll' && localizedMsgText && (
+                            <p className="text-sm text-[#1F2937] leading-relaxed whitespace-pre-wrap break-words">
+                              {localizedMsgText}
+                            </p>
                           )}
 
                           {msg.mediaType === 'poll' && msg.pollOptions && (
@@ -3459,12 +4229,12 @@ export function DarshanSamvadView({
                                       onClick={() => void handleVotePoll(msg.id, opt.id)}
                                       className={`relative w-full min-h-[42px] px-3 py-2 rounded-xl border text-left overflow-hidden cursor-pointer transition-colors ${
                                         picked
-                                          ? 'border-[#E11D48] bg-[#FFF5F7]'
+                                          ? 'border-emerald-600 bg-emerald-50'
                                           : 'border-[#FECDD3] bg-white hover:bg-[#FFF5F7]'
                                       }`}
                                     >
                                       <div
-                                        className="absolute inset-y-0 left-0 bg-[#FFE4E8] transition-all"
+                                        className="absolute inset-y-0 left-0 bg-emerald-100/70 transition-all"
                                         style={{ width: `${pct}%` }}
                                       />
                                       <div className="relative z-10 flex items-center justify-between gap-2 text-xs font-bold text-[#4C0519]">
@@ -3483,9 +4253,9 @@ export function DarshanSamvadView({
                             </div>
                           )}
 
-                          {/* Action Bar with Reactions, Listen, Reply, Report & Admin Controls */}
-                          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#FFE4E8]">
-                            <div className="flex flex-wrap items-center gap-1.5">
+                          {/* Bubble Footer: Reactions + Timestamp + Double Tick */}
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-black/5">
+                            <div className="flex flex-wrap items-center gap-1">
                               {(
                                 [
                                   { key: 'heart', emoji: '❤️' },
@@ -3498,7 +4268,7 @@ export function DarshanSamvadView({
                                   key={r.key}
                                   type="button"
                                   onClick={() => void handleReactMessage(msg.id, r.key)}
-                                  className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#FFF5F7] hover:bg-[#FFE4E8] border border-[#FECDD3] text-xs font-bold text-[#4C0519] flex items-center gap-1 cursor-pointer"
+                                  className="min-h-[30px] px-2 py-0.5 rounded-lg bg-white/80 hover:bg-white border border-black/10 text-[11px] font-bold text-[#4C0519] flex items-center gap-1 cursor-pointer"
                                 >
                                   <span>{r.emoji}</span>
                                   <span className="font-mono-num">
@@ -3511,10 +4281,10 @@ export function DarshanSamvadView({
                                 <button
                                   type="button"
                                   onClick={() => speakMessage(localizedMsgText, lang)}
-                                  className="min-h-[34px] px-2.5 py-1 rounded-lg bg-white hover:bg-[#FFE4E8] border border-[#FECDD3] text-xs font-bold text-[#881337] flex items-center gap-1 cursor-pointer"
+                                  className="min-h-[30px] px-2 py-0.5 rounded-lg bg-white/80 hover:bg-white border border-black/10 text-[11px] font-bold text-[#881337] flex items-center gap-1 cursor-pointer"
+                                  aria-label={t('सुनें', 'Listen')}
                                 >
-                                  <Volume2 className="w-3.5 h-3.5" />
-                                  <span>{t('सुनें', 'Listen')}</span>
+                                  <Volume2 className="w-3 h-3" />
                                 </button>
                               )}
 
@@ -3522,10 +4292,10 @@ export function DarshanSamvadView({
                                 <button
                                   type="button"
                                   onClick={() => setReplyingTo(msg)}
-                                  className="min-h-[34px] px-2.5 py-1 rounded-lg bg-white hover:bg-[#FFE4E8] border border-[#FECDD3] text-xs font-bold text-[#881337] flex items-center gap-1 cursor-pointer"
+                                  className="min-h-[30px] px-2 py-0.5 rounded-lg bg-white/80 hover:bg-white border border-black/10 text-[11px] font-bold text-[#881337] flex items-center gap-1 cursor-pointer"
+                                  aria-label={t('जवाब', 'Reply')}
                                 >
-                                  <Reply className="w-3.5 h-3.5" />
-                                  <span>{t('जवाब', 'Reply')}</span>
+                                  <Reply className="w-3 h-3" />
                                 </button>
                               )}
 
@@ -3546,63 +4316,62 @@ export function DarshanSamvadView({
                                     setReportReason('illegal_scam');
                                     setReportDetails('');
                                   }}
-                                  className="min-h-[34px] px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-100 border border-red-200 text-xs font-bold text-red-700 flex items-center gap-1 cursor-pointer"
+                                  className="min-h-[30px] px-2 py-0.5 rounded-lg bg-red-50 hover:bg-red-100 border border-red-200 text-[11px] font-bold text-red-700 flex items-center gap-1 cursor-pointer"
                                   title={t('गलत या गैर-कानूनी पोस्ट रिपोर्ट करें', 'Report illegal or unsafe post')}
                                 >
-                                  <Flag className="w-3.5 h-3.5" />
-                                  <span>{t('रिपोर्ट', 'Report')}</span>
+                                  <Flag className="w-3 h-3" />
                                 </button>
                               )}
                             </div>
 
-                            <div className="flex flex-wrap items-center gap-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5 ml-auto">
                               {isAdminUser && msg.status === 'pending' && (
                                 <>
                                   <button
                                     type="button"
                                     onClick={() => void handleModerateMsg(msg.id, 'approved')}
-                                    className="min-h-[34px] px-3 py-1 rounded-lg bg-emerald-700 text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer"
+                                    className="min-h-[30px] px-2.5 py-0.5 rounded-lg bg-emerald-700 text-white text-[11px] font-extrabold flex items-center gap-1 cursor-pointer"
                                   >
-                                    <CheckCircle2 className="w-3.5 h-3.5" />
+                                    <CheckCircle2 className="w-3 h-3" />
                                     <span>{t('अप्रूव', 'Approve')}</span>
                                   </button>
                                   <button
                                     type="button"
                                     onClick={() => void handleModerateMsg(msg.id, 'rejected')}
-                                    className="min-h-[34px] px-3 py-1 rounded-lg bg-red-700 text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer"
+                                    className="min-h-[30px] px-2.5 py-0.5 rounded-lg bg-red-700 text-white text-[11px] font-extrabold flex items-center gap-1 cursor-pointer"
                                   >
-                                    <Ban className="w-3.5 h-3.5" />
+                                    <Ban className="w-3 h-3" />
                                     <span>{t('रिजेक्ट', 'Reject')}</span>
                                   </button>
                                 </>
                               )}
 
-                              {isAdminUser && (
+                              {isAdminUser && !activeCircle.isDirect && (
                                 <button
                                   type="button"
                                   onClick={() => void handleTogglePin(msg.id)}
-                                  className="min-h-[34px] px-2 py-1 rounded-lg bg-amber-100 text-amber-900 text-xs font-bold cursor-pointer"
+                                  className="min-h-[30px] px-2 py-0.5 rounded-lg bg-amber-100 text-amber-900 text-[11px] font-bold cursor-pointer"
                                   title={t('पिन करें', 'Pin message')}
                                 >
-                                  <Pin className="w-3.5 h-3.5" />
+                                  <Pin className="w-3 h-3" />
                                 </button>
                               )}
 
                               {canDeleteByAuthorUid(msg.authorUid) &&
                                 (confirmDeleteTarget?.type === 'message' &&
                                 confirmDeleteTarget.id === msg.id ? (
-                                  <div className="inline-flex items-center gap-1 rounded-lg bg-red-50 border border-red-200 px-2 py-0.5">
+                                  <div className="inline-flex items-center gap-1 rounded-lg bg-red-50 border border-red-200 px-1.5 py-0.5">
                                     <button
                                       type="button"
                                       onClick={() => void handleDeleteMsg(msg.id)}
-                                      className="min-h-[30px] px-2 py-0.5 rounded bg-red-700 text-white text-[11px] font-extrabold cursor-pointer"
+                                      className="min-h-[26px] px-2 py-0.5 rounded bg-red-700 text-white text-[10px] font-extrabold cursor-pointer"
                                     >
-                                      {t('हाँ, डिलीट', 'Confirm')}
+                                      {t('हाँ', 'Confirm')}
                                     </button>
                                     <button
                                       type="button"
                                       onClick={() => setConfirmDeleteTarget(null)}
-                                      className="min-h-[30px] px-2 py-0.5 rounded bg-white text-[#4C0519] text-[11px] font-bold border border-[#FECDD3] cursor-pointer"
+                                      className="min-h-[26px] px-2 py-0.5 rounded bg-white text-[#4C0519] text-[10px] font-bold border border-[#FECDD3] cursor-pointer"
                                     >
                                       {t('रद्द', 'Cancel')}
                                     </button>
@@ -3613,15 +4382,25 @@ export function DarshanSamvadView({
                                     onClick={() =>
                                       setConfirmDeleteTarget({ type: 'message', id: msg.id })
                                     }
-                                    className="min-h-[34px] px-2 py-1 rounded-lg bg-red-50 text-red-700 text-xs font-bold cursor-pointer"
+                                    className="min-h-[30px] px-1.5 py-0.5 rounded-lg text-red-700 hover:bg-red-50 text-xs font-bold cursor-pointer"
                                     title={t(
-                                      'केवल ओनर और पोस्ट करने वाला ही डिलीट कर सकता है',
-                                      'Only Owner & Post Author can delete'
+                                      'डिलीट करें',
+                                      'Delete message'
                                     )}
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
                                   </button>
                                 ))}
+
+                              <span className="inline-flex items-center gap-1 text-[10px] font-mono-num text-[#6B7280] pl-1">
+                                <span>{formatChatTimeShort(msg.createdAtMs) || msg.createdAt}</span>
+                                {isMine &&
+                                  (msg.status === 'approved' ? (
+                                    <CheckCheck className="w-3.5 h-3.5 text-sky-600" />
+                                  ) : (
+                                    <Check className="w-3.5 h-3.5 text-amber-700" />
+                                  ))}
+                              </span>
                             </div>
                           </div>
                         </article>
@@ -3630,7 +4409,7 @@ export function DarshanSamvadView({
                   )}
                 </div>
 
-                {/* Safety-Gated Composer */}
+                {/* Safety-Gated Messenger Composer (Video, Photo, Voice Note, Text, Poll) */}
                 {!isVerifiedMember ? (
                   <div className="p-4 sm:p-5 bg-white border-t border-[#FECDD3] flex flex-wrap items-center justify-between gap-3">
                     <div className="space-y-0.5 max-w-lg">
@@ -3638,25 +4417,25 @@ export function DarshanSamvadView({
                         <Lock className="w-4 h-4 text-[#BE123C]" />
                         <span>
                           {t(
-                            'पोस्ट करने के लिए Google Login / Sign Up ज़रूरी है',
-                            'Google Login / Sign Up Required to Post'
+                            'चैट व वीडियो मैसेज के लिए Login / Sign Up ज़रूरी है',
+                            'Login / Sign Up Required to Send Messages & Videos'
                           )}
                         </span>
                       </div>
                       <p className="text-xs text-[#6B122B]">
                         {t(
-                          'अवैध गतिविधि, स्कैम और फर्जी खातों को रोकने के लिए सिर्फ सत्यापित Google अकाउंट से ही मैसेज, फोटो, वॉइस नोट या पोल भेजा जा सकता है। आपका फोन नंबर और ईमेल पब्लिक को नहीं दिखेगा।',
-                          'To prevent illegal activity, scams & fake accounts, only verified Google accounts can send messages, photos, voice notes, or polls. Your email & phone remain private.'
+                          'अवैध गतिविधि, स्कैम और कॉपीराइट से बचाव के लिए सिर्फ सत्यापित यूज़र ही मैसेज, वीडियो, फोटो और वॉइस नोट भेज सकते हैं।',
+                          'Only verified accounts can send messages, video messages, photos, or voice notes.'
                         )}
                       </p>
                     </div>
                     <button
                       type="button"
                       onClick={onSignIn}
-                      className="min-h-[44px] px-4 py-2 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] text-white text-xs sm:text-sm font-extrabold flex items-center gap-1.5 shadow-sm whitespace-nowrap cursor-pointer"
+                      className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-extrabold flex items-center gap-1.5 shadow-sm whitespace-nowrap cursor-pointer"
                     >
                       <LogIn className="w-4 h-4" />
-                      <span>{t('Google से Login / Sign Up करें', 'Login / Sign Up with Google')}</span>
+                      <span>{t('Login / Sign Up करें', 'Login / Sign Up')}</span>
                     </button>
                   </div>
                 ) : isBannedUser ? (
@@ -3669,18 +4448,8 @@ export function DarshanSamvadView({
                 ) : (
                   <form
                     onSubmit={handleSendMessage}
-                    className="p-4 bg-white border-t border-[#FECDD3] space-y-3"
+                    className="p-3.5 sm:p-4 bg-white border-t border-[#FECDD3] space-y-2.5"
                   >
-                    <div className="rounded-xl bg-amber-50 border border-amber-300 px-3 py-2 text-[11px] font-bold text-amber-950 flex items-center gap-2">
-                      <ShieldCheck className="w-4 h-4 text-amber-700 shrink-0" />
-                      <span>
-                        {t(
-                          ORIGINAL_UPLOAD_WARNING,
-                          'Upload only your own Original content — copied or illegal content will be automatically rejected'
-                        )}
-                      </span>
-                    </div>
-
                     {!isAdminUser && !acceptedTerms && (
                       <label className="flex items-start gap-2.5 rounded-xl bg-rose-50 border border-rose-300 p-3 text-xs font-semibold text-[#4C0519] cursor-pointer">
                         <input
@@ -3691,8 +4460,8 @@ export function DarshanSamvadView({
                         />
                         <span>
                           {t(
-                            'सुरक्षा और कानूनी ज़िम्मेदारी नियम: मैं स्वीकार करता/करती हूँ कि मेरी हर पोस्ट, फोटो, वॉइस नोट और मोमेंट की पूरी कानूनी ज़िम्मेदारी मेरी अपनी होगी। गैर-कानूनी गतिविधि, धोखाधड़ी/स्कैम, अश्लीलता, धमकी या कॉपीराइट सामग्री डालने पर मेरा खाता स्थायी रूप से बंद (Ban) कर दिया जाएगा।',
-                            'Safety & Legal Responsibility Rule: I accept full legal responsibility for every message, photo, voice note, and moment I post. Illegal activity, fraud/scams, threats, adult content, or copyright violations will result in a permanent account ban.'
+                            'सुरक्षा और कानूनी ज़िम्मेदारी नियम: मेरी हर चैट, वीडियो, फोटो व वॉइस की ज़िम्मेदारी मेरी होगी। कॉपीराइट या गैर-कानूनी सामग्री पर अकाउंट बंद होगा।',
+                            'Safety & Legal Rule: I take full responsibility for my messages, videos, photos & voice notes. Copied/illegal content will block my account.'
                           )}
                         </span>
                       </label>
@@ -3730,11 +4499,43 @@ export function DarshanSamvadView({
                       </div>
                     )}
 
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => videoInputRef.current?.click()}
+                        className="min-h-[36px] px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-300 hover:bg-emerald-100 text-xs font-extrabold text-emerald-900 flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Video className="w-3.5 h-3.5 text-emerald-700" />
+                        <span>{t('वीडियो मैसेज', 'Video')}</span>
+                      </button>
+                      <input
+                        ref={videoInputRef}
+                        type="file"
+                        accept="video/*"
+                        onChange={(e) => void handlePickChatVideo(e)}
+                        className="hidden"
+                      />
+
+                      <button
+                        type="button"
+                        onClick={() => photoInputRef.current?.click()}
+                        className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#FFF5F7] border border-[#FECDD3] hover:bg-[#FFE4E8] text-xs font-extrabold text-[#4C0519] flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <ImageIcon className="w-3.5 h-3.5 text-[#E11D48]" />
+                        <span>{t('फोटो', 'Photo')}</span>
+                      </button>
+                      <input
+                        ref={photoInputRef}
+                        type="file"
+                        accept="image/*"
+                        onChange={(e) => void handlePickChatPhoto(e)}
+                        className="hidden"
+                      />
+
                       <button
                         type="button"
                         onClick={() => void toggleVoiceRecording()}
-                        className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer ${
+                        className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer ${
                           isRecordingVoice
                             ? 'bg-red-700 text-white'
                             : 'bg-[#FFF5F7] border border-[#FECDD3] text-[#4C0519] hover:bg-[#FFE4E8]'
@@ -3750,38 +4551,22 @@ export function DarshanSamvadView({
                         ) : (
                           <>
                             <Mic className="w-3.5 h-3.5 text-[#E11D48]" />
-                            <span>{t('वॉइस नोट', 'Voice Note')}</span>
+                            <span>{t('वॉइस', 'Voice')}</span>
                           </>
                         )}
                       </button>
 
                       <button
                         type="button"
-                        onClick={() => photoInputRef.current?.click()}
-                        className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#FFF5F7] border border-[#FECDD3] hover:bg-[#FFE4E8] text-xs font-extrabold text-[#4C0519] flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <ImageIcon className="w-3.5 h-3.5 text-[#E11D48]" />
-                        <span>{t('ओरिजिनल फोटो', 'Original Photo')}</span>
-                      </button>
-                      <input
-                        ref={photoInputRef}
-                        type="file"
-                        accept="image/*"
-                        onChange={(e) => void handlePickChatPhoto(e)}
-                        className="hidden"
-                      />
-
-                      <button
-                        type="button"
                         onClick={() => setComposerMode((m) => (m === 'poll' ? 'text' : 'poll'))}
-                        className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer ${
+                        className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer ${
                           composerMode === 'poll'
                             ? 'bg-[#4C0519] text-white'
                             : 'bg-[#FFF5F7] border border-[#FECDD3] text-[#4C0519] hover:bg-[#FFE4E8]'
                         }`}
                       >
                         <BarChart3 className="w-3.5 h-3.5" />
-                        <span>{t('पोल बनाएं', 'Poll')}</span>
+                        <span>{t('पोल', 'Poll')}</span>
                       </button>
 
                       <button
@@ -3789,7 +4574,7 @@ export function DarshanSamvadView({
                         onClick={() =>
                           setExpiresInHours((h) => (h === 0 ? 24 : h === 24 ? 1 : 0))
                         }
-                        className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer ml-auto ${
+                        className={`min-h-[36px] px-2.5 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1 cursor-pointer ml-auto ${
                           expiresInHours > 0
                             ? 'bg-amber-100 border border-amber-300 text-amber-950'
                             : 'bg-[#FFF5F7] border border-[#FECDD3] text-[#881337]'
@@ -3799,10 +4584,38 @@ export function DarshanSamvadView({
                         <span>
                           {expiresInHours === 0
                             ? t('टाइमर: बंद', 'Timer: Off')
-                            : t(`ऑटो-डिलीट: ${expiresInHours}घं`, `Disappear: ${expiresInHours}h`)}
+                            : `${expiresInHours}h`}
                         </span>
                       </button>
                     </div>
+
+                    {draftVideoPreview && (
+                      <div className="relative rounded-xl overflow-hidden border border-emerald-300 bg-black max-w-xs">
+                        <video
+                          src={draftVideoPreview}
+                          controls
+                          playsInline
+                          className="w-full max-h-40 object-contain"
+                        />
+                        <div className="px-2.5 py-1 bg-black/80 text-[10px] text-white flex items-center justify-between gap-2 font-mono-num">
+                          <span className="truncate">{draftVideoName}</span>
+                          <span>{formatFileSizeShort(draftVideoSize)}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (draftVideoPreview.startsWith('blob:')) URL.revokeObjectURL(draftVideoPreview);
+                            setDraftVideoFile(null);
+                            setDraftVideoPreview('');
+                            setDraftVideoName('');
+                            setDraftVideoSize(0);
+                          }}
+                          className="absolute top-1.5 right-1.5 w-7 h-7 rounded-full bg-black/75 text-white flex items-center justify-center cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
 
                     {draftPhotoUrl && (
                       <div className="relative inline-block rounded-xl overflow-hidden border border-[#FDA4AF]">
@@ -3883,18 +4696,19 @@ export function DarshanSamvadView({
                             if (copyrightReject) setCopyrightReject(null);
                           }}
                           placeholder={t(
-                            'अपना ओरिजिनल मैसेज लिखें (बिना फोन नंबर शेयर किए)...',
-                            'Write your original message (without sharing your phone number)...'
+                            'मैसेज या वीडियो कैप्शन लिखें (100% कॉपीराइट-फ्री)...',
+                            'Message or video caption (100% Copyright-Free)...'
                           )}
-                          className="flex-1 h-11 px-3.5 rounded-xl bg-[#FFF5F7] border border-[#FDA4AF] text-xs sm:text-sm text-[#4C0519] focus:outline-none focus:ring-2 focus:ring-[#E11D48]"
+                          className="flex-1 h-11 px-4 rounded-full bg-[#FFF5F7] border border-[#FDA4AF] text-xs sm:text-sm text-[#4C0519] focus:outline-none focus:ring-2 focus:ring-emerald-600"
                         />
                         <button
                           type="submit"
                           disabled={sendingMsg}
-                          className="h-11 px-4 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] disabled:opacity-60 text-white text-xs sm:text-sm font-extrabold flex items-center gap-1.5 shadow-sm whitespace-nowrap cursor-pointer"
+                          aria-label={t('भेजें', 'Send')}
+                          className="h-11 px-4 rounded-full bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs sm:text-sm font-extrabold flex items-center gap-1.5 shadow-sm whitespace-nowrap cursor-pointer"
                         >
                           <Send className="w-4 h-4" />
-                          <span>{sendingMsg ? t('भेज रहे हैं...', 'Sending...') : t('भेजें', 'Send')}</span>
+                          <span>{sendingMsg ? t('भेज रहे...', 'Sending...') : t('भेजें', 'Send')}</span>
                         </button>
                       </div>
                     )}
@@ -3904,13 +4718,23 @@ export function DarshanSamvadView({
                         <button
                           type="submit"
                           disabled={sendingMsg}
-                          className="h-11 px-5 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] text-white text-xs sm:text-sm font-extrabold flex items-center gap-1.5 cursor-pointer"
+                          className="h-11 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-extrabold flex items-center gap-1.5 cursor-pointer"
                         >
                           <Send className="w-4 h-4" />
                           <span>{t('पोल पोस्ट करें', 'Post Poll')}</span>
                         </button>
                       </div>
                     )}
+
+                    <div className="text-[11px] text-[#881337] flex items-center gap-1.5">
+                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                      <span>
+                        {t(
+                          '100% कॉपीराइट-फ्री · सिर्फ अपना ओरिजिनल वीडियो, फोटो व मैसेज भेजें',
+                          '100% Copyright-Free · Send only your own original videos, photos & messages'
+                        )}
+                      </span>
+                    </div>
                   </form>
                 )}
               </>
@@ -4842,6 +5666,124 @@ export function DarshanSamvadView({
           </form>
         </div>
       )}
+
+      {/* SAVE NORMAL CONTACT & START CHAT MODAL */}
+      {contactModalOpen && (
+        <div className="fixed inset-0 z-[9993] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSaveContact}
+            className="w-full max-w-md rounded-3xl bg-white border border-[#FECDD3] p-5 shadow-2xl space-y-4"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <span className="w-10 h-10 rounded-xl bg-emerald-700 text-white flex items-center justify-center shrink-0">
+                  <UserPlus className="w-5 h-5" />
+                </span>
+                <div>
+                  <h2 className="font-display text-base font-extrabold text-[#4C0519]">
+                    {t('नया कॉन्टैक्ट सेव करें', 'Save Contact & Start Chat')}
+                  </h2>
+                  <p className="text-[11px] text-[#881337]">
+                    {t(
+                      'नाम व मोबाइल नंबर सेव करें और वीडियो, फोटो, वॉइस व मैसेज भेजें',
+                      'Save name & mobile number to send messages, videos, photos & voice notes'
+                    )}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setContactModalOpen(false)}
+                aria-label={t('बंद करें', 'Close')}
+                className="w-9 h-9 rounded-xl bg-[#FFE4E8] text-[#881337] flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-extrabold text-[#4C0519] mb-1">
+                  {t('नाम *', 'Contact Name *')}
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={contactNameDraft}
+                  onChange={(e) => {
+                    setContactNameDraft(e.target.value);
+                    if (contactError) setContactError(null);
+                  }}
+                  placeholder={t('जैसे Kiran / Rahul', 'e.g. Kiran / Rahul')}
+                  className="w-full h-11 px-3.5 rounded-xl bg-[#FFF5F7] border border-[#FDA4AF] text-sm text-[#4C0519] focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-extrabold text-[#4C0519] mb-1">
+                  {t('मोबाइल नंबर *', 'Mobile Number *')}
+                </label>
+                <div className="relative">
+                  <Phone className="w-4 h-4 text-emerald-700 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="tel"
+                    inputMode="tel"
+                    required
+                    value={contactPhoneDraft}
+                    onChange={(e) => {
+                      setContactPhoneDraft(e.target.value);
+                      if (contactError) setContactError(null);
+                    }}
+                    placeholder={t('10 अंकों का मोबाइल नंबर', '10-digit mobile number')}
+                    className="w-full h-11 pl-10 pr-3.5 rounded-xl bg-[#FFF5F7] border border-[#FDA4AF] text-sm font-mono-num text-[#4C0519] focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-extrabold text-[#4C0519] mb-1">
+                  {t('छोटा नोट (वैकल्पिक)', 'Note / About (Optional)')}
+                </label>
+                <input
+                  type="text"
+                  value={contactAboutDraft}
+                  onChange={(e) => setContactAboutDraft(e.target.value)}
+                  placeholder={t('जैसे दोस्त, परिवार या दुकान', 'e.g. Friend, Family or Shop')}
+                  className="w-full h-10 px-3.5 rounded-xl bg-[#FFF5F7] border border-[#FECDD3] text-xs text-[#4C0519]"
+                />
+              </div>
+            </div>
+
+            {contactError && (
+              <div className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs font-bold text-red-700">
+                {contactError}
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setContactModalOpen(false)}
+                className="min-h-[42px] px-4 rounded-xl bg-[#FFE4E8] text-[#881337] text-xs font-extrabold cursor-pointer"
+              >
+                {t('रद्द करें', 'Cancel')}
+              </button>
+              <button
+                type="submit"
+                disabled={savingContact}
+                className="min-h-[42px] px-5 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+              >
+                <UserPlus className="w-4 h-4" />
+                <span>
+                  {savingContact
+                    ? t('सेव हो रहा है...', 'Saving...')
+                    : t('सेव करें और चैट खोलें', 'Save & Open Chat')}
+                </span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
@@ -5364,6 +6306,15 @@ export function AdminSamvadModerationCard({
         </div>
 
         {m.text && <p className="text-xs sm:text-sm text-[#4C0519] whitespace-pre-line">{m.text}</p>}
+        {m.mediaType === 'video' && m.mediaUrl && (
+          <video
+            src={m.mediaUrl}
+            controls
+            playsInline
+            preload="metadata"
+            className="w-full max-h-56 rounded-xl border border-[#FECDD3] bg-black"
+          />
+        )}
         {m.mediaType === 'photo' && m.mediaUrl && (
           <img
             src={m.mediaUrl}

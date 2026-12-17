@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { WebSocketServer, type WebSocket } from 'ws';
 import {
   fetchWatermarkFreeSectionVideos,
   fetchWatermarkFreeSongs,
@@ -24,6 +25,7 @@ const VIDEOS_JSON_PATH = path.resolve(DATA_DIR, 'published-videos.json');
 const SHOP_ADS_JSON_PATH = path.resolve(DATA_DIR, 'shop-ads.json');
 const CHANNEL_UPDATES_JSON_PATH = path.resolve(DATA_DIR, 'channel-updates.json');
 const SAMVAD_JSON_PATH = path.resolve(DATA_DIR, 'samvad-hub.json');
+const SAMVAD_CONTACTS_JSON_PATH = path.resolve(DATA_DIR, 'samvad-contacts.json');
 const APP_ACCOUNTS_JSON_PATH = path.resolve(DATA_DIR, 'app-accounts.json');
 
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
@@ -53,6 +55,118 @@ interface VerifiedSamvadUser {
   emailVerified: boolean;
   name: string;
   isAdmin: boolean;
+  phoneDigits?: string;
+}
+
+interface StoredAppAccount {
+  uid: string;
+  name: string;
+  email: string;
+  phone?: string;
+  role: 'public' | 'owner';
+  method: 'google' | 'signup';
+  completedAtMs: number;
+}
+
+function normalizePhoneDigits(raw: string): string {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (digits.length > 10 && digits.startsWith('91')) return digits.slice(-10);
+  if (digits.length > 10 && digits.startsWith('0')) return digits.slice(-10);
+  return digits;
+}
+
+function readStoredAppAccounts(): StoredAppAccount[] {
+  try {
+    if (!fs.existsSync(APP_ACCOUNTS_JSON_PATH)) return [];
+    const raw = fs.readFileSync(APP_ACCOUNTS_JSON_PATH, 'utf8');
+    const parsed = JSON.parse(raw) as StoredAppAccount[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeStoredAppAccounts(accounts: StoredAppAccount[]): void {
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(
+      APP_ACCOUNTS_JSON_PATH,
+      JSON.stringify(accounts.slice(0, 5000), null, 2),
+      'utf8'
+    );
+  } catch {
+    // ignore disk errors
+  }
+}
+
+function parseCookiesHeader(header: string | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!header) return out;
+  for (const part of header.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const k = part.slice(0, idx).trim();
+    const v = part.slice(idx + 1).trim();
+    try {
+      out[k] = decodeURIComponent(v);
+    } catch {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
+async function verifyFirebaseIdTokenFromRequest(
+  req: Request
+): Promise<VerifiedSamvadUser | null> {
+  // Prefer X-Firebase-Auth so Cloud Run / reverse-proxy frontends do not intercept Authorization: Bearer
+  const customHeader = String(req.headers['x-firebase-auth'] || '').trim();
+  const authHeader = String(req.headers.authorization || '').trim();
+  const token = customHeader
+    ? customHeader.replace(/^Bearer\s+/i, '').trim()
+    : authHeader.startsWith('Bearer ')
+      ? authHeader.slice(7).trim()
+      : '';
+  const firebaseUser = await verifyFirebaseTokenString(token);
+  if (firebaseUser) {
+    const accounts = readStoredAppAccounts();
+    const acc = accounts.find(
+      (a) =>
+        a.uid === firebaseUser.uid ||
+        (firebaseUser.email && a.email.toLowerCase() === firebaseUser.email.toLowerCase())
+    );
+    return {
+      ...firebaseUser,
+      phoneDigits: acc?.phone ? normalizePhoneDigits(acc.phone) : undefined,
+    };
+  }
+  return null;
+}
+
+async function verifySamvadRequestUser(
+  req: Request
+): Promise<VerifiedSamvadUser | null> {
+  const firebaseUser = await verifyFirebaseIdTokenFromRequest(req);
+  if (firebaseUser) return firebaseUser;
+
+  const cookies = parseCookiesHeader(req.headers.cookie);
+  const headerUid = String(req.headers['x-app-account-uid'] || '').trim();
+  const accountUid = headerUid || cookies['dd_account_uid'] || '';
+  if (!accountUid) return null;
+
+  const accounts = readStoredAppAccounts();
+  const matched = accounts.find((a) => a.uid === accountUid);
+  if (!matched) return null;
+
+  return {
+    uid: matched.uid,
+    email: matched.email.toLowerCase(),
+    emailVerified: false,
+    name: matched.name || 'Member',
+    // Never grant admin privileges from cookie/header alone without verified Firebase Google token
+    isAdmin: false,
+    phoneDigits: matched.phone ? normalizePhoneDigits(matched.phone) : undefined,
+  };
 }
 
 let cachedGoogleCerts: { certs: Record<string, string>; expiresAtMs: number } | null = null;
@@ -163,19 +277,7 @@ async function verifyFirebaseTokenString(
   }
 }
 
-async function verifyFirebaseIdTokenFromRequest(
-  req: Request
-): Promise<VerifiedSamvadUser | null> {
-  // Prefer X-Firebase-Auth so Cloud Run / reverse-proxy frontends do not intercept Authorization: Bearer
-  const customHeader = String(req.headers['x-firebase-auth'] || '').trim();
-  const authHeader = String(req.headers.authorization || '').trim();
-  const token = customHeader
-    ? customHeader.replace(/^Bearer\s+/i, '').trim()
-    : authHeader.startsWith('Bearer ')
-      ? authHeader.slice(7).trim()
-      : '';
-  return verifyFirebaseTokenString(token);
-}
+
 
 function checkServerCopyright(parts: Array<string | undefined | null>): string | null {
   const combined = parts.filter(Boolean).join(' ');
@@ -373,10 +475,27 @@ interface StoredSamvadCircle {
   hostUid?: string;
   hostEmail?: string;
   isPrivate: boolean;
+  isDirect?: boolean;
+  participantUids?: string[];
+  participantPhones?: string[];
+  participantNames?: Record<string, string>;
   joinCode?: string;
   memberCount: number;
   accentColor: string;
   createdAtMs: number;
+}
+
+interface StoredSamvadContact {
+  id: string;
+  ownerUid: string;
+  name: string;
+  phone: string;
+  phoneDigits: string;
+  about?: string;
+  avatarColor: string;
+  linkedUid?: string;
+  createdAtMs: number;
+  updatedAtMs: number;
 }
 
 interface StoredSamvadPollOption {
@@ -393,9 +512,10 @@ interface StoredSamvadMessage {
   authorUid: string;
   authorEmail?: string;
   text: string;
-  mediaType: 'text' | 'photo' | 'audio' | 'poll';
+  mediaType: 'text' | 'photo' | 'audio' | 'video' | 'poll';
   mediaUrl?: string;
   originalFileName?: string;
+  fileSizeBytes?: number;
   pollQuestion?: string;
   pollOptions?: StoredSamvadPollOption[];
   replyToId?: string;
@@ -783,7 +903,14 @@ function sanitizeCircleForPublic(
   viewer: VerifiedSamvadUser | null,
   allowedCodes: Set<string>
 ): StoredSamvadCircle | null {
-  if (c.isPrivate) {
+  if (c.isDirect) {
+    if (!viewer) return null;
+    const isParticipant =
+      (c.hostUid && c.hostUid === viewer.uid) ||
+      Boolean(c.participantUids?.includes(viewer.uid)) ||
+      Boolean(viewer.phoneDigits && c.participantPhones?.includes(viewer.phoneDigits));
+    if (!isParticipant) return null;
+  } else if (c.isPrivate) {
     const canSee =
       Boolean(viewer?.isAdmin) ||
       Boolean(viewer && c.hostUid && c.hostUid === viewer.uid) ||
@@ -809,6 +936,24 @@ function writeSamvadState(state: StoredSamvadState): void {
   const tmpPath = `${SAMVAD_JSON_PATH}.tmp`;
   fs.writeFileSync(tmpPath, JSON.stringify(state, null, 2), 'utf8');
   fs.renameSync(tmpPath, SAMVAD_JSON_PATH);
+}
+
+function readStoredSamvadContacts(): StoredSamvadContact[] {
+  try {
+    if (!fs.existsSync(SAMVAD_CONTACTS_JSON_PATH)) return [];
+    const raw = fs.readFileSync(SAMVAD_CONTACTS_JSON_PATH, 'utf8');
+    const parsed = JSON.parse(raw) as StoredSamvadContact[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeStoredSamvadContacts(contacts: StoredSamvadContact[]): void {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  const tmpPath = `${SAMVAD_CONTACTS_JSON_PATH}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify(contacts.slice(0, 5000), null, 2), 'utf8');
+  fs.renameSync(tmpPath, SAMVAD_CONTACTS_JSON_PATH);
 }
 
 function guessExtension(contentType: string, rawFileName: string): string {
@@ -870,6 +1015,61 @@ function persistBase64ThumbnailIfNeeded(safeId: string, thumbnail: string): stri
 async function startServer() {
   const app = express();
   const server = http.createServer(app);
+  const samvadWss = new WebSocketServer({ noServer: true });
+  const samvadClients = new Set<WebSocket>();
+
+  samvadWss.on('connection', (ws) => {
+    samvadClients.add(ws);
+    ws.on('close', () => {
+      samvadClients.delete(ws);
+    });
+    ws.on('error', () => {
+      samvadClients.delete(ws);
+    });
+  });
+
+  const pingInterval = setInterval(() => {
+    samvadClients.forEach((client) => {
+      if (client.readyState === 1) {
+        try {
+          client.ping();
+        } catch {
+          // ignore
+        }
+      }
+    });
+  }, 30_000);
+  server.on('close', () => clearInterval(pingInterval));
+
+  server.on('upgrade', (request, socket, head) => {
+    try {
+      const reqUrl = new URL(request.url || '/', `http://${request.headers.host || 'localhost'}`);
+      if (reqUrl.pathname === '/ws/samvad-chat') {
+        samvadWss.handleUpgrade(request, socket, head, (ws) => {
+          samvadWss.emit('connection', ws, request);
+        });
+      }
+    } catch {
+      // ignore non-Samvad upgrade requests (e.g. Vite)
+    }
+  });
+
+  const broadcastSamvadEvent = (payload: {
+    type: 'sync' | 'message';
+    circleId?: string;
+    message?: StoredSamvadMessage;
+  }) => {
+    const serialized = JSON.stringify(payload);
+    samvadClients.forEach((client) => {
+      if (client.readyState === 1) {
+        try {
+          client.send(serialized);
+        } catch {
+          // ignore
+        }
+      }
+    });
+  };
 
   app.use(express.json({ limit: '15mb' }));
 
@@ -1301,12 +1501,12 @@ async function startServer() {
   });
 
   // ============================================================================
-  // DARSHANSAMVAD — SAFETY-FIRST MESSAGING, 24-HR MOMENTS, POLLS & ADMIN AUDIT
+  // DARSHANSAMVAD — SAFETY-FIRST MESSAGING, CONTACTS, VIDEO, POLLS & REALTIME
   // ============================================================================
   app.get('/api/samvad/state', async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const state = readSamvadState();
-    const viewer = await verifyFirebaseIdTokenFromRequest(req);
+    const viewer = await verifySamvadRequestUser(req);
     const rawCodes = String(req.headers['x-samvad-codes'] || '');
     const allowedCodes = new Set(
       rawCodes
@@ -1349,12 +1549,250 @@ async function startServer() {
     });
   });
 
+  // Saved Normal Contacts CRUD (with registered app user matching for instant 1-on-1 chat)
+  app.get('/api/samvad/contacts', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const viewer = await verifySamvadRequestUser(req);
+    if (!viewer) {
+      res.json({ contacts: [] });
+      return;
+    }
+    const accounts = readStoredAppAccounts();
+    const all = readStoredSamvadContacts().filter((c) => c.ownerUid === viewer.uid);
+    const enriched = all.map((c) => {
+      const matched = accounts.find(
+        (a) => a.phone && normalizePhoneDigits(a.phone) === c.phoneDigits
+      );
+      return {
+        ...c,
+        linkedUid: matched?.uid || c.linkedUid,
+      };
+    });
+    res.json({ contacts: enriched.sort((a, b) => b.updatedAtMs - a.updatedAtMs) });
+  });
+
+  app.post('/api/samvad/contacts', async (req: Request, res: Response) => {
+    try {
+      const verified = await verifySamvadRequestUser(req);
+      if (!verified) {
+        res.status(401).json({ error: 'Contact save karne ke liye pehle Login / Sign Up karein.' });
+        return;
+      }
+      const name = String(req.body?.name || '').trim().slice(0, 60);
+      const phone = String(req.body?.phone || '').trim().slice(0, 24);
+      const about = String(req.body?.about || '').trim().slice(0, 120);
+      const phoneDigits = normalizePhoneDigits(phone);
+
+      if (name.length < 1) {
+        res.status(400).json({ error: 'Contact ka naam daalein.' });
+        return;
+      }
+      if (phoneDigits.length < 6) {
+        res.status(400).json({ error: 'Sahi mobile number daalein (kam se kam 6–10 digits).' });
+        return;
+      }
+
+      const illegalHit = checkServerIllegalContent([name, about]);
+      if (illegalHit) {
+        res.status(400).json({ error: illegalHit.message });
+        return;
+      }
+      const copyrightHit = checkServerCopyright([name, about]);
+      if (copyrightHit) {
+        res.status(400).json({ error: `Copyrighted term ("${copyrightHit}") allowed nahi hai.` });
+        return;
+      }
+
+      const accounts = readStoredAppAccounts();
+      const matchedAcc = accounts.find(
+        (a) => a.phone && normalizePhoneDigits(a.phone) === phoneDigits
+      );
+
+      const palette = ['#059669', '#0F766E', '#BE123C', '#2563EB', '#7C3AED', '#D97706'];
+      const contacts = readStoredSamvadContacts();
+      const existingIdx = contacts.findIndex(
+        (c) => c.ownerUid === verified.uid && c.phoneDigits === phoneDigits
+      );
+      const now = Date.now();
+      let saved: StoredSamvadContact;
+      if (existingIdx >= 0) {
+        saved = {
+          ...contacts[existingIdx],
+          name,
+          phone,
+          about: about || contacts[existingIdx].about,
+          linkedUid: matchedAcc?.uid || contacts[existingIdx].linkedUid,
+          updatedAtMs: now,
+        };
+        contacts[existingIdx] = saved;
+      } else {
+        saved = {
+          id: `ct-${now}-${Math.random().toString(36).slice(2, 6)}`,
+          ownerUid: verified.uid,
+          name,
+          phone,
+          phoneDigits,
+          about: about || undefined,
+          avatarColor: palette[contacts.length % palette.length],
+          linkedUid: matchedAcc?.uid,
+          createdAtMs: now,
+          updatedAtMs: now,
+        };
+        contacts.unshift(saved);
+      }
+      writeStoredSamvadContacts(contacts);
+      res.json({ ok: true, contact: saved });
+    } catch (err) {
+      console.error('Save contact failed:', err);
+      res.status(500).json({ error: 'Contact save nahi ho paya.' });
+    }
+  });
+
+  app.delete('/api/samvad/contacts/:id', async (req: Request, res: Response) => {
+    const verified = await verifySamvadRequestUser(req);
+    if (!verified) {
+      res.status(401).json({ error: 'Login required' });
+      return;
+    }
+    const safeId = sanitizeId(String(req.params.id || ''));
+    const contacts = readStoredSamvadContacts();
+    const next = contacts.filter((c) => !(c.id === safeId && c.ownerUid === verified.uid));
+    writeStoredSamvadContacts(next);
+    res.json({ ok: true });
+  });
+
+  // Open or create a 1-on-1 Direct Contact Chat thread
+  app.post('/api/samvad/direct-chats/open', async (req: Request, res: Response) => {
+    try {
+      const verified = await verifySamvadRequestUser(req);
+      if (!verified) {
+        res.status(401).json({ error: 'Chat kholne ke liye pehle Login karein.' });
+        return;
+      }
+      const contactName = String(req.body?.contactName || '').trim().slice(0, 60);
+      const contactPhone = String(req.body?.contactPhone || '').trim().slice(0, 24);
+      const phoneDigits = normalizePhoneDigits(contactPhone);
+      if (!contactName || phoneDigits.length < 6) {
+        res.status(400).json({ error: 'Valid contact name and phone number required.' });
+        return;
+      }
+
+      const accounts = readStoredAppAccounts();
+      const targetAcc = accounts.find(
+        (a) => a.phone && normalizePhoneDigits(a.phone) === phoneDigits
+      );
+
+      const state = readSamvadState();
+      const existing = state.circles.find((c) => {
+        if (!c.isDirect) return false;
+        const hasViewer =
+          c.hostUid === verified.uid ||
+          Boolean(c.participantUids?.includes(verified.uid)) ||
+          Boolean(verified.phoneDigits && c.participantPhones?.includes(verified.phoneDigits));
+        const hasTarget =
+          Boolean(c.participantPhones?.includes(phoneDigits)) ||
+          Boolean(targetAcc && c.participantUids?.includes(targetAcc.uid));
+        return hasViewer && hasTarget;
+      });
+
+      if (existing) {
+        const safe = sanitizeCircleForPublic(existing, verified, new Set());
+        res.json({ ok: true, circle: safe });
+        return;
+      }
+
+      const participantUids = Array.from(
+        new Set([verified.uid, ...(targetAcc ? [targetAcc.uid] : [])])
+      );
+      const participantPhones = Array.from(
+        new Set([phoneDigits, ...(verified.phoneDigits ? [verified.phoneDigits] : [])])
+      );
+      const participantNames: Record<string, string> = {
+        [verified.uid]: verified.name,
+        ...(verified.phoneDigits ? { [verified.phoneDigits]: verified.name } : {}),
+        [phoneDigits]: contactName,
+        ...(targetAcc ? { [targetAcc.uid]: contactName } : {}),
+      };
+
+      const dmCircle: StoredSamvadCircle = {
+        id: `dm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        name: contactName,
+        topic: contactPhone,
+        description: `Direct Chat · ${contactPhone}`,
+        hostName: verified.name,
+        hostHandle: `@${verified.email.split('@')[0]}`,
+        hostUid: verified.uid,
+        hostEmail: verified.email,
+        isPrivate: true,
+        isDirect: true,
+        participantUids,
+        participantPhones,
+        participantNames,
+        memberCount: participantUids.length,
+        accentColor: '#059669',
+        createdAtMs: Date.now(),
+      };
+
+      state.circles = [dmCircle, ...state.circles].slice(0, 200);
+      writeSamvadState(state);
+      broadcastSamvadEvent({ type: 'sync', circleId: dmCircle.id });
+      const safe = sanitizeCircleForPublic(dmCircle, verified, new Set());
+      res.json({ ok: true, circle: safe });
+    } catch (err) {
+      console.error('Open direct chat failed:', err);
+      res.status(500).json({ error: 'Direct chat open nahi ho paya.' });
+    }
+  });
+
+  // Upload Video or Voice Note binary for Samvad Chat Messages (with server copyright filename guard)
+  app.post(
+    '/api/samvad/media/:id',
+    express.raw({ type: '*/*', limit: '100mb' }),
+    async (req: Request, res: Response) => {
+      try {
+        const verified = await verifySamvadRequestUser(req);
+        if (!verified) {
+          res.status(401).json({ error: 'Media bhejne ke liye pehle Login karein.' });
+          return;
+        }
+        const safeId = sanitizeId(String(req.params.id || ''));
+        const body = req.body;
+        if (!Buffer.isBuffer(body) || body.length === 0) {
+          res.status(400).json({ error: 'Empty media file' });
+          return;
+        }
+        const contentType = String(req.headers['content-type'] || 'video/mp4');
+        const rawFileName = decodeURIComponent(String(req.headers['x-file-name'] || ''));
+        const copyrightHit = checkServerCopyright([rawFileName]);
+        if (copyrightHit) {
+          res.status(400).json({
+            error: 'Copyright Content - Upload Not Allowed',
+            reason: `Blocked file source ("${copyrightHit}"). Sirf apna Original video/audio bhejein.`,
+          });
+          return;
+        }
+        const ext = guessExtension(contentType, rawFileName);
+        const fileName = `samvad-${safeId}${ext}`;
+        const filePath = path.resolve(UPLOADS_DIR, fileName);
+        if (!filePath.startsWith(UPLOADS_DIR)) {
+          res.status(400).json({ error: 'Invalid upload path' });
+          return;
+        }
+        fs.writeFileSync(filePath, body);
+        res.json({ ok: true, mediaUrl: `/uploads/${fileName}` });
+      } catch (err) {
+        console.error('Samvad media upload failed:', err);
+        res.status(500).json({ error: 'Video/Audio upload fail ho gaya.' });
+      }
+    }
+  );
+
   app.post('/api/samvad/circles/join', async (req: Request, res: Response) => {
     try {
-      const verified = await verifyFirebaseIdTokenFromRequest(req);
+      const verified = await verifySamvadRequestUser(req);
       if (!verified) {
         res.status(401).json({
-          error: 'Login zaroori hai: Secret Room join karne ke liye Google Login karein.',
+          error: 'Login zaroori hai: Secret Room join karne ke liye Login karein.',
         });
         return;
       }
@@ -1371,7 +1809,7 @@ async function startServer() {
         res.status(400).json({ error: 'Sahi 6-digit Secret Room code dalein.' });
         return;
       }
-      const found = state.circles.find((c) => c.isPrivate && c.joinCode === code);
+      const found = state.circles.find((c) => c.isPrivate && !c.isDirect && c.joinCode === code);
       if (!found) {
         res.status(404).json({ error: 'Is 6-digit code ka koi Secret Room nahi mila.' });
         return;
@@ -1385,10 +1823,10 @@ async function startServer() {
 
   app.post('/api/samvad/circles', async (req: Request, res: Response) => {
     try {
-      const verified = await verifyFirebaseIdTokenFromRequest(req);
+      const verified = await verifySamvadRequestUser(req);
       if (!verified) {
         res.status(401).json({
-          error: 'Login zaroori hai: Naya Circle ya Secret Room banane ke liye Google Account se Login karein.',
+          error: 'Login zaroori hai: Naya Circle ya Secret Room banane ke liye Login karein.',
         });
         return;
       }
@@ -1481,8 +1919,9 @@ async function startServer() {
         accentColor: String(body?.accentColor || '#E11D48').slice(0, 20),
         createdAtMs: Date.now(),
       };
-      state.circles = [circle, ...state.circles].slice(0, 60);
+      state.circles = [circle, ...state.circles].slice(0, 200);
       writeSamvadState(state);
+      broadcastSamvadEvent({ type: 'sync', circleId: circle.id });
       const { hostEmail: _omit, ...safeCircle } = circle;
       res.json({ ok: true, circle: safeCircle });
     } catch (err) {
@@ -1493,10 +1932,10 @@ async function startServer() {
 
   app.post('/api/samvad/messages', async (req: Request, res: Response) => {
     try {
-      const verified = await verifyFirebaseIdTokenFromRequest(req);
+      const verified = await verifySamvadRequestUser(req);
       if (!verified) {
         res.status(401).json({
-          error: 'Login zaroori hai: Message ya Poll bhejne ke liye pehle Google Account se Login karein.',
+          error: 'Login zaroori hai: Message ya Video bhejne ke liye pehle Login karein.',
         });
         return;
       }
@@ -1514,7 +1953,7 @@ async function startServer() {
         });
         return;
       }
-      if (!verified.isAdmin && !checkSamvadRateLimit(verified.uid, 12)) {
+      if (!verified.isAdmin && !checkSamvadRateLimit(verified.uid, 20)) {
         res.status(429).json({ error: 'Bahut zyada messages ek saath bheje gaye — 1 minute baad try karein.' });
         return;
       }
@@ -1528,6 +1967,20 @@ async function startServer() {
       if (!targetCircle) {
         res.status(404).json({ error: 'Circle not found' });
         return;
+      }
+
+      if (targetCircle.isDirect) {
+        const isParticipant =
+          targetCircle.hostUid === verified.uid ||
+          Boolean(targetCircle.participantUids?.includes(verified.uid)) ||
+          Boolean(
+            verified.phoneDigits &&
+              targetCircle.participantPhones?.includes(verified.phoneDigits)
+          );
+        if (!isParticipant) {
+          res.status(403).json({ error: 'Private chat access denied.' });
+          return;
+        }
       }
 
       const text = String(body.text || '').trim().slice(0, 1200);
@@ -1546,16 +1999,19 @@ async function startServer() {
         .slice(0, 4);
 
       const mediaType: StoredSamvadMessage['mediaType'] =
-        body.mediaType === 'photo' || body.mediaType === 'audio' || body.mediaType === 'poll'
+        body.mediaType === 'photo' ||
+        body.mediaType === 'audio' ||
+        body.mediaType === 'video' ||
+        body.mediaType === 'poll'
           ? body.mediaType
           : 'text';
 
       if (!text && !rawMediaUrl && !(mediaType === 'poll' && pollQuestion && pollOptions.length >= 2)) {
-        res.status(400).json({ error: 'Original message, voice note, photo ya poll daalein.' });
+        res.status(400).json({ error: 'Original message, video, voice note, photo ya poll daalein.' });
         return;
       }
 
-      // STRICT ILLEGAL / SCAM / ABUSE FILTER — runs on BOTH Public Circles AND Private Secret Rooms!
+      // STRICT ILLEGAL / SCAM / ABUSE FILTER — runs on Public Circles, Direct Chats & Secret Rooms!
       const illegalHit = checkServerIllegalContent([
         text,
         pollQuestion,
@@ -1607,7 +2063,8 @@ async function startServer() {
       const safeMediaUrl =
         mediaType === 'photo'
           ? persistBase64ThumbnailIfNeeded(safeId, rawMediaUrl)
-          : mediaType === 'audio' && rawMediaUrl.startsWith('/uploads/')
+          : (mediaType === 'audio' || mediaType === 'video') &&
+              (rawMediaUrl.startsWith('/uploads/') || rawMediaUrl.startsWith(`data:${mediaType}/`))
             ? rawMediaUrl
             : '';
 
@@ -1616,10 +2073,10 @@ async function startServer() {
       const now = Date.now();
       const expiresAtMs = expiresInHours > 0 ? now + expiresInHours * 3600000 : undefined;
 
-      // Only cryptographically verified Admin OR Private Secret Room posts go live directly;
-      // ALL public circle user messages require Admin Approval!
+      // Direct Contact Chats, Private Secret Rooms, and verified Admin posts go live directly;
+      // Public community circle posts require Admin approval.
       const status: StoredSamvadMessage['status'] =
-        targetCircle.isPrivate || verified.isAdmin ? 'approved' : 'pending';
+        targetCircle.isDirect || targetCircle.isPrivate || verified.isAdmin ? 'approved' : 'pending';
 
       const msg: StoredSamvadMessage = {
         id: safeId,
@@ -1632,6 +2089,7 @@ async function startServer() {
         mediaType,
         mediaUrl: safeMediaUrl || undefined,
         originalFileName: originalFileName || undefined,
+        fileSizeBytes: typeof body.fileSizeBytes === 'number' ? body.fileSizeBytes : undefined,
         pollQuestion: mediaType === 'poll' ? pollQuestion : undefined,
         pollOptions: mediaType === 'poll' ? pollOptions : undefined,
         replyToId: body.replyToId ? String(body.replyToId).slice(0, 80) : undefined,
@@ -1652,9 +2110,11 @@ async function startServer() {
         createdAtMs: now,
       };
 
-      state.messages = [...state.messages, msg].slice(-400);
+      state.messages = [...state.messages, msg].slice(-800);
       writeSamvadState(state);
-      res.json({ ok: true, message: sanitizeMessageForPublic(msg) });
+      const safeMessage = sanitizeMessageForPublic(msg);
+      broadcastSamvadEvent({ type: 'message', circleId: targetCircle.id, message: safeMessage });
+      res.json({ ok: true, message: safeMessage });
     } catch (err) {
       console.error('Post samvad message failed:', err);
       res.status(500).json({ error: 'Message bhejne me dikkat aayi.' });
@@ -1715,6 +2175,7 @@ async function startServer() {
         ),
       };
       writeSamvadState(state);
+      broadcastSamvadEvent({ type: 'sync', circleId: state.messages[idx].circleId });
       res.json({ ok: true, message: sanitizeMessageForPublic(state.messages[idx]) });
     } catch {
       res.status(500).json({ error: 'Vote failed' });
@@ -1744,6 +2205,7 @@ async function startServer() {
         },
       };
       writeSamvadState(state);
+      broadcastSamvadEvent({ type: 'sync', circleId: state.messages[idx].circleId });
       res.json({ ok: true, message: sanitizeMessageForPublic(state.messages[idx]) });
     } catch {
       res.status(500).json({ error: 'Reaction failed' });
@@ -1766,6 +2228,7 @@ async function startServer() {
       }
       state.messages[idx] = { ...state.messages[idx], pinned: !state.messages[idx].pinned };
       writeSamvadState(state);
+      broadcastSamvadEvent({ type: 'sync', circleId: state.messages[idx].circleId });
       res.json({ ok: true, message: sanitizeMessageForPublic(state.messages[idx]) });
     } catch {
       res.status(500).json({ error: 'Pin toggle failed' });
@@ -1774,9 +2237,9 @@ async function startServer() {
 
   app.delete('/api/samvad/messages/:id', async (req: Request, res: Response) => {
     try {
-      const verified = await verifyFirebaseIdTokenFromRequest(req);
+      const verified = await verifySamvadRequestUser(req);
       if (!verified) {
-        res.status(401).json({ error: 'Delete karne ke liye verified Google Login zaroori hai.' });
+        res.status(401).json({ error: 'Delete karne ke liye Login zaroori hai.' });
         return;
       }
       const safeId = sanitizeId(String(req.params.id || ''));
@@ -1806,6 +2269,7 @@ async function startServer() {
         snippet: target.text.slice(0, 120),
       });
       writeSamvadState(state);
+      broadcastSamvadEvent({ type: 'sync', circleId: target.circleId });
       res.json({ ok: true });
     } catch {
       res.status(500).json({ error: 'Delete failed' });
@@ -1814,7 +2278,7 @@ async function startServer() {
 
   app.post('/api/samvad/moments', async (req: Request, res: Response) => {
     try {
-      const verified = await verifyFirebaseIdTokenFromRequest(req);
+      const verified = await verifySamvadRequestUser(req);
       if (!verified) {
         res.status(401).json({
           error: 'Login zaroori hai: 24-Hr Moment post karne ke liye pehle Google Account se Login karein.',
@@ -4087,55 +4551,6 @@ async function startServer() {
   });
 
   // ONE-TIME APP LOGIN / SIGNUP ACCOUNT PERSISTENCE (/api/accounts/*)
-  interface StoredAppAccount {
-    uid: string;
-    name: string;
-    email: string;
-    phone?: string;
-    role: 'public' | 'owner';
-    method: 'google' | 'signup';
-    completedAtMs: number;
-  }
-
-  const readStoredAppAccounts = (): StoredAppAccount[] => {
-    try {
-      if (!fs.existsSync(APP_ACCOUNTS_JSON_PATH)) return [];
-      const raw = fs.readFileSync(APP_ACCOUNTS_JSON_PATH, 'utf8');
-      const parsed = JSON.parse(raw) as StoredAppAccount[];
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return [];
-    }
-  };
-
-  const writeStoredAppAccounts = (accounts: StoredAppAccount[]): void => {
-    try {
-      fs.writeFileSync(
-        APP_ACCOUNTS_JSON_PATH,
-        JSON.stringify(accounts.slice(0, 5000), null, 2),
-        'utf8'
-      );
-    } catch {
-      // ignore disk errors
-    }
-  };
-
-  const parseCookiesHeader = (header: string | undefined): Record<string, string> => {
-    const out: Record<string, string> = {};
-    if (!header) return out;
-    for (const part of header.split(';')) {
-      const idx = part.indexOf('=');
-      if (idx <= 0) continue;
-      const k = part.slice(0, idx).trim();
-      const v = part.slice(idx + 1).trim();
-      try {
-        out[k] = decodeURIComponent(v);
-      } catch {
-        out[k] = v;
-      }
-    }
-    return out;
-  };
 
   app.get('/api/accounts/session', (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
