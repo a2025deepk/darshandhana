@@ -55,7 +55,9 @@ import {
   ensureFirebaseUid,
   firestoreReadyPromise,
   OWNER_EMAIL,
+  readGoogleRedirectResult,
   signInWithGoogle,
+  signInWithGoogleRedirect,
   signOutUser,
 } from './firebase';
 import { useImmersiveTouch } from './hooks/useImmersiveTouch';
@@ -187,30 +189,96 @@ function readJson<T>(key: string, fallback: T): T {
 
 const LEGACY_CODE_VIDEO_RE = /^(full-\d+|short-\d+|wildlife-[a-z0-9-]+|sea-[a-z0-9-]+)$/i;
 const COMPLETED_AUTH_STORAGE_KEY = 'darshandhana_completed_auth_v1';
+const COMPLETED_AUTH_COOKIE_NAME = 'dd_verified_profile';
 
-function loadCompletedAuthRecord(): CompletedAuthRecord | null {
+function readProfileFromCookie(): CompletedAuthRecord | null {
   try {
-    const raw = window.localStorage.getItem(COMPLETED_AUTH_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as CompletedAuthRecord;
+    const match = document.cookie.match(
+      new RegExp(`(?:^|;\\s*)${COMPLETED_AUTH_COOKIE_NAME}=([^;]+)`)
+    );
+    if (!match?.[1]) return null;
+    const parsed = JSON.parse(decodeURIComponent(match[1])) as CompletedAuthRecord;
     if (parsed && parsed.uid && parsed.name && parsed.email) {
       return parsed;
     }
-    return null;
   } catch {
-    return null;
+    // ignore malformed cookie
   }
+  return null;
+}
+
+function writeProfileToCookie(record: CompletedAuthRecord | null): void {
+  try {
+    if (!record) {
+      document.cookie = `${COMPLETED_AUTH_COOKIE_NAME}=; Path=/; Max-Age=0; SameSite=Lax`;
+      return;
+    }
+    const compact: CompletedAuthRecord = {
+      uid: record.uid,
+      name: record.name.slice(0, 50),
+      email: record.email.slice(0, 90),
+      ...(record.phone ? { phone: record.phone.slice(0, 24) } : {}),
+      role: record.role,
+      method: record.method,
+      completedAtMs: record.completedAtMs,
+    };
+    const isHttps = typeof window !== 'undefined' && window.location.protocol === 'https:';
+    document.cookie = `${COMPLETED_AUTH_COOKIE_NAME}=${encodeURIComponent(
+      JSON.stringify(compact)
+    )}; Path=/; Max-Age=31536000; ${isHttps ? 'SameSite=None; Secure' : 'SameSite=Lax'}`;
+  } catch {
+    // ignore cookie errors
+  }
+}
+
+function loadCompletedAuthRecord(): CompletedAuthRecord | null {
+  try {
+    const raw =
+      window.localStorage.getItem(COMPLETED_AUTH_STORAGE_KEY) ||
+      window.sessionStorage.getItem(COMPLETED_AUTH_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as CompletedAuthRecord;
+      if (parsed && parsed.uid && parsed.name && parsed.email) {
+        return parsed;
+      }
+    }
+  } catch {
+    // storage may be partitioned in strict WebViews
+  }
+  return readProfileFromCookie();
 }
 
 function saveCompletedAuthRecord(record: CompletedAuthRecord | null): void {
   try {
     if (!record) {
       window.localStorage.removeItem(COMPLETED_AUTH_STORAGE_KEY);
+      window.sessionStorage.removeItem(COMPLETED_AUTH_STORAGE_KEY);
     } else {
-      window.localStorage.setItem(COMPLETED_AUTH_STORAGE_KEY, JSON.stringify(record));
+      const serialized = JSON.stringify(record);
+      window.localStorage.setItem(COMPLETED_AUTH_STORAGE_KEY, serialized);
+      window.sessionStorage.setItem(COMPLETED_AUTH_STORAGE_KEY, serialized);
     }
   } catch {
-    // ignore quota errors
+    // ignore quota / WebView errors
+  }
+  writeProfileToCookie(record);
+}
+
+async function syncCompletedAuthToServer(
+  record: CompletedAuthRecord
+): Promise<CompletedAuthRecord | null> {
+  try {
+    const resp = await fetch('/api/accounts/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify(record),
+    });
+    if (!resp.ok) return null;
+    const data = (await resp.json()) as { account?: CompletedAuthRecord | null };
+    return data.account || null;
+  } catch {
+    return null;
   }
 }
 
@@ -1271,12 +1339,37 @@ export default function App() {
     }
   }, [activeTab, isOwnerAuthenticated]);
 
-  // 1. Auth Readiness & Firestore Reachability Gate
+  // 1. Auth Readiness, Server Session Recovery & Firestore Reachability Gate
   useEffect(() => {
     let active = true;
     void firestoreReadyPromise.then((reachable) => {
       if (active) setFirestoreOnline(reachable);
     });
+    void readGoogleRedirectResult().then((redirectCred) => {
+      if (!active || !redirectCred?.user?.email) return;
+      const u = redirectCred.user;
+      const record: CompletedAuthRecord = {
+        uid: u.uid,
+        name: u.displayName?.trim() || u.email!.split('@')[0] || 'User',
+        email: u.email!,
+        role: u.email!.toLowerCase() === OWNER_EMAIL.toLowerCase() ? 'owner' : 'public',
+        method: 'google',
+        completedAtMs: Date.now(),
+      };
+      setCompletedAuth(record);
+      saveCompletedAuthRecord(record);
+      void syncCompletedAuthToServer(record);
+    });
+    void fetch('/api/accounts/session', { credentials: 'include' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { account?: CompletedAuthRecord | null } | null) => {
+        if (!active || !data?.account) return;
+        setCompletedAuth((prev) => prev || data.account || null);
+        saveCompletedAuthRecord(data.account);
+      })
+      .catch(() => {
+        // ignore network hiccup
+      });
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       profileHydratedRef.current = false;
       setAuthUser(user);
@@ -1292,6 +1385,7 @@ export default function App() {
         };
         setCompletedAuth(record);
         saveCompletedAuthRecord(record);
+        void syncCompletedAuthToServer(record);
       }
       if (!user) {
         setPrivateContacts({});
@@ -1878,17 +1972,26 @@ export default function App() {
         };
         setCompletedAuth(record);
         saveCompletedAuthRecord(record);
+        void syncCompletedAuthToServer(record);
       }
       showToast(`Welcome, ${result.user.displayName ?? 'Creator'}!`);
     } catch (err) {
       const code = (err as { code?: string })?.code ?? '';
       if (code === 'auth/popup-closed-by-user') return;
+      if (code === 'auth/popup-blocked') {
+        try {
+          await signInWithGoogleRedirect();
+          return;
+        } catch {
+          // continue to notice
+        }
+      }
       if (code === 'auth/operation-not-allowed') {
         showToast('Firebase Console -> Authentication me Google Sign-In enable karein.');
         return;
       }
       if (code === 'auth/unauthorized-domain') {
-        showToast('Firebase Console -> Auth -> Authorized domains me apna domain add karein.');
+        showToast('Is link par Google popup domain authorized nahi hai — please niche form se sign up karein.');
         return;
       }
       showToast('Google Sign-In complete nahi ho paya. Dobara try karein.');
@@ -1896,13 +1999,15 @@ export default function App() {
   }, [showToast]);
 
   const handleGateGoogleAuth = useCallback(
-    async (role: 'public' | 'owner'): Promise<boolean> => {
+    async (role: 'public' | 'owner'): Promise<{ ok: boolean; error?: string }> => {
       try {
         const result = await signInWithGoogle();
         const email = result.user.email?.trim() || '';
         if (role === 'owner' && email.toLowerCase() !== OWNER_EMAIL.toLowerCase()) {
-          showToast('Owner Login ke liye sirf registered Owner Gmail se sign in karein.');
-          return false;
+          const msg =
+            'Owner Login ke liye sirf registered Owner Gmail se sign in karein, ya Public tab chunein.';
+          showToast(msg);
+          return { ok: false, error: msg };
         }
         if (email) {
           const record: CompletedAuthRecord = {
@@ -1915,22 +2020,64 @@ export default function App() {
           };
           setCompletedAuth(record);
           saveCompletedAuthRecord(record);
+          void syncCompletedAuthToServer(record);
         }
         showToast(`Swagat hai, ${result.user.displayName ?? 'Member'}!`);
-        return true;
+        return { ok: true };
       } catch (err) {
         const code = (err as { code?: string })?.code ?? '';
-        if (code === 'auth/popup-closed-by-user') return false;
-        showToast('Google Sign-In complete nahi ho paya. Niche form se sign up karein.');
-        return false;
+        if (code === 'auth/unauthorized-domain') {
+          return {
+            ok: false,
+            error:
+              role === 'owner'
+                ? 'Shared link par Google popup domain verified nahi hai — niche Owner Gmail व PIN daal kar turant 1-click me login karein.'
+                : 'Shared link par Google popup domain verified nahi hai — niche apna Naam व Mobile/Gmail daal kar turant 1-click me App kholein!',
+          };
+        }
+        if (code === 'auth/popup-blocked') {
+          const isInAppWebView = /FBAN|FBAV|Instagram|WhatsApp|WebView|; wv\)/i.test(
+            typeof navigator !== 'undefined' ? navigator.userAgent : ''
+          );
+          if (!isInAppWebView) {
+            try {
+              await signInWithGoogleRedirect();
+              return { ok: true };
+            } catch {
+              // fall through to inline form prompt
+            }
+          }
+          return {
+            ok: false,
+            error:
+              'Mobile / WhatsApp browser ne Google popup block kiya — niche apna Naam व Mobile/Gmail daal kar turant App kholein.',
+          };
+        }
+        if (code === 'auth/popup-closed-by-user') {
+          return {
+            ok: false,
+            error:
+              'Google login window band ho gaya — dubara try karein ya niche Mobile/Gmail daal kar turant kholein.',
+          };
+        }
+        return {
+          ok: false,
+          error:
+            'Google login is browser me open nahi ho paya — niche apna Naam व Mobile/Gmail daal kar turant App kholein.',
+        };
       }
     },
     [showToast]
   );
 
-  const handleCompleteGateSignup = useCallback((record: CompletedAuthRecord) => {
+  const handleCompleteGateSignup = useCallback(async (record: CompletedAuthRecord) => {
     setCompletedAuth(record);
     saveCompletedAuthRecord(record);
+    const serverSaved = await syncCompletedAuthToServer(record);
+    if (serverSaved && serverSaved.uid) {
+      setCompletedAuth(serverSaved);
+      saveCompletedAuthRecord(serverSaved);
+    }
   }, []);
 
   const handleSignOut = useCallback(async () => {
@@ -1938,6 +2085,11 @@ export default function App() {
       await signOutUser();
     } catch {
       // ignore if user was signed up via local form
+    }
+    try {
+      await fetch('/api/accounts/logout', { method: 'POST', credentials: 'include' });
+    } catch {
+      // ignore offline
     }
     setCompletedAuth(null);
     saveCompletedAuthRecord(null);
@@ -3522,7 +3674,7 @@ export default function App() {
       {toastMessage && uiVisible && (
         <div
           role="status"
-          className="fixed top-20 right-4 z-50 px-4 py-2.5 rounded-xl bg-[#4C0519] text-[#FFF5F7] text-xs sm:text-sm font-bold shadow-xl border border-[#FDA4AF]/40 pointer-events-none"
+          className="fixed top-20 right-4 z-[9998] px-4 py-2.5 rounded-xl bg-[#4C0519] text-[#FFF5F7] text-xs sm:text-sm font-bold shadow-xl border border-[#FDA4AF]/40 pointer-events-none"
         >
           {toastMessage}
         </div>

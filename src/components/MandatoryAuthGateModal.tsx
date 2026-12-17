@@ -1,4 +1,5 @@
 import {
+  AlertCircle,
   CheckCircle2,
   Crown,
   Lock,
@@ -8,7 +9,7 @@ import {
   UserPlus,
   Users,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import darshanDualAppLogo from '../assets/images/darshan_dual_app_logo_1797351566415.jpg';
 import { useAppLanguage } from '../context/LanguageContext';
@@ -27,8 +28,8 @@ interface MandatoryAuthGateModalProps {
   open: boolean;
   ownerEmail: string;
   ownerLockPin: string;
-  onGoogleAuth: (role: 'public' | 'owner') => Promise<boolean>;
-  onCompleteSignup: (record: CompletedAuthRecord) => void;
+  onGoogleAuth: (role: 'public' | 'owner') => Promise<{ ok: boolean; error?: string }>;
+  onCompleteSignup: (record: CompletedAuthRecord) => void | Promise<void>;
   onToast: (msg: string) => void;
 }
 
@@ -52,7 +53,13 @@ export function MandatoryAuthGateModal({
   const [ownerPinInput, setOwnerPinInput] = useState('');
 
   const [busyGoogle, setBusyGoogle] = useState(false);
+  const [busySubmit, setBusySubmit] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
+  const contactInputRef = useRef<HTMLInputElement | null>(null);
+  const ownerEmailRef = useRef<HTMLInputElement | null>(null);
+  const ownerPinRef = useRef<HTMLInputElement | null>(null);
 
   if (!open || typeof document === 'undefined') return null;
 
@@ -60,46 +67,71 @@ export function MandatoryAuthGateModal({
     setErrorMsg(null);
     setBusyGoogle(true);
     try {
-      await onGoogleAuth(roleTab);
+      const res = await onGoogleAuth(roleTab);
+      if (!res.ok) {
+        setErrorMsg(
+          res.error ||
+            t(
+              'इस लिंक/ब्राउज़र में Google पॉपअप ब्लॉक है — नीचे अपना नाम और मोबाइल/Gmail डालकर 1 क्लिक में ऐप खोलें।',
+              'Google popup is blocked in this link/browser — enter your Name & Mobile/Gmail below to open the app in 1 tap.'
+            )
+        );
+        window.setTimeout(() => {
+          if (roleTab === 'owner') {
+            ownerEmailRef.current?.focus();
+          } else {
+            nameInputRef.current?.focus();
+          }
+        }, 120);
+      }
     } finally {
       setBusyGoogle(false);
     }
   };
 
-  const handlePublicSubmit = (e: React.FormEvent) => {
+  const handlePublicSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busySubmit) return;
     setErrorMsg(null);
+
     const trimmedName = fullName.trim();
     const trimmedContact = contactInput.trim();
-    if (trimmedName.length < 2) {
-      setErrorMsg(
-        t('कृपया अपना पूरा नाम लिखें (कम से कम 2 अक्षर)।', 'Please enter your full name (at least 2 characters).')
-      );
-      return;
-    }
     const digitsOnly = trimmedContact.replace(/\D/g, '');
     const isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedContact);
     const isPhone = digitsOnly.length >= 10 && digitsOnly.length <= 15;
 
+    if (!trimmedContact) {
+      setErrorMsg(
+        t(
+          'कृपया अपना 10-अंकों का मोबाइल नंबर या Gmail ID डालें।',
+          'Please enter your 10-digit mobile number or Gmail ID.'
+        )
+      );
+      contactInputRef.current?.focus();
+      return;
+    }
+
     if (!isEmail && !isPhone) {
       setErrorMsg(
         t(
-          'कृपया सही 10-अंकों का मोबाइल नंबर या Gmail ID डालें।',
-          'Please enter a valid 10-digit mobile number or Gmail ID.'
+          'कृपया सही 10-अंकों का मोबाइल नंबर या सही Gmail ID (उदा. name@gmail.com) डालें।',
+          'Please enter a valid 10-digit mobile number or valid Gmail ID (e.g. name@gmail.com).'
         )
       );
+      contactInputRef.current?.focus();
       return;
     }
 
     if (isEmail && trimmedContact.toLowerCase() === ownerEmail.toLowerCase()) {
       setErrorMsg(
         t(
-          'यह ऑनर Gmail है — ऊपर "Owner लॉगिन" टैब से अपना PIN डालकर लॉगिन करें।',
-          'This is the Owner Gmail — please switch to the "Owner Login" tab to verify with PIN.'
+          'यह ऑनर Gmail है — नीचे अपना Owner PIN डालकर "ऑनर वेरीफाई करें" दबाएं।',
+          'This is the Owner Gmail — enter your Owner PIN below and tap "Verify Owner".'
         )
       );
       setRoleTab('owner');
       setOwnerEmailInput(trimmedContact);
+      window.setTimeout(() => ownerPinRef.current?.focus(), 100);
       return;
     }
 
@@ -107,25 +139,38 @@ export function MandatoryAuthGateModal({
       ? trimmedContact.toLowerCase()
       : `user.${digitsOnly}@darshandhana.app`;
 
-    onCompleteSignup({
-      uid: `dd-pub-${Date.now().toString(36)}`,
-      name: trimmedName,
-      email: emailValue,
-      ...(isPhone ? { phone: trimmedContact } : {}),
-      role: 'public',
-      method: 'signup',
-      completedAtMs: Date.now(),
-    });
-    onToast(
-      t(
-        `स्वागत है ${trimmedName}! आपका साइनअप पूरा हो गया — अब दोबारा नहीं मांगेगा।`,
-        `Welcome ${trimmedName}! Sign up complete — you won't be asked again.`
-      )
-    );
+    const resolvedName =
+      trimmedName.length >= 2
+        ? trimmedName
+        : isEmail
+          ? trimmedContact.split('@')[0] || 'Member'
+          : `Member ${digitsOnly.slice(-4)}`;
+
+    setBusySubmit(true);
+    try {
+      await onCompleteSignup({
+        uid: `dd-pub-${isPhone ? digitsOnly.slice(-8) : Date.now().toString(36)}`,
+        name: resolvedName,
+        email: emailValue,
+        ...(isPhone ? { phone: trimmedContact } : {}),
+        role: 'public',
+        method: 'signup',
+        completedAtMs: Date.now(),
+      });
+      onToast(
+        t(
+          `स्वागत है ${resolvedName}! आपका अकाउंट सेव हो गया — अब दोबारा नहीं मांगेगा।`,
+          `Welcome ${resolvedName}! Account saved — you won't be asked again.`
+        )
+      );
+    } finally {
+      setBusySubmit(false);
+    }
   };
 
-  const handleOwnerSubmit = (e: React.FormEvent) => {
+  const handleOwnerSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busySubmit) return;
     setErrorMsg(null);
     const emailClean = ownerEmailInput.trim().toLowerCase();
     if (emailClean !== ownerEmail.toLowerCase()) {
@@ -135,29 +180,36 @@ export function MandatoryAuthGateModal({
           'Incorrect Owner Gmail ID — please enter the registered Owner email.'
         )
       );
+      ownerEmailRef.current?.focus();
       return;
     }
     if (ownerPinInput.trim() !== ownerLockPin) {
       setErrorMsg(
         t('गलत ऑनर लॉक PIN — कृपया सही PIN डालें।', 'Incorrect Owner Lock PIN — please try again.')
       );
+      ownerPinRef.current?.focus();
       return;
     }
 
-    onCompleteSignup({
-      uid: 'dd-owner-verified',
-      name: 'Deepak Gope (Owner)',
-      email: ownerEmail,
-      role: 'owner',
-      method: 'signup',
-      completedAtMs: Date.now(),
-    });
-    onToast(
-      t(
-        'ऑनर लॉगिन सफल! अब आपका अकाउंट सेव हो गया — दोबारा नहीं मांगेगा।',
-        'Owner login complete! Saved permanently — you will not be asked again.'
-      )
-    );
+    setBusySubmit(true);
+    try {
+      await onCompleteSignup({
+        uid: 'dd-owner-verified',
+        name: 'Deepak Gope (Owner)',
+        email: ownerEmail,
+        role: 'owner',
+        method: 'signup',
+        completedAtMs: Date.now(),
+      });
+      onToast(
+        t(
+          'ऑनर लॉगिन सफल! अब आपका अकाउंट सेव हो गया — दोबारा नहीं मांगेगा।',
+          'Owner login complete! Saved permanently — you will not be asked again.'
+        )
+      );
+    } finally {
+      setBusySubmit(false);
+    }
   };
 
   return createPortal(
@@ -257,10 +309,20 @@ export function MandatoryAuthGateModal({
             </button>
           </div>
 
+          {errorMsg && (
+            <div
+              role="alert"
+              className="rounded-xl bg-red-50 border-2 border-red-300 px-3 py-2.5 text-xs font-bold text-red-800 flex items-start gap-2"
+            >
+              <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
+
           {/* 1-Tap Google Sign In / Sign Up */}
           <button
             type="button"
-            disabled={busyGoogle}
+            disabled={busyGoogle || busySubmit}
             onClick={() => void handleGoogleClick()}
             className="w-full min-h-[48px] px-4 rounded-2xl bg-gradient-to-r from-[#E11D48] via-[#BE123C] to-[#881337] hover:brightness-110 disabled:opacity-60 text-white text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 shadow-md cursor-pointer"
           >
@@ -276,25 +338,19 @@ export function MandatoryAuthGateModal({
 
           <div className="flex items-center gap-2 text-[11px] font-bold text-[#9F1239]">
             <span className="h-[1px] flex-1 bg-[#FECDD3]" />
-            <span>{t('या नीचे फॉर्म भरकर साइनअप करें', 'OR Sign Up Below')}</span>
+            <span>{t('या तुरंत नीचे नाम व नंबर से खोलें', 'OR Enter Directly Below')}</span>
             <span className="h-[1px] flex-1 bg-[#FECDD3]" />
           </div>
 
-          {errorMsg && (
-            <div className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs font-bold text-red-700">
-              {errorMsg}
-            </div>
-          )}
-
           {roleTab === 'public' ? (
-            <form onSubmit={handlePublicSubmit} className="space-y-3">
+            <form onSubmit={(e) => void handlePublicSubmit(e)} noValidate className="space-y-3">
               <label className="block space-y-1">
                 <span className="text-[11px] font-extrabold text-[#4C0519]">
-                  {t('आपका पूरा नाम *', 'Your Full Name *')}
+                  {t('आपका पूरा नाम (नए यूज़र के लिए)', 'Your Full Name (optional if returning)')}
                 </span>
                 <input
+                  ref={nameInputRef}
                   type="text"
-                  required
                   maxLength={60}
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
@@ -308,8 +364,8 @@ export function MandatoryAuthGateModal({
                   {t('मोबाइल नंबर या Gmail ID *', 'Mobile Number or Gmail ID *')}
                 </span>
                 <input
+                  ref={contactInputRef}
                   type="text"
-                  required
                   maxLength={80}
                   value={contactInput}
                   onChange={(e) => setContactInput(e.target.value)}
@@ -320,21 +376,26 @@ export function MandatoryAuthGateModal({
 
               <button
                 type="submit"
-                className="w-full min-h-[46px] px-4 rounded-xl bg-[#4C0519] hover:bg-[#3A0413] text-white text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+                disabled={busySubmit}
+                className="w-full min-h-[46px] px-4 rounded-xl bg-[#4C0519] hover:bg-[#3A0413] disabled:opacity-60 text-white text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
               >
                 <UserPlus className="w-4 h-4 text-amber-300 shrink-0" />
-                <span>{t('साइनअप पूरा करें और ऐप खोलें', 'Complete Sign Up & Enter App')}</span>
+                <span>
+                  {busySubmit
+                    ? t('खुल रहा है...', 'Entering App...')
+                    : t('साइनअप / लॉगिन करें और ऐप खोलें', 'Complete Sign Up & Enter App')}
+                </span>
               </button>
             </form>
           ) : (
-            <form onSubmit={handleOwnerSubmit} className="space-y-3">
+            <form onSubmit={(e) => void handleOwnerSubmit(e)} noValidate className="space-y-3">
               <label className="block space-y-1">
                 <span className="text-[11px] font-extrabold text-[#064E3B]">
                   {t('ऑनर Gmail ID *', 'Owner Gmail ID *')}
                 </span>
                 <input
+                  ref={ownerEmailRef}
                   type="email"
-                  required
                   autoComplete="email"
                   value={ownerEmailInput}
                   onChange={(e) => setOwnerEmailInput(e.target.value)}
@@ -350,9 +411,9 @@ export function MandatoryAuthGateModal({
                 <div className="relative">
                   <Lock className="w-4 h-4 text-emerald-700 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
+                    ref={ownerPinRef}
                     type="password"
                     inputMode="numeric"
-                    required
                     maxLength={6}
                     value={ownerPinInput}
                     onChange={(e) => setOwnerPinInput(e.target.value.replace(/\D/g, ''))}
@@ -364,10 +425,15 @@ export function MandatoryAuthGateModal({
 
               <button
                 type="submit"
-                className="w-full min-h-[46px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+                disabled={busySubmit}
+                className="w-full min-h-[46px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
               >
                 <ShieldCheck className="w-4 h-4 text-amber-300 shrink-0" />
-                <span>{t('ऑनर वेरीफाई करें और ऐप खोलें', 'Verify Owner & Enter App')}</span>
+                <span>
+                  {busySubmit
+                    ? t('वेरीफाई हो रहा है...', 'Verifying...')
+                    : t('ऑनर वेरीफाई करें और ऐप खोलें', 'Verify Owner & Enter App')}
+                </span>
               </button>
             </form>
           )}

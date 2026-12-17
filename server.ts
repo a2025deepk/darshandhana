@@ -27,6 +27,7 @@ const CHANNEL_UPDATES_JSON_PATH = path.resolve(DATA_DIR, 'channel-updates.json')
 const SAMVAD_JSON_PATH = path.resolve(DATA_DIR, 'samvad-hub.json');
 const SAMVAD_CONTACTS_JSON_PATH = path.resolve(DATA_DIR, 'samvad-contacts.json');
 const SAMVAD_MY_PHONES_JSON_PATH = path.resolve(DATA_DIR, 'samvad-my-phones.json');
+const APP_ACCOUNTS_JSON_PATH = path.resolve(DATA_DIR, 'app-accounts.json');
 
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 
@@ -4851,6 +4852,147 @@ async function startServer() {
       console.error('Watermark-free video search failed:', err);
       res.status(500).json({ error: 'Unable to search watermark-free videos right now', items: [] });
     }
+  });
+
+  // ONE-TIME APP LOGIN / SIGNUP ACCOUNT PERSISTENCE (/api/accounts/*)
+  interface StoredAppAccount {
+    uid: string;
+    name: string;
+    email: string;
+    phone?: string;
+    role: 'public' | 'owner';
+    method: 'google' | 'signup';
+    completedAtMs: number;
+  }
+
+  const readStoredAppAccounts = (): StoredAppAccount[] => {
+    try {
+      if (!fs.existsSync(APP_ACCOUNTS_JSON_PATH)) return [];
+      const raw = fs.readFileSync(APP_ACCOUNTS_JSON_PATH, 'utf8');
+      const parsed = JSON.parse(raw) as StoredAppAccount[];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  };
+
+  const writeStoredAppAccounts = (accounts: StoredAppAccount[]): void => {
+    try {
+      fs.writeFileSync(
+        APP_ACCOUNTS_JSON_PATH,
+        JSON.stringify(accounts.slice(0, 5000), null, 2),
+        'utf8'
+      );
+    } catch {
+      // ignore disk errors
+    }
+  };
+
+  const parseCookiesHeader = (header: string | undefined): Record<string, string> => {
+    const out: Record<string, string> = {};
+    if (!header) return out;
+    for (const part of header.split(';')) {
+      const idx = part.indexOf('=');
+      if (idx <= 0) continue;
+      const k = part.slice(0, idx).trim();
+      const v = part.slice(idx + 1).trim();
+      try {
+        out[k] = decodeURIComponent(v);
+      } catch {
+        out[k] = v;
+      }
+    }
+    return out;
+  };
+
+  app.get('/api/accounts/session', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const cookies = parseCookiesHeader(req.headers.cookie);
+    const uidFromQuery = typeof req.query.uid === 'string' ? req.query.uid.trim() : '';
+    const uid = uidFromQuery || cookies['dd_account_uid'] || '';
+    if (!uid) {
+      res.json({ account: null });
+      return;
+    }
+    const accounts = readStoredAppAccounts();
+    const matched = accounts.find((a) => a.uid === uid) || null;
+    res.json({ account: matched });
+  });
+
+  app.post('/api/accounts/register', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = (req.body || {}) as Partial<StoredAppAccount>;
+    const rawEmail = String(body.email || '').trim().toLowerCase().slice(0, 120);
+    const rawPhone = String(body.phone || '').trim().slice(0, 30);
+    const rawName = String(body.name || '').trim().slice(0, 80);
+    const rawRole: 'public' | 'owner' =
+      body.role === 'owner' && rawEmail === OWNER_ADMIN_EMAIL.toLowerCase()
+        ? 'owner'
+        : 'public';
+    const rawMethod: 'google' | 'signup' = body.method === 'google' ? 'google' : 'signup';
+
+    if (!rawEmail && !rawPhone) {
+      res.status(400).json({ error: 'Email or mobile number is required' });
+      return;
+    }
+
+    const accounts = readStoredAppAccounts();
+    const normalizedDigits = rawPhone.replace(/\D/g, '');
+    const existing = accounts.find(
+      (a) =>
+        (rawEmail && a.email.toLowerCase() === rawEmail) ||
+        (normalizedDigits.length >= 10 &&
+          (a.phone || '').replace(/\D/g, '') === normalizedDigits)
+    );
+
+    const record: StoredAppAccount = existing
+      ? {
+          ...existing,
+          name: rawName || existing.name,
+          email: rawEmail || existing.email,
+          ...(rawPhone || existing.phone ? { phone: rawPhone || existing.phone } : {}),
+          role: rawRole === 'owner' ? 'owner' : existing.role,
+          method: rawMethod,
+          completedAtMs: existing.completedAtMs || Date.now(),
+        }
+      : {
+          uid:
+            String(body.uid || '').trim().slice(0, 90) ||
+            `dd-${rawRole}-${Date.now().toString(36)}`,
+          name:
+            rawName ||
+            (rawEmail ? rawEmail.split('@')[0] : '') ||
+            (normalizedDigits ? `Member ${normalizedDigits.slice(-4)}` : 'Member'),
+          email: rawEmail || `user.${normalizedDigits}@darshandhana.app`,
+          ...(rawPhone ? { phone: rawPhone } : {}),
+          role: rawRole,
+          method: rawMethod,
+          completedAtMs: Number(body.completedAtMs) || Date.now(),
+        };
+
+    const nextAccounts = [
+      record,
+      ...accounts.filter((a) => a.uid !== record.uid),
+    ];
+    writeStoredAppAccounts(nextAccounts);
+
+    const isSecureReq =
+      req.secure ||
+      String(req.headers['x-forwarded-proto'] || '').includes('https');
+    const cookieParts = [
+      `dd_account_uid=${encodeURIComponent(record.uid)}`,
+      'Path=/',
+      'Max-Age=31536000',
+      isSecureReq ? 'SameSite=None' : 'SameSite=Lax',
+      ...(isSecureReq ? ['Secure'] : []),
+    ];
+    res.setHeader('Set-Cookie', cookieParts.join('; '));
+    res.json({ account: record });
+  });
+
+  app.post('/api/accounts/logout', (_req: Request, res: Response) => {
+    res.setHeader('Set-Cookie', 'dd_account_uid=; Path=/; Max-Age=0');
+    res.json({ ok: true });
   });
 
   const isProd = process.env.NODE_ENV === 'production';
