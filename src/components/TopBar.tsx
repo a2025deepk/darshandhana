@@ -99,23 +99,32 @@ export function TopBar({
             onClick={handleBrandClick}
             className="flex items-center gap-1.5 sm:gap-2 min-h-[38px] shrink-0 text-left focus-visible:outline-2 focus-visible:outline-[#BE123C] rounded-xl pr-0.5 cursor-pointer"
           >
-            {/* 100% Original 2-in-1 Dual-App Logo */}
-            <span className="w-8 h-8 sm:w-10 sm:h-10 rounded-full overflow-hidden bg-[#1a0208] ring-2 ring-amber-400/90 shadow-sm shrink-0 flex items-center justify-center">
-              <img
-                src={darshanDualAppLogo}
-                alt="DarshanDhana & DarshanSamvad 2-in-1 Logo"
-                className="w-full h-full object-cover object-center scale-[1.08]"
-              />
+            {/* 100% Original 2-in-1 Dual-App Logo with 1 / 2 Active App Badge */}
+            <span className="relative w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-[#1a0208] ring-2 ring-amber-400/90 shadow-sm shrink-0 flex items-center justify-center">
+              <span className="w-full h-full rounded-full overflow-hidden flex items-center justify-center">
+                <img
+                  src={darshanDualAppLogo}
+                  alt="DarshanDhana & DarshanSamvad 2-in-1 Logo"
+                  className="w-full h-full object-cover object-center scale-[1.08]"
+                />
+              </span>
+              <span
+                className={`absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full text-[9px] font-black flex items-center justify-center border border-white shadow-xs ${
+                  isSamvadActive ? 'bg-emerald-700 text-white' : 'bg-[#E11D48] text-white'
+                }`}
+              >
+                {isSamvadActive ? '2' : '1'}
+              </span>
             </span>
             <span className="flex flex-col leading-none">
               <span
                 className="font-display text-sm sm:text-lg font-extrabold tracking-tight whitespace-nowrap"
                 style={{ color: 'var(--dd-text, #4C0519)' }}
               >
-                {isSamvadActive ? 'DarshanSamvad' : 'DarshanDhana'}
+                {isSamvadActive ? '2 · DarshanSamvad' : '1 · DarshanDhana'}
               </span>
               <span className="hidden sm:inline-block text-[9px] font-extrabold uppercase tracking-wider text-[#BE123C] whitespace-nowrap mt-0.5">
-                {t('2-इन-1 ऐप · मीडिया + संवाद', '2-in-1 App · Media + Samvad')}
+                {t('2-इन-1 ऐप · 1 दर्शनधना · 2 संवाद', '2-in-1 App · 1 Darshan · 2 Samvad')}
               </span>
             </span>
           </button>
@@ -179,7 +188,7 @@ export function TopBar({
               <div
                 role="group"
                 aria-label={t('2-इन-1 ऐप स्विचर', '2-in-1 Dual App Switcher')}
-                className="inline-flex items-center p-0.5 rounded-xl bg-[#FFE4E8] border border-[#FDA4AF] shrink-0"
+                className="inline-flex items-center p-0.5 rounded-xl bg-[#FFE4E8] border border-[#FDA4AF] shrink-0 gap-0.5"
               >
                 <button
                   type="button"
@@ -192,6 +201,7 @@ export function TopBar({
                   }`}
                 >
                   <PlaySquare className="w-3.5 h-3.5 shrink-0" />
+                  <span className="font-mono-num">1</span>
                   <span className="hidden sm:inline">{t('दर्शन', 'Darshan')}</span>
                 </button>
                 <button
@@ -204,8 +214,14 @@ export function TopBar({
                       : 'text-[#065F46] hover:bg-emerald-50'
                   }`}
                 >
-                  <MessageCircleHeart className="w-3.5 h-3.5 shrink-0" />
-                  <span>{t('संवाद', 'Samvad')}</span>
+                  <span className="w-4 h-4 rounded-full overflow-hidden ring-1 ring-amber-300 bg-[#1a0208] shrink-0 flex items-center justify-center">
+                    <img
+                      src={darshanDualAppLogo}
+                      alt=""
+                      className="w-full h-full object-cover scale-[1.08]"
+                    />
+                  </span>
+                  <span>2 · {t('संवाद', 'Samvad')}</span>
                 </button>
               </div>
             )}

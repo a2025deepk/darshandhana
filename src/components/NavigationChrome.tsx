@@ -20,6 +20,7 @@ import {
   User,
   UserPlus,
 } from 'lucide-react';
+import darshanDualAppLogo from '../assets/images/darshan_dual_app_logo_1797351566415.jpg';
 import { useAppLanguage } from '../context/LanguageContext';
 import { SamvadSectionId, TabId } from '../types';
 
@@ -40,8 +41,8 @@ const HOME_NAV_ITEMS: Array<{
   enLabel: string;
   icon: typeof Home;
 }> = [
-  { id: 'home', hiLabel: 'होम', enLabel: 'Home', icon: Home },
-  { id: 'samvad', hiLabel: 'संवाद', enLabel: 'Samvad', icon: MessageCircleHeart },
+  { id: 'home', hiLabel: '1 · होम', enLabel: '1 · Home', icon: Home },
+  { id: 'samvad', hiLabel: '2 · संवाद', enLabel: '2 · Samvad', icon: MessageCircleHeart },
   { id: 'kids', hiLabel: 'किड्स', enLabel: 'Kids', icon: Baby },
   { id: 'shorts', hiLabel: 'शॉर्ट्स', enLabel: 'Shorts', icon: Clapperboard },
   { id: 'songs', hiLabel: 'गीत', enLabel: 'Songs', icon: Music },
@@ -59,8 +60,8 @@ const SAMVAD_NAV_ITEMS: Array<{
   enLabel: string;
   icon: typeof Home;
 }> = [
-  { id: 'home', hiLabel: 'होम', enLabel: 'Home', icon: Home },
-  { id: 'chats', hiLabel: 'चैट्स', enLabel: 'Chats', icon: MessageCircleHeart },
+  { id: 'home', hiLabel: '1 · होम', enLabel: '1 · Home', icon: Home },
+  { id: 'chats', hiLabel: '2 · चैट्स', enLabel: '2 · Chats', icon: MessageCircleHeart },
   { id: 'contacts', hiLabel: 'कॉन्टैक्ट्स', enLabel: 'Contacts', icon: UserPlus },
   { id: 'calls', hiLabel: 'कॉल्स', enLabel: 'Calls', icon: PhoneCall },
   { id: 'updates', hiLabel: 'अपडेट्स', enLabel: 'Updates', icon: Megaphone },
@@ -106,12 +107,18 @@ export function NavigationChrome({
       >
         <div className="space-y-2 overflow-y-auto no-scrollbar pr-0.5">
           {isSamvadMode && (
-            <div className="px-3 py-2 rounded-2xl bg-emerald-700 text-white flex items-center gap-2 shadow-sm">
-              <MessageCircleHeart className="w-4 h-4 shrink-0 text-amber-300" />
+            <div className="px-3 py-2 rounded-2xl bg-gradient-to-r from-[#4C0519] to-emerald-800 text-white flex items-center gap-2.5 shadow-sm">
+              <span className="relative w-8 h-8 rounded-full overflow-hidden ring-2 ring-amber-300 bg-[#1a0208] shrink-0">
+                <img
+                  src={darshanDualAppLogo}
+                  alt="DarshanSamvad Logo"
+                  className="w-full h-full object-cover scale-[1.08]"
+                />
+              </span>
               <div className="min-w-0 leading-tight">
-                <div className="font-display text-xs font-extrabold truncate">DarshanSamvad</div>
+                <div className="font-display text-xs font-extrabold truncate">2 · DarshanSamvad</div>
                 <div className="text-[10px] text-emerald-100 truncate">
-                  {t('संवाद ऐप मेनू', 'Samvad App Menu')}
+                  {t('1 दर्शन · 2 संवाद', '1 Darshan · 2 Samvad')}
                 </div>
               </div>
             </div>
@@ -142,7 +149,17 @@ export function NavigationChrome({
                       }`}
                     >
                       <span className="w-7 h-7 rounded-full flex items-center justify-center shrink-0">
-                        <Icon className="w-4 h-4" />
+                        {isHomeBtn ? (
+                          <span className="w-6 h-6 rounded-full overflow-hidden ring-1 ring-[#E11D48]">
+                            <img
+                              src={darshanDualAppLogo}
+                              alt="App 1"
+                              className="w-full h-full object-cover scale-[1.08]"
+                            />
+                          </span>
+                        ) : (
+                          <Icon className="w-4 h-4" />
+                        )}
                       </span>
                       <span>{lang === 'hi' ? item.hiLabel : item.enLabel}</span>
                     </button>
@@ -152,6 +169,8 @@ export function NavigationChrome({
                   const Icon = item.icon;
                   const isActive = activeTab === item.id;
                   const isCreate = item.id === 'create';
+                  const isSamvadBtn = item.id === 'samvad';
+                  const isHomeLogoBtn = item.id === 'home';
                   return (
                     <button
                       key={item.id}
@@ -180,7 +199,17 @@ export function NavigationChrome({
                           isCreate && !isActive ? 'text-white' : ''
                         }`}
                       >
-                        <Icon className="w-5 h-5" />
+                        {isSamvadBtn || isHomeLogoBtn ? (
+                          <span className="w-6 h-6 rounded-full overflow-hidden ring-1 ring-amber-300 bg-[#1a0208]">
+                            <img
+                              src={darshanDualAppLogo}
+                              alt=""
+                              className="w-full h-full object-cover scale-[1.08]"
+                            />
+                          </span>
+                        ) : (
+                          <Icon className="w-5 h-5" />
+                        )}
                       </span>
                       <span>{lang === 'hi' ? item.hiLabel : item.enLabel}</span>
                     </button>
@@ -227,6 +256,7 @@ export function NavigationChrome({
                     const Icon = item.icon;
                     const isActive = item.id !== 'home' && samvadSection === item.id;
                     const isHomeBtn = item.id === 'home';
+                    const isChatsLogoBtn = item.id === 'chats';
 
                     return (
                       <button
@@ -241,16 +271,26 @@ export function NavigationChrome({
                               : 'hover:bg-white/15'
                         }`}
                       >
-                        <Icon
-                          style={
-                            isActive || isHomeBtn
-                              ? undefined
-                              : { color: 'var(--dd-text, #4C0519)' }
-                          }
-                          className={`w-5 h-5 transition-colors ${
-                            isActive ? 'text-white stroke-[2.4]' : 'opacity-85 stroke-[2]'
-                          }`}
-                        />
+                        {isHomeBtn || isChatsLogoBtn ? (
+                          <span className="w-5 h-5 rounded-full overflow-hidden ring-1 ring-amber-300 bg-[#1a0208] shrink-0">
+                            <img
+                              src={darshanDualAppLogo}
+                              alt=""
+                              className="w-full h-full object-cover scale-[1.08]"
+                            />
+                          </span>
+                        ) : (
+                          <Icon
+                            style={
+                              isActive
+                                ? undefined
+                                : { color: 'var(--dd-text, #4C0519)' }
+                            }
+                            className={`w-5 h-5 transition-colors ${
+                              isActive ? 'text-white stroke-[2.4]' : 'opacity-85 stroke-[2]'
+                            }`}
+                          />
+                        )}
                         <span
                           style={
                             isActive || isHomeBtn
@@ -270,6 +310,8 @@ export function NavigationChrome({
                     const Icon = item.icon;
                     const isActive = activeTab === item.id;
                     const isCreate = item.id === 'create';
+                    const isSamvadBtn = item.id === 'samvad';
+                    const isHomeLogoBtn = item.id === 'home';
 
                     return (
                       <button
@@ -288,6 +330,18 @@ export function NavigationChrome({
                             }`}
                           >
                             <Icon className="w-4 h-4 stroke-[2.5]" />
+                          </span>
+                        ) : isSamvadBtn || isHomeLogoBtn ? (
+                          <span
+                            className={`w-6 h-6 rounded-full overflow-hidden bg-[#1a0208] shrink-0 ${
+                              isActive ? 'ring-2 ring-amber-300' : 'ring-1 ring-amber-300/75'
+                            }`}
+                          >
+                            <img
+                              src={darshanDualAppLogo}
+                              alt=""
+                              className="w-full h-full object-cover scale-[1.08]"
+                            />
                           </span>
                         ) : (
                           <Icon

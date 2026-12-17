@@ -20,6 +20,10 @@ import {
   loadKidsLockState,
   saveKidsLockState,
 } from './components/KidsZoneView';
+import {
+  CompletedAuthRecord,
+  MandatoryAuthGateModal,
+} from './components/MandatoryAuthGateModal';
 import { WallpapersView } from './components/WallpapersView';
 import { OwnerPanel } from './components/OwnerPanel';
 import { ProfileView } from './components/ProfileView';
@@ -182,6 +186,33 @@ function readJson<T>(key: string, fallback: T): T {
 }
 
 const LEGACY_CODE_VIDEO_RE = /^(full-\d+|short-\d+|wildlife-[a-z0-9-]+|sea-[a-z0-9-]+)$/i;
+const COMPLETED_AUTH_STORAGE_KEY = 'darshandhana_completed_auth_v1';
+
+function loadCompletedAuthRecord(): CompletedAuthRecord | null {
+  try {
+    const raw = window.localStorage.getItem(COMPLETED_AUTH_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as CompletedAuthRecord;
+    if (parsed && parsed.uid && parsed.name && parsed.email) {
+      return parsed;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function saveCompletedAuthRecord(record: CompletedAuthRecord | null): void {
+  try {
+    if (!record) {
+      window.localStorage.removeItem(COMPLETED_AUTH_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(COMPLETED_AUTH_STORAGE_KEY, JSON.stringify(record));
+    }
+  } catch {
+    // ignore quota errors
+  }
+}
 
 function isCodeGeneratedVideoId(id: string): boolean {
   return LEGACY_CODE_VIDEO_RE.test(id);
@@ -232,9 +263,12 @@ export default function App() {
     };
   }, []);
 
-  // Firebase Auth & Firestore Reachability State
+  // Firebase Auth & Firestore Reachability State + One-Time Mandatory Signup Persistence
   const [authReady, setAuthReady] = useState(false);
   const [authUser, setAuthUser] = useState<User | null>(null);
+  const [completedAuth, setCompletedAuth] = useState<CompletedAuthRecord | null>(() =>
+    loadCompletedAuthRecord()
+  );
   const [firestoreOnline, setFirestoreOnline] = useState(false);
 
   // Phone-Uploaded Videos ONLY (all T-Series, Bollywood, YouTube, and non-Pixabay/Pexels videos purged)
@@ -476,13 +510,20 @@ export default function App() {
     };
   }, []);
 
+  const hasVerifiedSession = Boolean(
+    (authUser && !authUser.isAnonymous && authUser.email) || completedAuth
+  );
+  const isMandatoryAuthGateOpen =
+    authReady && splashPhase === 'done' && !kidsLockState.locked && !hasVerifiedSession;
+
   const modalOpen =
     weatherModalOpen ||
     commentVideoId !== null ||
     shareVideo !== null ||
     ownerUnlockOpen ||
     musicPickerVideo !== null ||
-    ringingReminder !== null;
+    ringingReminder !== null ||
+    isMandatoryAuthGateOpen;
 
   // Core 1-tap hide all buttons, 2-tap restore all buttons (video stays playing!)
   const { uiVisible, setUiVisible, feedback, screenTouchProps } = useImmersiveTouch({ modalOpen });
@@ -1192,8 +1233,36 @@ export default function App() {
     authUser?.emailVerified &&
       authUser.email?.toLowerCase() === OWNER_EMAIL.toLowerCase()
   );
+  const isOwnerVerified = Boolean(
+    ownerPanelUnlocked ||
+      isFirebaseOwner ||
+      (completedAuth?.role === 'owner' &&
+        completedAuth.email.toLowerCase() === OWNER_EMAIL.toLowerCase())
+  );
   // Owner Panel requires explicit unlock via 5-tap Logo + Lock PIN every time!
   const isOwnerAuthenticated = ownerPanelUnlocked;
+
+  const effectiveAuthUser = useMemo(() => {
+    if (authUser && !authUser.isAnonymous && authUser.email) {
+      return {
+        uid: authUser.uid,
+        displayName: authUser.displayName,
+        email: authUser.email,
+        photoURL: authUser.photoURL,
+        isAnonymous: false,
+      };
+    }
+    if (completedAuth) {
+      return {
+        uid: completedAuth.uid,
+        displayName: completedAuth.name,
+        email: completedAuth.email,
+        photoURL: null,
+        isAnonymous: false,
+      };
+    }
+    return null;
+  }, [authUser, completedAuth]);
 
   // If Owner locks while on the owner tab, immediately return to public Home
   useEffect(() => {
@@ -1212,6 +1281,18 @@ export default function App() {
       profileHydratedRef.current = false;
       setAuthUser(user);
       setAuthReady(true);
+      if (user && !user.isAnonymous && user.email) {
+        const record: CompletedAuthRecord = {
+          uid: user.uid,
+          name: user.displayName?.trim() || user.email.split('@')[0] || 'User',
+          email: user.email,
+          role: user.email.toLowerCase() === OWNER_EMAIL.toLowerCase() ? 'owner' : 'public',
+          method: 'google',
+          completedAtMs: Date.now(),
+        };
+        setCompletedAuth(record);
+        saveCompletedAuthRecord(record);
+      }
       if (!user) {
         setPrivateContacts({});
       }
@@ -1786,6 +1867,18 @@ export default function App() {
   const handleSignIn = useCallback(async () => {
     try {
       const result = await signInWithGoogle();
+      if (result.user.email) {
+        const record: CompletedAuthRecord = {
+          uid: result.user.uid,
+          name: result.user.displayName?.trim() || result.user.email.split('@')[0] || 'Creator',
+          email: result.user.email,
+          role: result.user.email.toLowerCase() === OWNER_EMAIL.toLowerCase() ? 'owner' : 'public',
+          method: 'google',
+          completedAtMs: Date.now(),
+        };
+        setCompletedAuth(record);
+        saveCompletedAuthRecord(record);
+      }
       showToast(`Welcome, ${result.user.displayName ?? 'Creator'}!`);
     } catch (err) {
       const code = (err as { code?: string })?.code ?? '';
@@ -1802,13 +1895,53 @@ export default function App() {
     }
   }, [showToast]);
 
+  const handleGateGoogleAuth = useCallback(
+    async (role: 'public' | 'owner'): Promise<boolean> => {
+      try {
+        const result = await signInWithGoogle();
+        const email = result.user.email?.trim() || '';
+        if (role === 'owner' && email.toLowerCase() !== OWNER_EMAIL.toLowerCase()) {
+          showToast('Owner Login ke liye sirf registered Owner Gmail se sign in karein.');
+          return false;
+        }
+        if (email) {
+          const record: CompletedAuthRecord = {
+            uid: result.user.uid,
+            name: result.user.displayName?.trim() || email.split('@')[0] || 'Member',
+            email,
+            role: email.toLowerCase() === OWNER_EMAIL.toLowerCase() ? 'owner' : 'public',
+            method: 'google',
+            completedAtMs: Date.now(),
+          };
+          setCompletedAuth(record);
+          saveCompletedAuthRecord(record);
+        }
+        showToast(`Swagat hai, ${result.user.displayName ?? 'Member'}!`);
+        return true;
+      } catch (err) {
+        const code = (err as { code?: string })?.code ?? '';
+        if (code === 'auth/popup-closed-by-user') return false;
+        showToast('Google Sign-In complete nahi ho paya. Niche form se sign up karein.');
+        return false;
+      }
+    },
+    [showToast]
+  );
+
+  const handleCompleteGateSignup = useCallback((record: CompletedAuthRecord) => {
+    setCompletedAuth(record);
+    saveCompletedAuthRecord(record);
+  }, []);
+
   const handleSignOut = useCallback(async () => {
     try {
       await signOutUser();
-      showToast('Signed out from Firebase');
     } catch {
-      showToast('Sign out failed');
+      // ignore if user was signed up via local form
     }
+    setCompletedAuth(null);
+    saveCompletedAuthRecord(null);
+    showToast('Account signed out');
   }, [showToast]);
 
   const mergedShopAds = useMemo<ShopAdItem[]>(() => {
@@ -2905,11 +3038,11 @@ export default function App() {
         isOwnerActive={activeTab === 'owner'}
         isOwnerAuthenticated={isOwnerAuthenticated}
         authUser={
-          authUser
+          effectiveAuthUser
             ? {
-                displayName: authUser.displayName,
-                email: authUser.email,
-                photoURL: authUser.photoURL,
+                displayName: effectiveAuthUser.displayName,
+                email: effectiveAuthUser.email,
+                photoURL: effectiveAuthUser.photoURL,
               }
             : null
         }
@@ -3095,12 +3228,12 @@ export default function App() {
             isSubscribed={subscribedHandles.has(watchingVideo.handle)}
             isSaved={savedIds.has(watchingVideo.id)}
             currentUserName={
-              authUser?.displayName ||
+              effectiveAuthUser?.displayName ||
               userChannels.find((c) => c.id === activeChannelId)?.name ||
               ''
             }
             currentUserEmail={
-              authUser?.email ||
+              effectiveAuthUser?.email ||
               userChannels.find((c) => c.id === activeChannelId)?.email ||
               ''
             }
@@ -3170,12 +3303,12 @@ export default function App() {
             subscribedHandles={subscribedHandles}
             savedIds={savedIds}
             currentUserName={
-              authUser?.displayName ||
+              effectiveAuthUser?.displayName ||
               userChannels.find((c) => c.id === activeChannelId)?.name ||
               ''
             }
             currentUserEmail={
-              authUser?.email ||
+              effectiveAuthUser?.email ||
               userChannels.find((c) => c.id === activeChannelId)?.email ||
               ''
             }
@@ -3262,22 +3395,8 @@ export default function App() {
           />
         ) : activeTab === 'samvad' ? (
           <DarshanSamvadView
-            authUser={
-              authUser
-                ? {
-                    uid: authUser.uid,
-                    displayName: authUser.displayName,
-                    email: authUser.email,
-                    photoURL: authUser.photoURL,
-                    isAnonymous: authUser.isAnonymous,
-                  }
-                : null
-            }
-            isOwnerAuthenticated={Boolean(
-              isOwnerAuthenticated ||
-                isFirebaseOwner ||
-                authUser?.email?.toLowerCase() === OWNER_EMAIL.toLowerCase()
-            )}
+            authUser={effectiveAuthUser}
+            isOwnerAuthenticated={isOwnerVerified}
             onSignIn={handleSignIn}
             onSwitchToDarshanDhana={() => handleSelectTab('home')}
             activeSection={samvadSection}
@@ -3307,12 +3426,12 @@ export default function App() {
             claimedOffers={claimedOffers}
             giveawayHistory={giveawayHistory}
             authUser={
-              authUser
+              effectiveAuthUser
                 ? {
-                    uid: authUser.uid,
-                    displayName: authUser.displayName,
-                    email: authUser.email,
-                    photoURL: authUser.photoURL,
+                    uid: effectiveAuthUser.uid,
+                    displayName: effectiveAuthUser.displayName,
+                    email: effectiveAuthUser.email,
+                    photoURL: effectiveAuthUser.photoURL,
                   }
                 : null
             }
@@ -3358,12 +3477,12 @@ export default function App() {
             savedIds={savedIds}
             subscribedHandles={subscribedHandles}
             authUser={
-              authUser
+              effectiveAuthUser
                 ? {
-                    uid: authUser.uid,
-                    displayName: authUser.displayName,
-                    email: authUser.email,
-                    photoURL: authUser.photoURL,
+                    uid: effectiveAuthUser.uid,
+                    displayName: effectiveAuthUser.displayName,
+                    email: effectiveAuthUser.email,
+                    photoURL: effectiveAuthUser.photoURL,
                   }
                 : null
             }
@@ -3428,12 +3547,12 @@ export default function App() {
       <CommentsDrawer
         video={commentVideo}
         currentUserName={
-          authUser?.displayName ||
+          effectiveAuthUser?.displayName ||
           userChannels.find((c) => c.id === activeChannelId)?.name ||
           ''
         }
         currentUserEmail={
-          authUser?.email ||
+          effectiveAuthUser?.email ||
           userChannels.find((c) => c.id === activeChannelId)?.email ||
           ''
         }
@@ -3500,17 +3619,7 @@ export default function App() {
       <AppAccountSidebar
         open={accountSidebarOpen}
         onClose={() => setAccountSidebarOpen(false)}
-        authUser={
-          authUser
-            ? {
-                uid: authUser.uid,
-                displayName: authUser.displayName,
-                email: authUser.email,
-                photoURL: authUser.photoURL,
-                isAnonymous: authUser.isAnonymous,
-              }
-            : null
-        }
+        authUser={effectiveAuthUser}
         activeHandle={userChannels.find((c) => c.id === activeChannelId)?.handle}
         isSamvadActive={activeTab === 'samvad'}
         notifEnabled={notifEnabled}
@@ -3522,6 +3631,16 @@ export default function App() {
         onSendTestNotification={handleSendTestNotification}
         onGoHome={() => handleSelectTab('home')}
         onOpenSamvad={() => handleSelectTab('samvad')}
+        onToast={showToast}
+      />
+
+      {/* One-Time Mandatory Login & Sign Up Gate (Public + Owner; never re-prompts once completed) */}
+      <MandatoryAuthGateModal
+        open={isMandatoryAuthGateOpen}
+        ownerEmail={OWNER_EMAIL}
+        ownerLockPin={ownerLockPin}
+        onGoogleAuth={handleGateGoogleAuth}
+        onCompleteSignup={handleCompleteGateSignup}
         onToast={showToast}
       />
 

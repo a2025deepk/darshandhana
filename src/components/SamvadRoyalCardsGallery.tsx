@@ -43,6 +43,29 @@ import { auditSamvadSafety } from '../utils/safetyGuard';
 
 const CUSTOMIZATIONS_STORAGE_KEY = 'darshandhana_samvad_royal_cards_custom_v1';
 const USER_CREATED_CARDS_STORAGE_KEY = 'darshandhana_samvad_royal_cards_added_v1';
+const CARD_LANG_MODE_STORAGE_KEY = 'darshandhana_royal_card_lang_mode_v1';
+
+export type RoyalCardLanguageMode = 'hi' | 'en' | 'dual';
+
+function loadCardLangMode(): RoyalCardLanguageMode {
+  if (typeof window === 'undefined') return 'dual';
+  try {
+    const raw = window.localStorage.getItem(CARD_LANG_MODE_STORAGE_KEY);
+    if (raw === 'hi' || raw === 'en' || raw === 'dual') return raw;
+  } catch {
+    // ignore storage errors
+  }
+  return 'dual';
+}
+
+function saveCardLangMode(mode: RoyalCardLanguageMode): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(CARD_LANG_MODE_STORAGE_KEY, mode);
+  } catch {
+    // ignore storage errors
+  }
+}
 
 interface SamvadRoyalCardsGalleryProps {
   onToast: (msg: string) => void;
@@ -53,7 +76,9 @@ interface ResolvedRoyalCard {
   template: RoyalCardTemplate;
   theme: RoyalThemeDefinition;
   frameStyle: RoyalFrameStyle;
+  cardLangMode: RoyalCardLanguageMode;
   text: RoyalCardTextFields;
+  secondaryText?: Partial<RoyalCardTextFields>;
   customImageUrl: string;
   customImageName: string;
   imagePlacement: RoyalImagePlacement;
@@ -241,7 +266,13 @@ async function renderRoyalCardToDataUrl(
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas unavailable');
 
-  const { theme, text, customImageUrl, imagePlacement, imageShape } = resolved;
+  const { theme, text, secondaryText, customImageUrl, imagePlacement, imageShape } = resolved;
+  const isDual = Boolean(
+    secondaryText &&
+      (secondaryText.title?.trim() ||
+        secondaryText.subtitle?.trim() ||
+        secondaryText.message?.trim())
+  );
 
   // 1. Base rich royal gradient
   const grad = ctx.createLinearGradient(0, 0, width * 0.65, height);
@@ -417,71 +448,125 @@ async function renderRoyalCardToDataUrl(
       cursorY += Math.round(height * 0.02);
     }
   } else {
-    cursorY += Math.round(height * 0.065);
+    cursorY += Math.round(height * (isDual ? 0.036 : 0.065));
   }
 
   // Main Royal Title
   ctx.fillStyle = theme.textPrimary;
-  const titleFontSize = Math.round(width * (hasPortraitPhoto ? 0.064 : 0.076));
+  const titleFontSize = Math.round(
+    width * (hasPortraitPhoto ? (isDual ? 0.056 : 0.064) : isDual ? 0.066 : 0.076)
+  );
   ctx.font = `700 ${titleFontSize}px Georgia, "Times New Roman", serif`;
   const titleLines = wrapCanvasText(ctx, text.title, textMaxW, 2);
   for (const line of titleLines) {
     ctx.fillText(line, centerX, cursorY);
-    cursorY += Math.round(titleFontSize * 1.22);
+    cursorY += Math.round(titleFontSize * 1.18);
+  }
+
+  // Dual Language Secondary Title
+  if (isDual && secondaryText?.title?.trim()) {
+    ctx.fillStyle = theme.goldSecondary;
+    const secTitleSize = Math.round(width * (hasPortraitPhoto ? 0.032 : 0.036));
+    ctx.font = `700 ${secTitleSize}px Georgia, "Times New Roman", serif`;
+    const secTitleLines = wrapCanvasText(ctx, secondaryText.title, textMaxW, 1);
+    for (const line of secTitleLines) {
+      ctx.fillText(line, centerX, cursorY);
+      cursorY += Math.round(secTitleSize * 1.24);
+    }
   }
 
   // Subtitle
-  cursorY += Math.round(height * 0.008);
+  cursorY += Math.round(height * 0.006);
   ctx.fillStyle = theme.goldPrimary;
-  const subFontSize = Math.round(width * 0.034);
+  const subFontSize = Math.round(width * (isDual ? 0.03 : 0.034));
   ctx.font = `600 ${subFontSize}px system-ui, -apple-system, sans-serif`;
   const subLines = wrapCanvasText(ctx, text.subtitle, textMaxW, 2);
   for (const line of subLines) {
     ctx.fillText(line, centerX, cursorY);
-    cursorY += Math.round(subFontSize * 1.38);
+    cursorY += Math.round(subFontSize * 1.32);
+  }
+
+  // Dual Language Secondary Subtitle
+  if (isDual && secondaryText?.subtitle?.trim()) {
+    ctx.fillStyle = theme.goldSecondary;
+    const secSubSize = Math.round(width * 0.025);
+    ctx.font = `600 ${secSubSize}px system-ui, -apple-system, sans-serif`;
+    const secSubLines = wrapCanvasText(ctx, secondaryText.subtitle, textMaxW, 1);
+    for (const line of secSubLines) {
+      ctx.fillText(line, centerX, cursorY);
+      cursorY += Math.round(secSubSize * 1.3);
+    }
   }
 
   // Ornamental small separator
-  cursorY += Math.round(height * 0.016);
+  cursorY += Math.round(height * 0.012);
   ctx.strokeStyle = theme.goldSecondary;
   ctx.lineWidth = 1.5;
   ctx.beginPath();
   ctx.moveTo(centerX - width * 0.11, cursorY);
   ctx.lineTo(centerX + width * 0.11, cursorY);
   ctx.stroke();
-  cursorY += Math.round(height * 0.026);
+  cursorY += Math.round(height * 0.018);
 
   // Main Written Message
   ctx.fillStyle = theme.textMuted;
-  const msgFontSize = Math.round(width * (hasPortraitPhoto ? 0.028 : 0.031));
+  const msgFontSize = Math.round(width * (hasPortraitPhoto ? 0.025 : isDual ? 0.027 : 0.031));
   ctx.font = `500 ${msgFontSize}px system-ui, -apple-system, sans-serif`;
-  const msgLines = wrapCanvasText(ctx, text.message, textMaxW, hasPortraitPhoto ? 4 : 5);
+  const msgLines = wrapCanvasText(
+    ctx,
+    text.message,
+    textMaxW,
+    hasPortraitPhoto ? (isDual ? 2 : 4) : isDual ? 3 : 5
+  );
   for (const line of msgLines) {
     ctx.fillText(line, centerX, cursorY);
-    cursorY += Math.round(msgFontSize * 1.48);
+    cursorY += Math.round(msgFontSize * 1.42);
   }
 
-  // Bottom Event Details & Sender (anchored neatly above bottom border)
-  const senderY = Math.round(height * 0.855);
-  const eventY = Math.round(height * 0.785);
-
-  if (text.eventDetails.trim()) {
-    ctx.fillStyle = theme.goldPrimary;
-    const evSize = Math.round(width * 0.027);
-    ctx.font = `700 ${evSize}px system-ui, -apple-system, sans-serif`;
-    const evLines = wrapCanvasText(ctx, text.eventDetails, textMaxW, 2);
-    let ey = Math.max(cursorY + 18, eventY);
-    for (const line of evLines) {
-      ctx.fillText(line, centerX, ey);
-      ey += Math.round(evSize * 1.38);
+  // Dual Language Secondary Message
+  if (isDual && secondaryText?.message?.trim()) {
+    cursorY += Math.round(height * 0.006);
+    ctx.fillStyle = theme.textMuted;
+    const secMsgSize = Math.round(width * 0.022);
+    ctx.font = `500 ${secMsgSize}px system-ui, -apple-system, sans-serif`;
+    const secMsgLines = wrapCanvasText(ctx, secondaryText.message, textMaxW, 2);
+    for (const line of secMsgLines) {
+      ctx.fillText(line, centerX, cursorY);
+      cursorY += Math.round(secMsgSize * 1.36);
     }
   }
 
-  if (text.sender.trim()) {
+  // Bottom Event Details & Sender (anchored neatly above bottom border)
+  const senderY = Math.round(height * 0.862);
+  const eventY = Math.round(height * 0.792);
+
+  const combinedEvent =
+    isDual && secondaryText?.eventDetails?.trim() && secondaryText.eventDetails.trim() !== text.eventDetails.trim()
+      ? `${text.eventDetails} · ${secondaryText.eventDetails}`
+      : text.eventDetails;
+
+  if (combinedEvent.trim()) {
+    ctx.fillStyle = theme.goldPrimary;
+    const evSize = Math.round(width * (isDual ? 0.024 : 0.027));
+    ctx.font = `700 ${evSize}px system-ui, -apple-system, sans-serif`;
+    const evLines = wrapCanvasText(ctx, combinedEvent, textMaxW, 2);
+    let ey = Math.max(cursorY + 14, eventY);
+    for (const line of evLines) {
+      ctx.fillText(line, centerX, ey);
+      ey += Math.round(evSize * 1.35);
+    }
+  }
+
+  const combinedSender =
+    isDual && secondaryText?.sender?.trim() && secondaryText.sender.trim() !== text.sender.trim()
+      ? `${text.sender} · ${secondaryText.sender}`
+      : text.sender;
+
+  if (combinedSender.trim()) {
     ctx.fillStyle = theme.textPrimary;
-    const sndSize = Math.round(width * 0.029);
+    const sndSize = Math.round(width * (isDual ? 0.025 : 0.029));
     ctx.font = `700 ${sndSize}px Georgia, "Times New Roman", serif`;
-    const sndLines = wrapCanvasText(ctx, text.sender, textMaxW, 1);
+    const sndLines = wrapCanvasText(ctx, combinedSender, textMaxW, 1);
     if (sndLines[0]) {
       ctx.fillText(sndLines[0], centerX, senderY);
     }
@@ -788,9 +873,24 @@ function RoyalCardPreview({
   resolved: ResolvedRoyalCard;
   size?: 'card' | 'preview';
 }) {
-  const { template, theme, frameStyle, text, customImageUrl, imagePlacement, imageShape } = resolved;
+  const {
+    template,
+    theme,
+    frameStyle,
+    text,
+    secondaryText,
+    customImageUrl,
+    imagePlacement,
+    imageShape,
+  } = resolved;
   const isLarge = size === 'preview';
   const hasPortraitPhoto = Boolean(customImageUrl && imagePlacement === 'frame');
+  const isDual = Boolean(
+    secondaryText &&
+      (secondaryText.title?.trim() ||
+        secondaryText.subtitle?.trim() ||
+        secondaryText.message?.trim())
+  );
 
   // Scale art image slightly to crop out generated photo margins cleanly
   const artTransformClass =
@@ -857,20 +957,20 @@ function RoyalCardPreview({
       {/* Typography & Optional Portrait Content */}
       <div
         className={`relative z-10 h-full w-full flex flex-col items-center justify-between text-center ${
-          isLarge ? 'px-7 py-8 sm:px-9 sm:py-10' : 'px-4 py-5'
+          isLarge ? 'px-7 py-7 sm:px-9 sm:py-9' : 'px-4 py-4'
         }`}
       >
         {/* Top Crest + Invocation */}
-        <div className="flex flex-col items-center gap-1 w-full">
+        <div className="flex flex-col items-center gap-0.5 w-full">
           <RoyalMotifSvg
             motif={template.motif}
             color={theme.goldPrimary}
-            size={isLarge ? 30 : 20}
+            size={isLarge ? 28 : 18}
           />
           <p
             style={{ color: theme.goldPrimary }}
             className={`font-serif font-bold tracking-wide leading-tight line-clamp-1 ${
-              isLarge ? 'text-xs sm:text-sm' : 'text-[9.5px]'
+              isLarge ? 'text-xs sm:text-sm' : 'text-[9px]'
             }`}
           >
             {text.invocation}
@@ -882,8 +982,8 @@ function RoyalCardPreview({
           </div>
         </div>
 
-        {/* Center Focus: Optional Custom Photo + Title + Subtitle + Written Message */}
-        <div className={`flex flex-col items-center w-full ${isLarge ? 'gap-2.5' : 'gap-1.5'}`}>
+        {/* Center Focus: Optional Custom Photo + Primary & Dual Language Text */}
+        <div className={`flex flex-col items-center w-full ${isLarge ? 'gap-1.5' : 'gap-1'}`}>
           {hasPortraitPhoto && (
             <div
               style={{ borderColor: theme.goldPrimary }}
@@ -896,11 +996,11 @@ function RoyalCardPreview({
               } ${
                 isLarge
                   ? imageShape === 'circle'
-                    ? 'w-28 h-28 sm:w-32 sm:h-32'
-                    : 'w-28 h-32 sm:w-32 sm:h-36'
+                    ? 'w-24 h-24 sm:w-28 sm:h-28'
+                    : 'w-24 h-28 sm:w-28 sm:h-32'
                   : imageShape === 'circle'
-                  ? 'w-16 h-16'
-                  : 'w-16 h-20'
+                  ? 'w-14 h-14'
+                  : 'w-14 h-16'
               }`}
             >
               <img
@@ -916,9 +1016,13 @@ function RoyalCardPreview({
             className={`font-serif font-extrabold leading-tight tracking-tight line-clamp-2 ${
               isLarge
                 ? hasPortraitPhoto
+                  ? 'text-lg sm:text-xl'
+                  : isDual
                   ? 'text-xl sm:text-2xl'
                   : 'text-2xl sm:text-3xl'
                 : hasPortraitPhoto
+                ? 'text-xs sm:text-sm'
+                : isDual
                 ? 'text-sm sm:text-base'
                 : 'text-base sm:text-lg'
             }`}
@@ -926,45 +1030,83 @@ function RoyalCardPreview({
             {text.title}
           </h4>
 
+          {isDual && secondaryText?.title && (
+            <p
+              style={{ color: theme.goldSecondary }}
+              className={`font-serif font-bold leading-tight line-clamp-1 ${
+                isLarge ? 'text-xs sm:text-sm' : 'text-[10px]'
+              }`}
+            >
+              {secondaryText.title}
+            </p>
+          )}
+
           {text.subtitle && (
             <p
               style={{ color: theme.goldPrimary }}
               className={`font-bold leading-snug line-clamp-2 ${
-                isLarge ? 'text-xs sm:text-sm' : 'text-[10px]'
+                isLarge ? 'text-xs sm:text-sm' : 'text-[9.5px]'
               }`}
             >
               {text.subtitle}
             </p>
           )}
 
+          {isDual && secondaryText?.subtitle && (
+            <p
+              style={{ color: theme.goldSecondary }}
+              className={`font-semibold leading-tight line-clamp-1 opacity-90 ${
+                isLarge ? 'text-[11px] sm:text-xs' : 'text-[8.5px]'
+              }`}
+            >
+              {secondaryText.subtitle}
+            </p>
+          )}
+
           {text.message && (
             <p
               style={{ color: theme.textMuted }}
-              className={`leading-relaxed max-w-[92%] ${
+              className={`leading-snug max-w-[92%] ${
                 isLarge
                   ? hasPortraitPhoto
-                    ? 'text-xs sm:text-sm line-clamp-4'
+                    ? 'text-[11px] sm:text-xs line-clamp-3'
+                    : isDual
+                    ? 'text-[11px] sm:text-xs line-clamp-3'
                     : 'text-xs sm:text-sm line-clamp-5'
-                  : hasPortraitPhoto
-                  ? 'text-[9.5px] line-clamp-2'
+                  : hasPortraitPhoto || isDual
+                  ? 'text-[9px] line-clamp-2'
                   : 'text-[10px] line-clamp-3'
               }`}
             >
               {text.message}
             </p>
           )}
+
+          {isDual && secondaryText?.message && (
+            <p
+              style={{ color: theme.textMuted }}
+              className={`leading-snug max-w-[90%] opacity-85 ${
+                isLarge ? 'text-[10px] sm:text-[11px] line-clamp-2' : 'text-[8px] line-clamp-1'
+              }`}
+            >
+              {secondaryText.message}
+            </p>
+          )}
         </div>
 
         {/* Bottom Event Details & Family Signature */}
-        <div className="flex flex-col items-center gap-1 w-full pt-1">
+        <div className="flex flex-col items-center gap-0.5 w-full pt-0.5">
           {text.eventDetails && (
             <p
               style={{ color: theme.goldPrimary }}
-              className={`font-bold leading-snug line-clamp-2 ${
-                isLarge ? 'text-[11px] sm:text-xs' : 'text-[9px]'
+              className={`font-bold leading-snug line-clamp-1 ${
+                isLarge ? 'text-[11px] sm:text-xs' : 'text-[8.5px]'
               }`}
             >
               {text.eventDetails}
+              {isDual && secondaryText?.eventDetails && secondaryText.eventDetails !== text.eventDetails
+                ? ` · ${secondaryText.eventDetails}`
+                : ''}
             </p>
           )}
           <div className="w-1/3 h-[1px] opacity-60" style={{ backgroundColor: theme.goldSecondary }} />
@@ -972,10 +1114,13 @@ function RoyalCardPreview({
             <p
               style={{ color: theme.textPrimary }}
               className={`font-serif font-bold line-clamp-1 ${
-                isLarge ? 'text-xs sm:text-sm' : 'text-[9.5px]'
+                isLarge ? 'text-[11px] sm:text-xs' : 'text-[9px]'
               }`}
             >
               {text.sender}
+              {isDual && secondaryText?.sender && secondaryText.sender !== text.sender
+                ? ` · ${secondaryText.sender}`
+                : ''}
             </p>
           )}
         </div>
@@ -992,18 +1137,32 @@ export function SamvadRoyalCardsGallery({
 
   const [activeCategory, setActiveCategory] = useState<'all' | RoyalCardCategory>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [cardLangMode, setCardLangMode] = useState<RoyalCardLanguageMode>(() => loadCardLangMode());
   const [customizations, setCustomizations] = useState<Record<string, RoyalCardUserCustomization>>(
     () => loadSavedCustomizations()
   );
   const [userCards, setUserCards] = useState<RoyalCardTemplate[]>(() => loadUserCreatedCards());
+
+  const handleChangeCardLangMode = (nextMode: RoyalCardLanguageMode) => {
+    setCardLangMode(nextMode);
+    saveCardLangMode(nextMode);
+  };
 
   // Preview & Editor Modal States
   const [previewCardId, setPreviewCardId] = useState<string | null>(null);
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
   const [createModalOpen, setCreateModalOpen] = useState(false);
 
-  // Live Editor Draft States
+  // Live Editor Draft States (Primary + Dual Secondary Language)
   const [draftText, setDraftText] = useState<RoyalCardTextFields>({
+    invocation: '',
+    title: '',
+    subtitle: '',
+    message: '',
+    eventDetails: '',
+    sender: '',
+  });
+  const [draftSecondaryText, setDraftSecondaryText] = useState<RoyalCardTextFields>({
     invocation: '',
     title: '',
     subtitle: '',
@@ -1031,29 +1190,40 @@ export function SamvadRoyalCardsGallery({
     [userCards]
   );
 
+  const primaryLangKey: 'hi' | 'en' =
+    cardLangMode === 'hi' ? 'hi' : cardLangMode === 'en' ? 'en' : lang;
+  const secondaryLangKey: 'hi' | 'en' = primaryLangKey === 'hi' ? 'en' : 'hi';
+
+  const pickTemplateFields = (
+    template: RoyalCardTemplate,
+    custom: RoyalCardUserCustomization | undefined,
+    langKey: 'hi' | 'en'
+  ): RoyalCardTextFields => {
+    const baseCopy = langKey === 'hi' ? template.defaultCopy.hi : template.defaultCopy.en;
+    const savedMap = langKey === 'hi' ? custom?.textHi : custom?.textEn;
+    if (savedMap) {
+      return {
+        invocation: savedMap.invocation ?? baseCopy.invocation,
+        title: savedMap.title ?? baseCopy.title,
+        subtitle: savedMap.subtitle ?? baseCopy.subtitle,
+        message: savedMap.message ?? baseCopy.message,
+        eventDetails: savedMap.eventDetails ?? baseCopy.eventDetails,
+        sender: savedMap.sender ?? baseCopy.sender,
+      };
+    }
+    if (custom?.manualText && langKey === primaryLangKey) {
+      return custom.manualText;
+    }
+    return baseCopy;
+  };
+
   const resolveCard = (template: RoyalCardTemplate): ResolvedRoyalCard => {
     const custom = customizations[template.id];
-    const baseCopy = lang === 'hi' ? template.defaultCopy.hi : template.defaultCopy.en;
-    const text: RoyalCardTextFields = custom?.manualText
-      ? custom.manualText
-      : {
-          invocation:
-            (lang === 'hi' ? custom?.textHi?.invocation : custom?.textEn?.invocation) ??
-            baseCopy.invocation,
-          title:
-            (lang === 'hi' ? custom?.textHi?.title : custom?.textEn?.title) ?? baseCopy.title,
-          subtitle:
-            (lang === 'hi' ? custom?.textHi?.subtitle : custom?.textEn?.subtitle) ??
-            baseCopy.subtitle,
-          message:
-            (lang === 'hi' ? custom?.textHi?.message : custom?.textEn?.message) ??
-            baseCopy.message,
-          eventDetails:
-            (lang === 'hi' ? custom?.textHi?.eventDetails : custom?.textEn?.eventDetails) ??
-            baseCopy.eventDetails,
-          sender:
-            (lang === 'hi' ? custom?.textHi?.sender : custom?.textEn?.sender) ?? baseCopy.sender,
-        };
+    const text = pickTemplateFields(template, custom, primaryLangKey);
+    const secondaryText =
+      cardLangMode === 'dual'
+        ? pickTemplateFields(template, custom, secondaryLangKey)
+        : undefined;
 
     const resolvedTheme =
       ROYAL_THEME_MAP[custom?.themeId || template.themeId] || ROYAL_THEMES[0];
@@ -1062,7 +1232,9 @@ export function SamvadRoyalCardsGallery({
       template,
       theme: resolvedTheme,
       frameStyle: custom?.frameStyle || template.frameStyle,
+      cardLangMode,
       text,
+      secondaryText,
       customImageUrl: custom?.customImageUrl || '',
       customImageName: custom?.customImageName || '',
       imagePlacement: custom?.imagePlacement || 'frame',
@@ -1103,18 +1275,20 @@ export function SamvadRoyalCardsGallery({
           item.text.message,
           item.text.eventDetails,
           item.text.sender,
+          item.secondaryText?.title || '',
+          item.secondaryText?.subtitle || '',
         ]
           .join(' ')
           .toLowerCase();
         return haystack.includes(q);
       });
-  }, [allTemplates, activeCategory, searchQuery, customizations, lang]);
+  }, [allTemplates, activeCategory, searchQuery, customizations, lang, cardLangMode]);
 
   const previewResolved = useMemo(() => {
     if (!previewCardId) return null;
     const tpl = allTemplates.find((c) => c.id === previewCardId);
     return tpl ? resolveCard(tpl) : null;
-  }, [previewCardId, allTemplates, customizations, lang]);
+  }, [previewCardId, allTemplates, customizations, lang, cardLangMode]);
 
   const editingTemplate = useMemo(() => {
     if (!editingCardId) return null;
@@ -1128,7 +1302,9 @@ export function SamvadRoyalCardsGallery({
       template: editingTemplate,
       theme: ROYAL_THEME_MAP[draftThemeId] || ROYAL_THEMES[0],
       frameStyle: draftFrameStyle,
+      cardLangMode,
       text: draftText,
+      secondaryText: cardLangMode === 'dual' ? draftSecondaryText : undefined,
       customImageUrl: draftImageUrl,
       customImageName: draftImageName,
       imagePlacement: draftImagePlacement,
@@ -1139,7 +1315,9 @@ export function SamvadRoyalCardsGallery({
     editingTemplate,
     draftThemeId,
     draftFrameStyle,
+    cardLangMode,
     draftText,
+    draftSecondaryText,
     draftImageUrl,
     draftImageName,
     draftImagePlacement,
@@ -1160,9 +1338,12 @@ export function SamvadRoyalCardsGallery({
   }, [editingCardId, previewCardId, createModalOpen]);
 
   const openEditorForCard = (template: RoyalCardTemplate) => {
+    const custom = customizations[template.id];
     const resolved = resolveCard(template);
+    const secFields = pickTemplateFields(template, custom, secondaryLangKey);
     setEditingCardId(template.id);
     setDraftText({ ...resolved.text });
+    setDraftSecondaryText({ ...secFields });
     setDraftThemeId(resolved.theme.id);
     setDraftFrameStyle(resolved.frameStyle);
     setDraftImageUrl(resolved.customImageUrl);
@@ -1270,17 +1451,49 @@ export function SamvadRoyalCardsGallery({
       return;
     }
     if (!validateDraftSafety(draftText, draftImageName)) return;
+    if (
+      cardLangMode === 'dual' &&
+      draftSecondaryText.title.trim() &&
+      !validateDraftSafety(draftSecondaryText, draftImageName)
+    ) {
+      return;
+    }
+
+    const cleanPrimary: RoyalCardTextFields = {
+      invocation: draftText.invocation.trim(),
+      title: draftText.title.trim(),
+      subtitle: draftText.subtitle.trim(),
+      message: draftText.message.trim(),
+      eventDetails: draftText.eventDetails.trim(),
+      sender: draftText.sender.trim(),
+    };
+    const cleanSecondary: RoyalCardTextFields = {
+      invocation: draftSecondaryText.invocation.trim(),
+      title: draftSecondaryText.title.trim(),
+      subtitle: draftSecondaryText.subtitle.trim(),
+      message: draftSecondaryText.message.trim(),
+      eventDetails: draftSecondaryText.eventDetails.trim(),
+      sender: draftSecondaryText.sender.trim(),
+    };
+
+    const existing = customizations[editingTemplate.id];
+    const nextTextHi =
+      primaryLangKey === 'hi'
+        ? cleanPrimary
+        : cardLangMode === 'dual'
+        ? cleanSecondary
+        : existing?.textHi;
+    const nextTextEn =
+      primaryLangKey === 'en'
+        ? cleanPrimary
+        : cardLangMode === 'dual'
+        ? cleanSecondary
+        : existing?.textEn;
 
     const entry: RoyalCardUserCustomization = {
       cardId: editingTemplate.id,
-      manualText: {
-        invocation: draftText.invocation.trim(),
-        title: draftText.title.trim(),
-        subtitle: draftText.subtitle.trim(),
-        message: draftText.message.trim(),
-        eventDetails: draftText.eventDetails.trim(),
-        sender: draftText.sender.trim(),
-      },
+      ...(nextTextHi ? { textHi: nextTextHi } : {}),
+      ...(nextTextEn ? { textEn: nextTextEn } : {}),
       customImageUrl: draftImageUrl || undefined,
       customImageName: draftImageName || undefined,
       imagePlacement: draftImagePlacement,
@@ -1296,8 +1509,8 @@ export function SamvadRoyalCardsGallery({
     setEditingCardId(null);
     onToast(
       t(
-        'रॉयल कार्ड का फोटो और टेक्स्ट सफलतापूर्वक अपडेट हो गया!',
-        'Royal Card image & written text updated successfully!'
+        'रॉयल कार्ड का फोटो व ड्यूल-लैंग्वेज टेक्स्ट सफलतापूर्वक अपडेट हो गया!',
+        'Royal Card image & dual-language text updated successfully!'
       )
     );
   };
@@ -1310,8 +1523,10 @@ export function SamvadRoyalCardsGallery({
     if (editingCardId === cardId) {
       const tpl = allTemplates.find((c) => c.id === cardId);
       if (tpl) {
-        const base = lang === 'hi' ? tpl.defaultCopy.hi : tpl.defaultCopy.en;
+        const base = primaryLangKey === 'hi' ? tpl.defaultCopy.hi : tpl.defaultCopy.en;
+        const opp = secondaryLangKey === 'hi' ? tpl.defaultCopy.hi : tpl.defaultCopy.en;
         setDraftText({ ...base });
+        setDraftSecondaryText({ ...opp });
         setDraftThemeId(tpl.themeId);
         setDraftFrameStyle(tpl.frameStyle);
         setDraftImageUrl('');
@@ -1453,7 +1668,9 @@ export function SamvadRoyalCardsGallery({
       const appShareUrl = typeof window !== 'undefined' ? window.location.origin : '';
       const shareText = [
         resolved.text.title,
+        resolved.secondaryText?.title || '',
         resolved.text.subtitle,
+        resolved.secondaryText?.subtitle || '',
         resolved.text.message,
         resolved.text.eventDetails,
         resolved.text.sender,
@@ -1578,14 +1795,44 @@ export function SamvadRoyalCardsGallery({
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setCreateModalOpen(true)}
-            className="min-h-[44px] px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#F5D37A] to-[#D4A13E] hover:brightness-105 text-[#2B020B] text-xs sm:text-sm font-extrabold flex items-center gap-2 shadow-sm whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Plus className="w-4 h-4 shrink-0" />
-            <span>{t('नया रॉयल कार्ड बनाएं', 'Create Royal Card')}</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {/* Dual Language Selector Pill (हिंदी / English / दोनों Dual) */}
+            <div
+              role="group"
+              aria-label={t('कार्ड भाषा चुनें', 'Select Card Language')}
+              className="inline-flex rounded-xl bg-black/35 border border-[#F5D37A]/35 p-1 gap-0.5"
+            >
+              {(
+                [
+                  { id: 'hi', label: 'हिंदी' },
+                  { id: 'en', label: 'English' },
+                  { id: 'dual', label: 'दोनों · Dual' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => handleChangeCardLangMode(opt.id)}
+                  className={`min-h-[36px] px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition cursor-pointer whitespace-nowrap ${
+                    cardLangMode === opt.id
+                      ? 'bg-[#F5D37A] text-[#2B020B] shadow-sm'
+                      : 'text-[#FFF3D6] hover:bg-white/10'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setCreateModalOpen(true)}
+              className="min-h-[44px] px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#F5D37A] to-[#D4A13E] hover:brightness-105 text-[#2B020B] text-xs sm:text-sm font-extrabold flex items-center gap-2 shadow-sm whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Plus className="w-4 h-4 shrink-0" />
+              <span>{t('नया रॉयल कार्ड बनाएं', 'Create Royal Card')}</span>
+            </button>
+          </div>
         </div>
 
         {/* Category Tabs + Search Row */}
@@ -2025,11 +2272,52 @@ export function SamvadRoyalCardsGallery({
                   )}
                 </div>
 
-                {/* 2. Manual Written Text Fields */}
+                {/* 2. Manual Written Text Fields (Primary + Dual Language) */}
                 <div className="rounded-2xl bg-white border border-[#FECDD3] p-4 space-y-3">
-                  <h4 className="text-xs sm:text-sm font-extrabold text-[#4C0519]">
-                    {t('2. लिखावट / टेक्स्ट अपडेट करें (हिंदी या English)', '2. Update Written Text (Hindi or English)')}
-                  </h4>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="text-xs sm:text-sm font-extrabold text-[#4C0519]">
+                      {t('2. लिखावट / टेक्स्ट अपडेट करें (हिंदी व English दोनों)', '2. Update Written Text (Hindi & English Dual)')}
+                    </h4>
+
+                    <div className="inline-flex rounded-xl bg-[#FFF1F3] border border-[#FECDD3] p-0.5 gap-0.5">
+                      {(
+                        [
+                          { id: 'hi', label: 'हिंदी' },
+                          { id: 'en', label: 'English' },
+                          { id: 'dual', label: 'दोनों · Dual' },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            if (!editingTemplate) {
+                              handleChangeCardLangMode(opt.id);
+                              return;
+                            }
+                            const nextPrimary: 'hi' | 'en' =
+                              opt.id === 'hi' ? 'hi' : opt.id === 'en' ? 'en' : lang;
+                            const nextSecondary: 'hi' | 'en' = nextPrimary === 'hi' ? 'en' : 'hi';
+                            if (nextPrimary !== primaryLangKey) {
+                              const custom = customizations[editingTemplate.id];
+                              setDraftText(pickTemplateFields(editingTemplate, custom, nextPrimary));
+                              setDraftSecondaryText(
+                                pickTemplateFields(editingTemplate, custom, nextSecondary)
+                              );
+                            }
+                            handleChangeCardLangMode(opt.id);
+                          }}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold cursor-pointer ${
+                            cardLangMode === opt.id
+                              ? 'bg-[#4C0519] text-[#F5D37A]'
+                              : 'text-[#881337] hover:bg-white'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <label className="space-y-1 block">
@@ -2124,6 +2412,61 @@ export function SamvadRoyalCardsGallery({
                       />
                     </label>
                   </div>
+
+                  {/* Secondary Language Fields when Dual Mode is ON */}
+                  {cardLangMode === 'dual' && (
+                    <div className="pt-3 border-t border-[#FECDD3] space-y-2.5 bg-[#FFF9FA] -mx-1 px-3 py-3 rounded-xl">
+                      <p className="text-[11px] font-extrabold text-[#9F1239]">
+                        {secondaryLangKey === 'en'
+                          ? '✨ दूसरी भाषा (English Line) — Dual Card Preview:'
+                          : '✨ दूसरी भाषा (हिंदी पंक्ति) — Dual Card Preview:'}
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <label className="space-y-1 block">
+                          <span className="text-[10.5px] font-bold text-[#881337]">
+                            {secondaryLangKey === 'en' ? 'Title (English)' : 'शीर्षक (हिंदी)'}
+                          </span>
+                          <input
+                            type="text"
+                            value={draftSecondaryText.title}
+                            onChange={(e) =>
+                              setDraftSecondaryText((prev) => ({ ...prev, title: e.target.value }))
+                            }
+                            maxLength={70}
+                            className="w-full min-h-[40px] px-3 py-1.5 rounded-xl border border-[#FECDD3] bg-white text-xs text-[#4C0519]"
+                          />
+                        </label>
+                        <label className="space-y-1 block">
+                          <span className="text-[10.5px] font-bold text-[#881337]">
+                            {secondaryLangKey === 'en' ? 'Subtitle (English)' : 'उप-शीर्षक (हिंदी)'}
+                          </span>
+                          <input
+                            type="text"
+                            value={draftSecondaryText.subtitle}
+                            onChange={(e) =>
+                              setDraftSecondaryText((prev) => ({ ...prev, subtitle: e.target.value }))
+                            }
+                            maxLength={90}
+                            className="w-full min-h-[40px] px-3 py-1.5 rounded-xl border border-[#FECDD3] bg-white text-xs text-[#4C0519]"
+                          />
+                        </label>
+                      </div>
+                      <label className="space-y-1 block">
+                        <span className="text-[10.5px] font-bold text-[#881337]">
+                          {secondaryLangKey === 'en' ? 'Message (English)' : 'संदेश (हिंदी)'}
+                        </span>
+                        <input
+                          type="text"
+                          value={draftSecondaryText.message}
+                          onChange={(e) =>
+                            setDraftSecondaryText((prev) => ({ ...prev, message: e.target.value }))
+                          }
+                          maxLength={220}
+                          className="w-full min-h-[40px] px-3 py-1.5 rounded-xl border border-[#FECDD3] bg-white text-xs text-[#4C0519]"
+                        />
+                      </label>
+                    </div>
+                  )}
                 </div>
 
                 {/* 3. Royal Theme & Border Style Switcher */}

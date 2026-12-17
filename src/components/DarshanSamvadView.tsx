@@ -2524,20 +2524,25 @@ export function DarshanSamvadView({
       <section className="rounded-3xl bg-[#FFF5F7]/95 border border-[#FECDD3] p-4 sm:p-6 shadow-sm space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex items-start gap-3 max-w-2xl">
-            <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-full overflow-hidden ring-2 ring-[#D4A13E] shadow-md shrink-0 bg-[#2B020B]">
-              <img
-                src={darshanDualAppLogo}
-                alt="DarshanDhana × DarshanSamvad 2-in-1 App Logo"
-                className="w-full h-full object-cover"
-              />
+            <div className="relative w-12 h-12 sm:w-14 sm:h-14 rounded-full ring-2 ring-[#D4A13E] shadow-md shrink-0 bg-[#2B020B]">
+              <div className="w-full h-full rounded-full overflow-hidden">
+                <img
+                  src={darshanDualAppLogo}
+                  alt="DarshanDhana × DarshanSamvad 2-in-1 App Logo"
+                  className="w-full h-full object-cover scale-[1.08]"
+                />
+              </div>
+              <span className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-emerald-700 text-white text-[10px] font-black flex items-center justify-center border-2 border-white shadow-sm">
+                2
+              </span>
             </div>
             <div className="space-y-1 min-w-0">
               <div className="text-xs font-extrabold text-[#BE123C] flex flex-wrap items-center gap-1.5">
                 <MessageCircleHeart className="w-4 h-4 shrink-0" />
                 <span>
                   {t(
-                    'दर्शनसंवाद · 2-इन-1 ऐप (चैट्स, अपडेट्स व रॉयल कार्ड्स)',
-                    'DarshanSamvad · 2-in-1 App (Chats, Updates & Royal Cards)'
+                    '2 · दर्शनसंवाद · 2-इन-1 ऐप (1 दर्शनधना · 2 संवाद)',
+                    '2 · DarshanSamvad · 2-in-1 App (1 Darshan · 2 Samvad)'
                   )}
                 </span>
               </div>
@@ -2577,11 +2582,17 @@ export function DarshanSamvadView({
               <button
                 type="button"
                 onClick={onSwitchToDarshanDhana}
-                className="min-h-[42px] px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#4C0519] to-[#881337] hover:brightness-110 text-[#F5D37A] text-xs font-extrabold flex items-center gap-1.5 shadow-sm whitespace-nowrap cursor-pointer"
+                className="min-h-[42px] px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#4C0519] to-[#881337] hover:brightness-110 text-[#F5D37A] text-xs font-extrabold flex items-center gap-2 shadow-sm whitespace-nowrap cursor-pointer"
                 title={t('ऐप 1: DarshanDhana पर वापस जाएं', 'Switch to App 1: DarshanDhana')}
               >
-                <ArrowLeft className="w-4 h-4 shrink-0" />
-                <span>{t('DarshanDhana (ऐप 1)', 'DarshanDhana (App 1)')}</span>
+                <span className="w-5 h-5 rounded-full overflow-hidden ring-1 ring-amber-300 bg-[#1a0208] shrink-0">
+                  <img
+                    src={darshanDualAppLogo}
+                    alt=""
+                    className="w-full h-full object-cover scale-[1.08]"
+                  />
+                </span>
+                <span>1 · DarshanDhana</span>
               </button>
             )}
 
@@ -4571,6 +4582,55 @@ export function DarshanSamvadView({
         onOpenContacts={() => selectSection('contacts')}
         onToast={onToast}
       />
+
+      {/* Bottom Matching Dual-App Logo Bar (1 DarshanDhana & 2 DarshanSamvad) */}
+      <section className="rounded-3xl bg-[#FFF5F7]/95 border border-[#FECDD3] px-4 py-3.5 shadow-sm flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="relative w-10 h-10 rounded-full ring-2 ring-[#D4A13E] bg-[#2B020B] shrink-0">
+            <div className="w-full h-full rounded-full overflow-hidden">
+              <img
+                src={darshanDualAppLogo}
+                alt="DarshanDhana & DarshanSamvad 2-in-1 Logo"
+                className="w-full h-full object-cover scale-[1.08]"
+              />
+            </div>
+            <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-emerald-700 text-white text-[9px] font-black flex items-center justify-center border border-white">
+              2
+            </span>
+          </div>
+          <div className="min-w-0">
+            <div className="font-display text-xs sm:text-sm font-extrabold text-[#4C0519] truncate">
+              1 · DarshanDhana &amp; 2 · DarshanSamvad
+            </div>
+            <div className="text-[10px] font-bold text-[#881337] truncate">
+              {t('एक ही ऐप में 2 ऐप · कॉपीराइट-फ्री', '2 Apps in 1 Platform · 100% Copyright-Free')}
+            </div>
+          </div>
+        </div>
+
+        <div className="inline-flex items-center gap-1.5 p-1 rounded-xl bg-[#FFE4E8] border border-[#FDA4AF]">
+          {onSwitchToDarshanDhana && (
+            <button
+              type="button"
+              onClick={onSwitchToDarshanDhana}
+              className="min-h-[36px] px-3 py-1.5 rounded-lg bg-white hover:bg-[#FFF5F7] text-[#4C0519] text-xs font-extrabold flex items-center gap-1.5 shadow-xs cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5 text-[#E11D48]" />
+              <span>1 · DarshanDhana</span>
+            </button>
+          )}
+          <span className="min-h-[36px] px-3 py-1.5 rounded-lg bg-emerald-700 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-xs">
+            <span className="w-4 h-4 rounded-full overflow-hidden ring-1 ring-amber-300 bg-[#1a0208] shrink-0">
+              <img
+                src={darshanDualAppLogo}
+                alt=""
+                className="w-full h-full object-cover scale-[1.08]"
+              />
+            </span>
+            <span>2 · DarshanSamvad</span>
+          </span>
+        </div>
+      </section>
 
       {/* CREATE 24-HR ORIGINAL MOMENT MODAL */}
       {momentModalOpen && (
