@@ -1,6 +1,8 @@
+export const OFFICIAL_APP_URL = 'https://darshandhana.vercel.app/';
+export const OFFICIAL_APP_BASE_URL = 'https://darshandhana.vercel.app';
+
 export function getAppShareUrl(): string {
-  if (typeof window === 'undefined') return '';
-  return window.location.origin.replace(/\/+$/, '');
+  return OFFICIAL_APP_URL;
 }
 
 export async function shareWithAppLink(opts: {
@@ -10,10 +12,13 @@ export async function shareWithAppLink(opts: {
   onToast?: (msg: string) => void;
 }): Promise<void> {
   const appUrl = getAppShareUrl();
+  const cleanItemUrl = (opts.itemUrl || '').trim();
+  const isSameRoot =
+    cleanItemUrl === appUrl || cleanItemUrl === OFFICIAL_APP_BASE_URL;
   const lines = [
     opts.text?.trim() || opts.title.trim(),
-    opts.itemUrl && opts.itemUrl !== appUrl ? opts.itemUrl : '',
-    appUrl ? `📲 DarshanDhana × DarshanSamvad App:\n${appUrl}` : '',
+    cleanItemUrl && !isSameRoot ? cleanItemUrl : '',
+    `📲 DarshanDhana × DarshanSamvad App:\n${appUrl}`,
   ].filter(Boolean);
 
   const shareMessage = lines.join('\n\n');
@@ -23,7 +28,7 @@ export async function shareWithAppLink(opts: {
       await navigator.share({
         title: opts.title,
         text: shareMessage,
-        ...(appUrl ? { url: appUrl } : opts.itemUrl ? { url: opts.itemUrl } : {}),
+        url: appUrl,
       });
       return;
     } catch (err) {
@@ -35,7 +40,7 @@ export async function shareWithAppLink(opts: {
 
   try {
     await navigator.clipboard?.writeText(shareMessage);
-    opts.onToast?.('App link ke saath share message copy ho gaya!');
+    opts.onToast?.(`App link (${appUrl}) ke saath share message copy ho gaya!`);
   } catch {
     opts.onToast?.('Share ready');
   }

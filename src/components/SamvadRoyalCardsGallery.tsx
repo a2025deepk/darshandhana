@@ -1,5 +1,7 @@
 import {
+  Calendar,
   Check,
+  Clock,
   Crown,
   Edit3,
   Eye,
@@ -16,6 +18,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useAppLanguage } from '../context/LanguageContext';
+import { getAppShareUrl } from '../utils/appShare';
 import { checkContentSafety } from '../data/initialData';
 import {
   DEFAULT_ROYAL_CARDS,
@@ -44,6 +47,52 @@ import { auditSamvadSafety } from '../utils/safetyGuard';
 const CUSTOMIZATIONS_STORAGE_KEY = 'darshandhana_samvad_royal_cards_custom_v1';
 const USER_CREATED_CARDS_STORAGE_KEY = 'darshandhana_samvad_royal_cards_added_v1';
 const CARD_LANG_MODE_STORAGE_KEY = 'darshandhana_royal_card_lang_mode_v1';
+
+const HI_MONTHS = [
+  'जनवरी',
+  'फरवरी',
+  'मार्च',
+  'अप्रैल',
+  'मई',
+  'जून',
+  'जुलाई',
+  'अगस्त',
+  'सितम्बर',
+  'अक्टूबर',
+  'नवम्बर',
+  'दिसम्बर',
+];
+
+const EN_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function formatCardDateTimePair(
+  isoDate: string,
+  time24: string,
+  suffixHi?: string,
+  suffixEn?: string
+): { hi: string; en: string } {
+  const [yStr, mStr, dStr] = isoDate.split('-');
+  const year = Number(yStr) || 2027;
+  const monthIdx = Math.max(0, Math.min(11, (Number(mStr) || 1) - 1));
+  const day = Number(dStr) || 1;
+
+  const [hhStr, mmStr] = time24.split(':');
+  const hh = Number(hhStr) || 0;
+  const mm = String(Number(mmStr) || 0).padStart(2, '0');
+  const hour12 = hh % 12 === 0 ? 12 : hh % 12;
+  const ampmEn = hh < 12 ? 'AM' : 'PM';
+  const periodHi = hh >= 4 && hh < 12 ? 'प्रातः' : hh >= 12 && hh < 17 ? 'दोपहर' : hh >= 17 && hh < 20 ? 'सायं' : 'रात्रि';
+
+  const hiDate = `${day} ${HI_MONTHS[monthIdx]} ${year}`;
+  const enDate = `${day} ${EN_MONTHS[monthIdx]} ${year}`;
+  const hiTime = `${periodHi} ${hour12}:${mm} बजे`;
+  const enTime = `${hour12}:${mm} ${ampmEn}`;
+
+  return {
+    hi: suffixHi ? `${hiDate} · ${hiTime} · ${suffixHi}` : `${hiDate} · ${hiTime}`,
+    en: suffixEn ? `${enDate} · ${enTime} · ${suffixEn}` : `${enDate} · ${enTime}`,
+  };
+}
 
 export type RoyalCardLanguageMode = 'hi' | 'en' | 'dual';
 
@@ -1099,8 +1148,8 @@ function RoyalCardPreview({
           {text.eventDetails && (
             <p
               style={{ color: theme.goldPrimary }}
-              className={`font-bold leading-snug line-clamp-1 ${
-                isLarge ? 'text-[11px] sm:text-xs' : 'text-[8.5px]'
+              className={`font-bold leading-snug line-clamp-2 ${
+                isLarge ? 'text-[10.5px] sm:text-xs' : 'text-[8px]'
               }`}
             >
               {text.eventDetails}
@@ -1176,6 +1225,8 @@ export function SamvadRoyalCardsGallery({
   const [draftImageName, setDraftImageName] = useState<string>('');
   const [draftImagePlacement, setDraftImagePlacement] = useState<RoyalImagePlacement>('frame');
   const [draftImageShape, setDraftImageShape] = useState<RoyalImageShape>('arch');
+  const [draftPickerDate, setDraftPickerDate] = useState<string>('2027-01-01');
+  const [draftPickerTime, setDraftPickerTime] = useState<string>('19:00');
   const [editorError, setEditorError] = useState<{ banner: string; reason: string } | null>(null);
   const [busyAction, setBusyAction] = useState<'share' | 'native_share' | null>(null);
   const [confirmDeleteCustomId, setConfirmDeleteCustomId] = useState<string | null>(null);
@@ -1207,7 +1258,7 @@ export function SamvadRoyalCardsGallery({
         title: savedMap.title ?? baseCopy.title,
         subtitle: savedMap.subtitle ?? baseCopy.subtitle,
         message: savedMap.message ?? baseCopy.message,
-        eventDetails: savedMap.eventDetails ?? baseCopy.eventDetails,
+        eventDetails: savedMap.eventDetails?.trim() ? savedMap.eventDetails : baseCopy.eventDetails,
         sender: savedMap.sender ?? baseCopy.sender,
       };
     }
@@ -1350,8 +1401,24 @@ export function SamvadRoyalCardsGallery({
     setDraftImageName(resolved.customImageName);
     setDraftImagePlacement(resolved.imagePlacement);
     setDraftImageShape(resolved.imageShape);
+    setDraftPickerDate(template.category === 'newyear2027' ? '2027-01-01' : new Date().toISOString().slice(0, 10));
+    setDraftPickerTime(template.category === 'newyear2027' ? '00:00' : '19:00');
     setEditorError(null);
     setPreviewCardId(null);
+  };
+
+  const handleApplyQuickDateTime = (nextDate: string, nextTime: string) => {
+    setDraftPickerDate(nextDate);
+    setDraftPickerTime(nextTime);
+    const formatted = formatCardDateTimePair(nextDate, nextTime);
+    setDraftText((prev) => ({
+      ...prev,
+      eventDetails: primaryLangKey === 'hi' ? formatted.hi : formatted.en,
+    }));
+    setDraftSecondaryText((prev) => ({
+      ...prev,
+      eventDetails: secondaryLangKey === 'hi' ? formatted.hi : formatted.en,
+    }));
   };
 
   const validateDraftSafety = (fields: RoyalCardTextFields, fileName: string): boolean => {
@@ -1555,6 +1622,12 @@ export function SamvadRoyalCardsGallery({
       birthday: 'crown',
     };
 
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const customDatePair =
+      newCardCategory === 'newyear2027'
+        ? formatCardDateTimePair('2027-01-01', '00:00', 'नववर्ष उत्सव', 'New Year 2027')
+        : formatCardDateTimePair(todayIso, '19:00', 'विशेष अवसर', 'Special Occasion');
+
     const newCard: RoyalCardTemplate = {
       id: `royal-custom-${newCardCategory}-${Date.now()}`,
       category: newCardCategory,
@@ -1592,10 +1665,7 @@ export function SamvadRoyalCardsGallery({
               ? 'नए साल 2027 की राजसी शुभकामनाएं'
               : 'यहाँ अपना खास संदेश और नाम लिखें',
           message: 'आप अपने परिवार की फोटो लगा सकते हैं और हर पंक्ति को अपनी पसंद से बदल सकते हैं।',
-          eventDetails:
-            newCardCategory === 'newyear2027'
-              ? '1 जनवरी 2027 · मंगलमय नववर्ष'
-              : 'दिनांक · समय · स्थान यहाँ लिखें',
+          eventDetails: customDatePair.hi,
           sender: 'सप्रेम — आपका नाम / परिवार',
         },
         en: {
@@ -1624,8 +1694,7 @@ export function SamvadRoyalCardsGallery({
               ? 'A Golden Year of Prosperity & Joy'
               : 'Write your personal headline here',
           message: 'Upload your own photo and customize every written line to make this royal card uniquely yours.',
-          eventDetails:
-            newCardCategory === 'newyear2027' ? '1 January 2027 · New Beginnings' : 'Date · Time · Venue',
+          eventDetails: customDatePair.en,
           sender: 'With Love — Your Name / Family',
         },
       },
@@ -1665,7 +1734,7 @@ export function SamvadRoyalCardsGallery({
         .replace(/^-|-$/g, '')
         .slice(0, 32);
       const fileName = `darshandhana-royal-${resolved.template.category}-${safeTitle || 'card'}.png`;
-      const appShareUrl = typeof window !== 'undefined' ? window.location.origin : '';
+      const appShareUrl = getAppShareUrl();
       const shareText = [
         resolved.text.title,
         resolved.secondaryText?.title || '',
@@ -2381,6 +2450,44 @@ export function SamvadRoyalCardsGallery({
                     />
                   </label>
 
+                  {/* Quick Date & Time Picker */}
+                  <div className="p-2.5 rounded-xl bg-white border border-[#FECDD3] space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-extrabold text-[#4C0519] flex items-center gap-1.5">
+                        <Calendar className="w-3.5 h-3.5 text-[#9F1239]" />
+                        {t('तारीख और समय चुनें (दोनों भाषा में सेट होगा)', 'Pick Date & Time (Auto-fills Hindi & English)')}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="space-y-1 block">
+                        <span className="text-[10px] font-bold text-[#881337] flex items-center gap-1">
+                          <Calendar className="w-3 h-3" /> {t('तारीख (Date)', 'Date')}
+                        </span>
+                        <input
+                          type="date"
+                          value={draftPickerDate}
+                          onChange={(e) => {
+                            if (e.target.value) handleApplyQuickDateTime(e.target.value, draftPickerTime);
+                          }}
+                          className="w-full min-h-[38px] px-2.5 py-1.5 rounded-lg border border-[#FECDD3] bg-[#FFFDFB] text-xs text-[#4C0519] focus:outline-none focus:border-[#9F1239]"
+                        />
+                      </label>
+                      <label className="space-y-1 block">
+                        <span className="text-[10px] font-bold text-[#881337] flex items-center gap-1">
+                          <Clock className="w-3 h-3" /> {t('समय (Time)', 'Time')}
+                        </span>
+                        <input
+                          type="time"
+                          value={draftPickerTime}
+                          onChange={(e) => {
+                            if (e.target.value) handleApplyQuickDateTime(draftPickerDate, e.target.value);
+                          }}
+                          className="w-full min-h-[38px] px-2.5 py-1.5 rounded-lg border border-[#FECDD3] bg-[#FFFDFB] text-xs text-[#4C0519] focus:outline-none focus:border-[#9F1239]"
+                        />
+                      </label>
+                    </div>
+                  </div>
+
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <label className="space-y-1 block">
                       <span className="text-[11px] font-bold text-[#881337]">
@@ -2462,6 +2569,22 @@ export function SamvadRoyalCardsGallery({
                             setDraftSecondaryText((prev) => ({ ...prev, message: e.target.value }))
                           }
                           maxLength={220}
+                          className="w-full min-h-[40px] px-3 py-1.5 rounded-xl border border-[#FECDD3] bg-white text-xs text-[#4C0519]"
+                        />
+                      </label>
+                      <label className="space-y-1 block">
+                        <span className="text-[10.5px] font-bold text-[#881337]">
+                          {secondaryLangKey === 'en'
+                            ? 'Date, Time & Venue (English)'
+                            : 'दिनांक, समय व स्थान (हिंदी)'}
+                        </span>
+                        <input
+                          type="text"
+                          value={draftSecondaryText.eventDetails}
+                          onChange={(e) =>
+                            setDraftSecondaryText((prev) => ({ ...prev, eventDetails: e.target.value }))
+                          }
+                          maxLength={100}
                           className="w-full min-h-[40px] px-3 py-1.5 rounded-xl border border-[#FECDD3] bg-white text-xs text-[#4C0519]"
                         />
                       </label>

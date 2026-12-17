@@ -2,7 +2,7 @@ import { Check, Copy, Share2, X } from 'lucide-react';
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { VideoItem } from '../types';
-import { getAppShareUrl, shareWithAppLink } from '../utils/appShare';
+import { OFFICIAL_APP_BASE_URL, shareWithAppLink } from '../utils/appShare';
 
 interface ShareModalProps {
   video: VideoItem | null;
@@ -14,9 +14,14 @@ export function ShareModal({ video, onClose }: ShareModalProps) {
 
   if (!video || typeof document === 'undefined') return null;
 
-  const appUrl = getAppShareUrl();
-  const shareUrl = `${appUrl}/?v=${encodeURIComponent(video.id)}`;
+  const shareUrl = `${OFFICIAL_APP_BASE_URL}/?v=${encodeURIComponent(video.id)}`;
   const shareText = `🎬 ${video.title} — ${video.handle} (DarshanDhana)`;
+  const waShareHref = `https://wa.me/?text=${encodeURIComponent(
+    `${shareText}\n\n📲 DarshanDhana App:\n${shareUrl}`
+  )}`;
+  const fbShareHref = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(
+    shareUrl
+  )}`;
 
   const handleCopy = async () => {
     try {
@@ -94,6 +99,25 @@ export function ShareModal({ video, onClose }: ShareModalProps) {
               {copied ? <Check className="w-4 h-4 text-emerald-700" /> : <Copy className="w-4 h-4" />}
               <span>{copied ? 'Copied' : 'Copy'}</span>
             </button>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <a
+              href={waShareHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="h-11 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm"
+            >
+              <span>WhatsApp</span>
+            </a>
+            <a
+              href={fbShareHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="h-11 rounded-xl bg-[#1877F2] hover:brightness-110 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm"
+            >
+              <span>Facebook</span>
+            </a>
           </div>
 
           <button
