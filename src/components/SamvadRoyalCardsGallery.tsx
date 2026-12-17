@@ -1450,12 +1450,18 @@ export function SamvadRoyalCardsGallery({
         .replace(/^-|-$/g, '')
         .slice(0, 32);
       const fileName = `darshandhana-royal-${resolved.template.category}-${safeTitle || 'card'}.png`;
+      const appShareUrl = typeof window !== 'undefined' ? window.location.origin : '';
       const shareText = [
         resolved.text.title,
         resolved.text.subtitle,
         resolved.text.message,
         resolved.text.eventDetails,
         resolved.text.sender,
+        appShareUrl
+          ? lang === 'hi'
+            ? `✨ DarshanSamvad पर अपना कार्ड बनाएं व देखें:\n${appShareUrl}`
+            : `✨ Create & customize cards on DarshanSamvad:\n${appShareUrl}`
+          : '',
       ]
         .filter(Boolean)
         .join('\n');
@@ -1475,7 +1481,7 @@ export function SamvadRoyalCardsGallery({
             title: resolved.text.title || 'DarshanDhana Royal Card',
             text: shareText,
           });
-          onToast(t('रॉयल कार्ड सफलतापूर्वक शेयर किया गया!', 'Royal Card shared successfully!'));
+          onToast(t('रॉयल कार्ड और ऐप लिंक सफलतापूर्वक शेयर हो गया!', 'Royal Card & App Link shared successfully!'));
           return;
         } catch (shareErr) {
           if (shareErr instanceof DOMException && shareErr.name === 'AbortError') {
@@ -1489,8 +1495,9 @@ export function SamvadRoyalCardsGallery({
           await nav.share({
             title: resolved.text.title || 'DarshanDhana Royal Card',
             text: shareText,
+            ...(appShareUrl ? { url: appShareUrl } : {}),
           });
-          onToast(t('रॉयल कार्ड संदेश शेयर किया गया!', 'Royal Card message shared!'));
+          onToast(t('रॉयल कार्ड और ऐप लिंक शेयर हो गया!', 'Royal Card & App Link shared!'));
           return;
         } catch (shareErr) {
           if (shareErr instanceof DOMException && shareErr.name === 'AbortError') {

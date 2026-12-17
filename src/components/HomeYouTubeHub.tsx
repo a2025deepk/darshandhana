@@ -20,6 +20,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchYouTubeSection } from '../services/youtubeSectionsApi';
 import { VideoItem, YouTubeSectionId, YouTubeSectionItem } from '../types';
+import { getAppShareUrl, shareWithAppLink } from '../utils/appShare';
 import { VideoPlayerSurface } from './VideoPlayerSurface';
 
 export type HubSectionChoice = 'none' | YouTubeSectionId;
@@ -447,29 +448,25 @@ export function HomeYouTubeHub({
   };
 
   const handleCopyShayari = async (text: string) => {
+    const appUrl = getAppShareUrl();
+    const payload = appUrl
+      ? `${text}\n— DarshanDhana Shayari\n📲 ${appUrl}`
+      : `${text}\n— DarshanDhana Shayari`;
     try {
-      await navigator.clipboard.writeText(`${text}\n— DarshanDhana Shayari`);
-      onToast?.('Shayari copy ho gayi!');
+      await navigator.clipboard.writeText(payload);
+      onToast?.('Shayari aur App Link copy ho gaya!');
     } catch {
       onToast?.('Shayari ready');
     }
   };
 
   const handleShareItem = async (title: string, url: string) => {
-    if (navigator.share) {
-      try {
-        await navigator.share({ title, text: `${title} — DarshanDhana`, url });
-        return;
-      } catch {
-        // Cancelled
-      }
-    }
-    try {
-      await navigator.clipboard.writeText(`${title}\n${url}`);
-      onToast?.('Link copy ho gaya!');
-    } catch {
-      onToast?.('Share ready');
-    }
+    await shareWithAppLink({
+      title,
+      text: `${title} — DarshanDhana`,
+      itemUrl: url,
+      onToast,
+    });
   };
 
   const safeReelIndex = items.length > 0 ? Math.min(reelIndex, items.length - 1) : 0;

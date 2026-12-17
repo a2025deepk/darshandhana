@@ -14,6 +14,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchLiveNews, isValidGoogleNewsRssUrl } from '../services/liveNewsApi';
 import { NewsArticle, NewsCategory } from '../types';
+import { shareWithAppLink } from '../utils/appShare';
 
 interface NewsViewProps {
   externalSearchQuery?: string;
@@ -332,21 +333,12 @@ export function NewsView({ externalSearchQuery = '', onToast }: NewsViewProps) {
   const handleShareArticle = async (article: NewsArticle) => {
     const safeUrl = getSafeNewsUrl(article.url);
     if (!safeUrl) return;
-    const text = `${article.title} (${article.source})`;
-    if (navigator.share) {
-      try {
-        await navigator.share({ title: article.title, text, url: safeUrl });
-        return;
-      } catch {
-        // User cancelled
-      }
-    }
-    try {
-      await navigator.clipboard.writeText(`${text}\n${safeUrl}`);
-      onToast('News link copy ho gaya!');
-    } catch {
-      onToast('Share ready');
-    }
+    await shareWithAppLink({
+      title: article.title,
+      text: `📰 ${article.title} (${article.source})`,
+      itemUrl: safeUrl,
+      onToast,
+    });
   };
 
   const displayedArticles = category === 'saved' ? savedArticles : articles;
@@ -800,20 +792,12 @@ export function AllDiscoverNewsShowcase({
                   <button
                     type="button"
                     onClick={() => {
-                      if (navigator.share) {
-                        void navigator
-                          .share({
-                            title: article.title,
-                            text: `${article.title} (${article.source})`,
-                            url: safeUrl,
-                          })
-                          .catch(() => {});
-                      } else if (navigator.clipboard) {
-                        void navigator.clipboard
-                          .writeText(`${article.title}\n${safeUrl}`)
-                          .then(() => onToast?.('News link copy ho gaya!'))
-                          .catch(() => {});
-                      }
+                      void shareWithAppLink({
+                        title: article.title,
+                        text: `📰 ${article.title} (${article.source})`,
+                        itemUrl: safeUrl,
+                        onToast,
+                      });
                     }}
                     aria-label="Share headline"
                     className="w-8 h-8 rounded-full text-slate-400 hover:text-white hover:bg-white/10 flex items-center justify-center cursor-pointer"

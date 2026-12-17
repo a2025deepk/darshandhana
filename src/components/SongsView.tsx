@@ -18,6 +18,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { formatTimecode } from '../data/initialData';
 import { searchLiveSongs } from '../services/liveSongsApi';
 import { SongItem, SongMood } from '../types';
+import { shareWithAppLink } from '../utils/appShare';
 import { hasCopyrightRisk } from '../utils/copyrightGuard';
 
 interface SongsViewProps {
@@ -214,21 +215,12 @@ export function SongsView({ externalSearchQuery = '', onToast }: SongsViewProps)
   const handleShareSong = useCallback(
     async (song: SongItem) => {
       const safeUrl = getSafeExternalUrl(song.watchUrl);
-      const text = `🎵 ${song.title} — ${song.artist} (DarshanDhana Songs)`;
-      if (navigator.share && safeUrl) {
-        try {
-          await navigator.share({ title: song.title, text, url: safeUrl });
-          return;
-        } catch {
-          // User cancelled share
-        }
-      }
-      try {
-        await navigator.clipboard.writeText(safeUrl ? `${text}\n${safeUrl}` : text);
-        onToast('Song link copy ho gaya!');
-      } catch {
-        onToast('Share ready');
-      }
+      await shareWithAppLink({
+        title: song.title,
+        text: `🎵 ${song.title} — ${song.artist} (DarshanDhana Songs)`,
+        itemUrl: safeUrl,
+        onToast,
+      });
     },
     [onToast]
   );

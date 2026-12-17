@@ -1,6 +1,8 @@
 import { Check, Copy, Share2, X } from 'lucide-react';
 import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { VideoItem } from '../types';
+import { getAppShareUrl, shareWithAppLink } from '../utils/appShare';
 
 interface ShareModalProps {
   video: VideoItem | null;
@@ -10,15 +12,15 @@ interface ShareModalProps {
 export function ShareModal({ video, onClose }: ShareModalProps) {
   const [copied, setCopied] = useState(false);
 
-  if (!video) return null;
+  if (!video || typeof document === 'undefined') return null;
 
-  const shareUrl = video.youtubeId
-    ? `https://youtu.be/${video.youtubeId}`
-    : `${window.location.origin}/?v=${encodeURIComponent(video.id)}`;
+  const appUrl = getAppShareUrl();
+  const shareUrl = `${appUrl}/?v=${encodeURIComponent(video.id)}`;
+  const shareText = `🎬 ${video.title} — ${video.handle} (DarshanDhana)`;
 
   const handleCopy = async () => {
     try {
-      await navigator.clipboard.writeText(shareUrl);
+      await navigator.clipboard.writeText(`${shareText}\n\n📲 App Link:\n${shareUrl}`);
     } catch {
       // ignore clipboard block
     }
@@ -26,10 +28,18 @@ export function ShareModal({ video, onClose }: ShareModalProps) {
     window.setTimeout(() => setCopied(false), 1800);
   };
 
-  return (
+  const handleDirectShare = () => {
+    void shareWithAppLink({
+      title: video.title,
+      text: shareText,
+      itemUrl: shareUrl,
+    });
+  };
+
+  return createPortal(
     <div
       data-interactive="true"
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-sm p-0 sm:p-4"
+      className="fixed inset-0 z-[9995] flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-sm p-0 sm:p-4"
       onClick={onClose}
     >
       <div
@@ -39,7 +49,9 @@ export function ShareModal({ video, onClose }: ShareModalProps) {
         <div className="px-5 py-4 bg-[#FFE4E8] border-b border-[#FECDD3] flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Share2 className="w-4 h-4 text-[#BE123C]" />
-            <h2 className="font-display text-base font-extrabold text-[#4C0519]">Share Video</h2>
+            <h2 className="font-display text-base font-extrabold text-[#4C0519]">
+              Share Video + App Link
+            </h2>
           </div>
           <button
             type="button"
@@ -77,14 +89,24 @@ export function ShareModal({ video, onClose }: ShareModalProps) {
             <button
               type="button"
               onClick={handleCopy}
-              className="px-4 h-11 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer shrink-0"
+              className="px-4 h-11 rounded-xl bg-[#FFE4E8] hover:bg-[#FECDD3] text-[#4C0519] text-xs font-extrabold flex items-center gap-1.5 cursor-pointer shrink-0"
             >
-              {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-              <span>{copied ? 'Copied' : 'Copy Link'}</span>
+              {copied ? <Check className="w-4 h-4 text-emerald-700" /> : <Copy className="w-4 h-4" />}
+              <span>{copied ? 'Copied' : 'Copy'}</span>
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={handleDirectShare}
+            className="w-full h-11 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] text-white text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+          >
+            <Share2 className="w-4 h-4" />
+            <span>Share with App Link</span>
+          </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
