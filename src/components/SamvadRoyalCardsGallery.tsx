@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useAppLanguage } from '../context/LanguageContext';
 import { checkContentSafety } from '../data/initialData';
 import {
@@ -1715,15 +1716,17 @@ export function SamvadRoyalCardsGallery({
       )}
 
       {/* Full-Screen Royal Card Preview Modal */}
-      {previewResolved && (
-        <div
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
-          onClick={() => setPreviewCardId(null)}
-        >
+      {previewResolved &&
+        typeof document !== 'undefined' &&
+        createPortal(
           <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-2xl rounded-3xl bg-[#FFFDFB] border border-[#FECDD3] p-4 sm:p-6 shadow-2xl space-y-4 my-auto"
+            className="fixed inset-0 z-[9995] bg-black/80 backdrop-blur-sm flex items-start sm:items-center justify-center p-3 sm:p-5 overflow-y-auto"
+            onClick={() => setPreviewCardId(null)}
           >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-2xl rounded-3xl bg-[#FFFDFB] border border-[#FECDD3] p-4 sm:p-6 shadow-2xl space-y-4 my-auto"
+            >
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="text-xs font-bold text-[#881337]">
@@ -1836,19 +1839,23 @@ export function SamvadRoyalCardsGallery({
               </div>
             )}
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Live Manual Image & Written Text Editor Modal */}
-      {editingTemplate && liveEditorResolved && (
-        <div
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-5 overflow-y-auto"
-          onClick={() => setEditingCardId(null)}
-        >
+      {editingTemplate &&
+        liveEditorResolved &&
+        typeof document !== 'undefined' &&
+        createPortal(
           <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-5xl max-h-[94vh] overflow-y-auto rounded-3xl bg-[#FFFDFB] border border-[#FECDD3] p-4 sm:p-6 shadow-2xl space-y-5 my-auto"
+            className="fixed inset-0 z-[9995] bg-black/80 backdrop-blur-sm flex items-start sm:items-center justify-center p-2.5 sm:p-5 overflow-y-auto"
+            onClick={() => setEditingCardId(null)}
           >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-5xl max-h-[92dvh] overflow-y-auto rounded-3xl bg-[#FFFDFB] border border-[#FECDD3] p-4 sm:p-6 shadow-2xl space-y-5 my-auto"
+            >
             {/* Editor Header */}
             <div className="flex items-start justify-between gap-3 pb-3 border-b border-[#FECDD3]">
               <div>
@@ -2199,19 +2206,22 @@ export function SamvadRoyalCardsGallery({
               </div>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Create New Custom Royal Card Category Picker Modal */}
-      {createModalOpen && (
-        <div
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => setCreateModalOpen(false)}
-        >
+      {createModalOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
           <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-3xl bg-[#FFFDFB] border border-[#FECDD3] p-5 shadow-2xl space-y-4"
+            className="fixed inset-0 z-[9995] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+            onClick={() => setCreateModalOpen(false)}
           >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md rounded-3xl bg-[#FFFDFB] border border-[#FECDD3] p-5 shadow-2xl space-y-4"
+            >
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-base font-extrabold text-[#4C0519] flex items-center gap-2">
                 <Crown className="w-5 h-5 text-[#B45309]" />
@@ -2267,7 +2277,8 @@ export function SamvadRoyalCardsGallery({
               <span>{t('एडिटर खोलें', 'Open Royal Card Editor')}</span>
             </button>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </section>
   );

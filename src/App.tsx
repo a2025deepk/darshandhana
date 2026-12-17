@@ -2998,7 +2998,7 @@ export default function App() {
       {/* Main Content Stage — Smooth gentle transition when stepping back */}
       <main
         className={`mx-auto transition-all duration-300 ease-out ${
-          isSteppingBack ? 'opacity-60 translate-x-2' : 'opacity-100 translate-x-0'
+          isSteppingBack ? 'opacity-60 translate-x-2' : 'opacity-100'
         } ${
           activeTab === 'home' || watchingVideo
             ? `w-full max-w-full lg:max-w-7xl px-0 ${

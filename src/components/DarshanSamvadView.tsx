@@ -35,6 +35,7 @@ import {
   Timer,
   Trash2,
   Unlock,
+  UserPlus,
   UserX,
   Users,
   Video,
@@ -55,7 +56,7 @@ import {
   sendSystemNotification,
   UNIFIED_NOTIF_CHANGE_EVENT,
 } from '../services/pushNotifications';
-import { SamvadSectionId } from '../types';
+import { SamvadContactItem, SamvadSectionId } from '../types';
 import {
   auditUploadForCopyright,
   COPYRIGHT_REJECT_BANNER,
@@ -77,6 +78,7 @@ import {
 } from '../utils/samvadStaticFallback';
 import darshanDualAppLogo from '../assets/images/darshan_dual_app_logo_1797351566415.jpg';
 import { CallLaunchRequest, SamvadCallsPanel } from './SamvadCallsPanel';
+import { SamvadContactsPanel } from './SamvadContactsPanel';
 import { SamvadRoyalCardsGallery } from './SamvadRoyalCardsGallery';
 import { SamvadUpdatesChannelsPanel } from './SamvadUpdatesChannelsPanel';
 
@@ -85,7 +87,44 @@ const SAMVAD_FAV_CHATS_KEY = 'darshandhana_samvad_fav_chats_v1';
 const SAMVAD_LOCKED_CHATS_KEY = 'darshandhana_samvad_locked_chats_v1';
 const SAMVAD_LOCK_PIN_KEY = 'darshandhana_samvad_lock_pin_v1';
 const SAMVAD_LAST_READ_KEY = 'darshandhana_samvad_last_read_v1';
+const SAMVAD_CONTACTS_STORAGE_KEY = 'darshandhana_samvad_contacts_v1';
 const PERSONAL_NOTES_CIRCLE_ID = '__personal_saved_notes__';
+const CONTACT_AVATAR_PALETTE = ['#047857', '#E11D48', '#2563EB', '#D97706', '#7C3AED', '#BE123C'];
+
+function loadLocalContactsVault(uid?: string): SamvadContactItem[] {
+  if (typeof window === 'undefined') return [];
+  const merged = new Map<string, SamvadContactItem>();
+  const keys = [SAMVAD_CONTACTS_STORAGE_KEY, ...(uid ? [`${SAMVAD_CONTACTS_STORAGE_KEY}_${uid}`] : [])];
+  for (const key of keys) {
+    try {
+      const raw = window.localStorage.getItem(key);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) continue;
+      for (const item of parsed as SamvadContactItem[]) {
+        if (item && typeof item.name === 'string' && typeof item.phoneDigits === 'string' && item.phoneDigits) {
+          merged.set(item.phoneDigits, item);
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+  return Array.from(merged.values()).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function saveLocalContactsVault(list: SamvadContactItem[], uid?: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const serialized = JSON.stringify(list);
+    window.localStorage.setItem(SAMVAD_CONTACTS_STORAGE_KEY, serialized);
+    if (uid) {
+      window.localStorage.setItem(`${SAMVAD_CONTACTS_STORAGE_KEY}_${uid}`, serialized);
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 interface PersonalNoteItem {
   id: string;
@@ -706,6 +745,10 @@ export function DarshanSamvadView({
 
   const [personalNotes, setPersonalNotes] = useState<PersonalNoteItem[]>([]);
   const [personalNoteDraft, setPersonalNoteDraft] = useState('');
+  const [savedContacts, setSavedContacts] = useState<SamvadContactItem[]>(() =>
+    loadLocalContactsVault(authUser?.uid)
+  );
+  const [contactsSyncing, setContactsSyncing] = useState(false);
 
   useEffect(() => {
     const uidKey = authUser?.uid || 'guest';
@@ -717,6 +760,63 @@ export function DarshanSamvadView({
       setPersonalNotes([]);
     }
   }, [authUser?.uid]);
+
+  // Load & sync permanently saved Contacts across device + server account
+  useEffect(() => {
+    const localList = loadLocalContactsVault(authUser?.uid);
+    setSavedContacts(localList);
+
+    if (!isVerifiedMember) return;
+    let cancelled = false;
+    const syncContactsFromServer = async () => {
+      setContactsSyncing(true);
+      try {
+        const headers = await getFirebaseAuthHeaders();
+        const res = await fetch('/api/samvad/contacts', { headers });
+        if (!res.ok) return;
+        const data = (await res.json()) as { contacts?: SamvadContactItem[] };
+        const serverList = Array.isArray(data.contacts) ? data.contacts : [];
+        if (cancelled) return;
+
+        const merged = new Map<string, SamvadContactItem>();
+        for (const item of serverList) {
+          merged.set(item.phoneDigits, item);
+        }
+        const unsyncedLocal: SamvadContactItem[] = [];
+        for (const item of localList) {
+          if (!merged.has(item.phoneDigits)) {
+            merged.set(item.phoneDigits, item);
+            unsyncedLocal.push(item);
+          }
+        }
+        const nextMerged = Array.from(merged.values()).sort((a, b) => a.name.localeCompare(b.name));
+        setSavedContacts(nextMerged);
+        saveLocalContactsVault(nextMerged, authUser?.uid);
+
+        // Push any pre-login local contacts up to permanent server storage
+        for (const localOnly of unsyncedLocal) {
+          const postHeaders = await getFirebaseAuthHeaders({ 'Content-Type': 'application/json' });
+          await fetch('/api/samvad/contacts', {
+            method: 'POST',
+            headers: postHeaders,
+            body: JSON.stringify({
+              id: localOnly.id,
+              name: localOnly.name,
+              phone: localOnly.phone,
+            }),
+          }).catch(() => {});
+        }
+      } catch {
+        // Offline or static mode continues using permanent localStorage vault cleanly
+      } finally {
+        if (!cancelled) setContactsSyncing(false);
+      }
+    };
+    void syncContactsFromServer();
+    return () => {
+      cancelled = true;
+    };
+  }, [authUser?.uid, isVerifiedMember]);
 
   const markCircleRead = useCallback((circleId: string) => {
     const now = Date.now();
@@ -2531,6 +2631,14 @@ export function DarshanSamvadView({
                   icon: MessageCircleHeart,
                 },
                 {
+                  id: 'contacts',
+                  label:
+                    savedContacts.length > 0
+                      ? `${t('कॉन्टैक्ट्स', 'Contacts')} (${savedContacts.length})`
+                      : t('कॉन्टैक्ट्स', 'Contacts'),
+                  icon: UserPlus,
+                },
+                {
                   id: 'calls',
                   label: t('कॉल्स', 'Calls'),
                   icon: PhoneCall,
@@ -2743,21 +2851,32 @@ export function DarshanSamvadView({
               <h2 className="font-display text-base font-extrabold text-[#4C0519]">
                 {t(`सर्किल्स और रूम्स (${visibleCircles.length})`, `Circles & Rooms (${visibleCircles.length})`)}
               </h2>
-              <button
-                type="button"
-                disabled={isBannedUser}
-                onClick={() => {
-                  if (!isVerifiedMember) {
-                    onSignIn();
-                    return;
-                  }
-                  setCreateCircleOpen((v) => !v);
-                }}
-                className="min-h-[40px] px-3 py-1.5 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] disabled:opacity-50 text-white text-xs font-extrabold flex items-center gap-1 whitespace-nowrap cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>{t('नया सर्किल', 'New Circle')}</span>
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => selectSection('contacts')}
+                  title={t('कॉन्टैक्ट लिस्ट / नंबर जोड़ें', 'Contacts / Add Number')}
+                  className="min-h-[40px] px-2.5 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>{t('कॉन्टैक्ट्स', 'Contacts')}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isBannedUser}
+                  onClick={() => {
+                    if (!isVerifiedMember) {
+                      onSignIn();
+                      return;
+                    }
+                    setCreateCircleOpen((v) => !v);
+                  }}
+                  className="min-h-[40px] px-3 py-1.5 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] disabled:opacity-50 text-white text-xs font-extrabold flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>{t('नया सर्किल', 'New Circle')}</span>
+                </button>
+              </div>
             </div>
 
             {/* Join Private 6-Digit Secret Room */}
@@ -4330,6 +4449,112 @@ export function DarshanSamvadView({
         />
       )}
 
+      {/* VIEW 5B: PERMANENT SAVED CONTACT LIST (ADD CONTACT + 1-TAP AUDIO / VIDEO CALL) */}
+      {currentSection === 'contacts' && (
+        <SamvadContactsPanel
+          contacts={savedContacts}
+          isVerifiedMember={isVerifiedMember}
+          isBannedUser={isBannedUser}
+          syncing={contactsSyncing}
+          onAddOrUpdateContact={async ({ id, name, phone }) => {
+            const cleanName = name.trim().slice(0, 80);
+            const cleanPhone = phone.replace(/[^\d+\s()-]/g, '').trim().slice(0, 24);
+            const phoneDigits = cleanPhone.replace(/\D/g, '');
+            if (!cleanName || phoneDigits.length < 7 || phoneDigits.length > 15) {
+              return {
+                ok: false,
+                error: t('कृपया सही नाम और मोबाइल नंबर डालें।', 'Enter valid name and mobile number.'),
+              };
+            }
+            const now = Date.now();
+            let updatedList: SamvadContactItem[] = [];
+            setSavedContacts((prev) => {
+              const existingIdx = id
+                ? prev.findIndex((c) => c.id === id)
+                : prev.findIndex((c) => c.phoneDigits === phoneDigits);
+              if (existingIdx >= 0) {
+                updatedList = prev.map((c, idx) =>
+                  idx === existingIdx
+                    ? { ...c, name: cleanName, phone: cleanPhone, phoneDigits, updatedAtMs: now }
+                    : c
+                );
+              } else {
+                const newItem: SamvadContactItem = {
+                  id: id || `cnt-${now}-${Math.random().toString(36).slice(2, 6)}`,
+                  name: cleanName,
+                  phone: cleanPhone,
+                  phoneDigits,
+                  avatarColor: CONTACT_AVATAR_PALETTE[prev.length % CONTACT_AVATAR_PALETTE.length],
+                  createdAtMs: now,
+                  updatedAtMs: now,
+                };
+                updatedList = [newItem, ...prev];
+              }
+              saveLocalContactsVault(updatedList, authUser?.uid);
+              return updatedList;
+            });
+
+            if (isVerifiedMember) {
+              try {
+                const headers = await getFirebaseAuthHeaders({ 'Content-Type': 'application/json' });
+                const endpoint = id
+                  ? `/api/samvad/contacts/${encodeURIComponent(id)}`
+                  : '/api/samvad/contacts';
+                const res = await fetch(endpoint, {
+                  method: id ? 'PUT' : 'POST',
+                  headers,
+                  body: JSON.stringify({
+                    id,
+                    name: cleanName,
+                    phone: cleanPhone,
+                  }),
+                });
+                if (res.ok) {
+                  const data = (await res.json()) as { contacts?: SamvadContactItem[] };
+                  if (Array.isArray(data.contacts)) {
+                    setSavedContacts(data.contacts);
+                    saveLocalContactsVault(data.contacts, authUser?.uid);
+                  }
+                }
+              } catch {
+                // Local vault already persisted permanently
+              }
+            }
+            return { ok: true };
+          }}
+          onDeleteContact={async (contactId) => {
+            setSavedContacts((prev) => {
+              const next = prev.filter((c) => c.id !== contactId);
+              saveLocalContactsVault(next, authUser?.uid);
+              return next;
+            });
+            if (isVerifiedMember) {
+              try {
+                const headers = await getFirebaseAuthHeaders();
+                await fetch(`/api/samvad/contacts/${encodeURIComponent(contactId)}`, {
+                  method: 'DELETE',
+                  headers,
+                });
+              } catch {
+                // ignore network error
+              }
+            }
+            onToast(t('कॉन्टैक्ट हटाया गया।', 'Contact removed.'));
+          }}
+          onCallContact={(contact, callType) => {
+            setPendingCallLaunch({
+              seq: Date.now(),
+              callType,
+              circleId: `contact-${contact.phoneDigits}`,
+              circleName: contact.name,
+              targetName: contact.name,
+              targetPhone: contact.phone,
+            });
+          }}
+          onToast={onToast}
+        />
+      )}
+
       {/* VIEW 6: AUDIO & VIDEO CALLING HUB + ALWAYS-MOUNTED LIVE WEBRTC CALL STAGE */}
       <SamvadCallsPanel
         visible={currentSection === 'calls'}
@@ -4339,9 +4564,11 @@ export function DarshanSamvadView({
         myName={myName}
         myHandle={myHandle}
         circles={visibleCircles}
+        savedContacts={savedContacts}
         notificationsEnabled={notificationsEnabled}
         pendingLaunch={pendingCallLaunch}
         onSignIn={onSignIn}
+        onOpenContacts={() => selectSection('contacts')}
         onToast={onToast}
       />
 

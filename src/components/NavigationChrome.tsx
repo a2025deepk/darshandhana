@@ -18,6 +18,7 @@ import {
   ShoppingBag,
   Sparkles,
   User,
+  UserPlus,
 } from 'lucide-react';
 import { useAppLanguage } from '../context/LanguageContext';
 import { SamvadSectionId, TabId } from '../types';
@@ -60,6 +61,7 @@ const SAMVAD_NAV_ITEMS: Array<{
 }> = [
   { id: 'home', hiLabel: 'होम', enLabel: 'Home', icon: Home },
   { id: 'chats', hiLabel: 'चैट्स', enLabel: 'Chats', icon: MessageCircleHeart },
+  { id: 'contacts', hiLabel: 'कॉन्टैक्ट्स', enLabel: 'Contacts', icon: UserPlus },
   { id: 'calls', hiLabel: 'कॉल्स', enLabel: 'Calls', icon: PhoneCall },
   { id: 'updates', hiLabel: 'अपडेट्स', enLabel: 'Updates', icon: Megaphone },
   { id: 'moments', hiLabel: 'मोमेंट्स', enLabel: 'Moments', icon: Sparkles },
