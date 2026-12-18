@@ -641,6 +641,22 @@ export default function App() {
 
   // Register Service Worker for real outside-the-app phone bar notifications
   useEffect(() => {
+    try {
+      const legacyKeys: string[] = [];
+      for (let i = 0; i < window.localStorage.length; i += 1) {
+        const k = window.localStorage.key(i);
+        if (k && /vajra|fcm|bvm/i.test(k)) {
+          legacyKeys.push(k);
+        }
+      }
+      legacyKeys.forEach((k) => window.localStorage.removeItem(k));
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('tab') === 'vajrasetu') {
+        window.history.replaceState({}, '', '/');
+      }
+    } catch {
+      // ignore storage/history errors
+    }
     void registerNotificationServiceWorker();
     const syncPerm = () => {
       setNotifPermission(getSystemNotificationPermission());
@@ -3032,13 +3048,16 @@ export default function App() {
   const handleNavigateNotificationDeepLink = useCallback(
     (url?: string, fallbackTab: TabId = 'notifications') => {
       let targetTab: TabId = fallbackTab;
-      let channelId = '';
       if (url) {
         try {
           const parsed = new URL(url, window.location.origin);
           if (parsed.origin === window.location.origin) {
-            const tabQ = parsed.searchParams.get('tab') as TabId | null;
-            if (tabQ) targetTab = tabQ;
+            const rawTab = parsed.searchParams.get('tab');
+            if (rawTab === 'vajrasetu') {
+              targetTab = 'home';
+            } else if (rawTab) {
+              targetTab = rawTab as TabId;
+            }
           }
         } catch {
           // ignore malformed URL

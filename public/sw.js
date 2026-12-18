@@ -9,7 +9,19 @@ self.addEventListener('install', () => {
 });
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(self.clients.claim());
+  event.waitUntil(
+    (async () => {
+      try {
+        if ('caches' in self) {
+          const keys = await self.caches.keys();
+          await Promise.all(keys.map((key) => self.caches.delete(key)));
+        }
+      } catch {
+        // ignore cache cleanup errors
+      }
+      await self.clients.claim();
+    })()
+  );
 });
 
 // Handle incoming Web Push events (when app is backgrounded or closed)

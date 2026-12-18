@@ -136,13 +136,30 @@ export function setSystemNotificationPrefEnabled(enabled: boolean): void {
 }
 
 // Persistent Notification Shade History
+function isLegacyRemovedNotification(item: NotificationHistoryItem): boolean {
+  const sourceStr = String((item as { source?: string }).source || '').toLowerCase();
+  const textBlob = `${item.title || ''} ${item.body || ''} ${item.url || ''} ${item.channelLabel || ''}`.toLowerCase();
+  return (
+    sourceStr === 'vajrasetu' ||
+    textBlob.includes('vajrasetu') ||
+    textBlob.includes('vajra') ||
+    textBlob.includes('bvm fantasy') ||
+    textBlob.includes('bvmfantasy')
+  );
+}
+
 export function getNotificationHistory(): NotificationHistoryItem[] {
   if (typeof window === 'undefined') return [];
   try {
     const raw = window.localStorage.getItem(NOTIF_HISTORY_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw) as NotificationHistoryItem[];
-    return Array.isArray(parsed) ? parsed : [];
+    if (!Array.isArray(parsed)) return [];
+    const cleaned = parsed.filter((item) => item && !isLegacyRemovedNotification(item));
+    if (cleaned.length !== parsed.length) {
+      window.localStorage.setItem(NOTIF_HISTORY_STORAGE_KEY, JSON.stringify(cleaned));
+    }
+    return cleaned;
   } catch {
     return [];
   }
@@ -266,8 +283,11 @@ export function registerNotificationServiceWorker(): Promise<ServiceWorkerRegist
   }
   if (!swRegPromise) {
     swRegPromise = navigator.serviceWorker
-      .register('/sw.js', { scope: '/' })
-      .then((reg) => reg)
+      .register('/sw.js', { scope: '/', updateViaCache: 'none' })
+      .then((reg) => {
+        void reg.update().catch(() => {});
+        return reg;
+      })
       .catch(() => null);
   }
   return swRegPromise;
