@@ -1,7 +1,6 @@
 import { Bell, BookOpenCheck, Menu, MessageCircleHeart, PlaySquare, RefreshCw, Search, X } from 'lucide-react';
 import { useRef, useState } from 'react';
 import darshanDualAppLogo from '../assets/images/darshan_dual_app_logo_1797351566415.jpg';
-import vajraSetuLogo from '../assets/images/vajrasetu_app_logo_1797525305658.jpg';
 import { useAppLanguage } from '../context/LanguageContext';
 import { SystemNotifPermission } from '../services/pushNotifications';
 import { WeatherState } from '../types';
@@ -36,8 +35,6 @@ interface TopBarProps {
   onGoHome: () => void;
   onOpenSamvad?: () => void;
   isSamvadActive?: boolean;
-  onOpenVajraSetu?: () => void;
-  isVajraActive?: boolean;
   notifPermission?: SystemNotifPermission;
   notifEnabled?: boolean;
   unreadNotifCount?: number;
@@ -60,14 +57,12 @@ export function TopBar({
   onGoHome,
   onOpenSamvad,
   isSamvadActive = false,
-  onOpenVajraSetu,
-  isVajraActive = false,
   notifEnabled = false,
   unreadNotifCount = 0,
   onOpenNotifications,
   onOpenGuide,
 }: TopBarProps) {
-  const isSpecialApp = isSamvadActive || isVajraActive;
+  const isSpecialApp = isSamvadActive;
   const { t } = useAppLanguage();
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const logoTapRef = useRef<{ count: number; lastTap: number }>({ count: 0, lastTap: 0 });
@@ -111,31 +106,27 @@ export function TopBar({
             onClick={handleBrandClick}
             className="flex items-center gap-1.5 sm:gap-2 min-h-[38px] shrink-0 text-left focus-visible:outline-2 focus-visible:outline-[#BE123C] rounded-xl pr-0.5 cursor-pointer"
           >
-            {/* 100% Original 3-in-1 Super-App Logo with 1 / 2 / 3 Active App Badge */}
+            {/* 100% Original 2-in-1 Super-App Logo with 1 / 2 Active App Badge */}
             <span className="relative w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-[#1a0208] ring-2 ring-amber-400/90 shadow-sm shrink-0 flex items-center justify-center">
               <span className="w-full h-full rounded-full overflow-hidden flex items-center justify-center">
                 <img
-                  src={isVajraActive ? vajraSetuLogo : darshanDualAppLogo}
+                  src={darshanDualAppLogo}
                   alt={
-                    isVajraActive
-                      ? 'VajraSetu Broadcast Messenger Logo'
-                      : isSamvadActive
-                        ? 'DarshanSamvad Chat Logo'
-                        : 'DarshanDhana Flagship 3-in-1 Logo'
+                    isSamvadActive
+                      ? 'DarshanSamvad Chat Logo'
+                      : 'DarshanDhana Flagship 2-in-1 Logo'
                   }
                   className="w-full h-full object-cover object-center scale-[1.08]"
                 />
               </span>
               <span
                 className={`absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full text-[9px] font-black flex items-center justify-center border border-white shadow-xs ${
-                  isVajraActive
-                    ? 'bg-[#B45309] text-white'
-                    : isSamvadActive
-                      ? 'bg-emerald-700 text-white'
-                      : 'bg-[#E11D48] text-white'
+                  isSamvadActive
+                    ? 'bg-emerald-700 text-white'
+                    : 'bg-[#E11D48] text-white'
                 }`}
               >
-                {isVajraActive ? '3' : isSamvadActive ? '2' : '1'}
+                {isSamvadActive ? '2' : '1'}
               </span>
             </span>
             <span className="flex flex-col leading-none">
@@ -143,18 +134,12 @@ export function TopBar({
                 className="font-display text-sm sm:text-lg font-extrabold tracking-tight whitespace-nowrap"
                 style={{ color: 'var(--dd-text, #4C0519)' }}
               >
-                {isVajraActive
-                  ? '3 · VajraSetu'
-                  : isSamvadActive
-                    ? '2 · DarshanSamvad'
-                    : '1 · DarshanDhana'}
+                {isSamvadActive ? '2 · DarshanSamvad' : '1 · DarshanDhana'}
               </span>
               <span className="hidden sm:inline-block text-[9px] font-extrabold uppercase tracking-wider text-[#BE123C] whitespace-nowrap mt-0.5">
-                {isVajraActive
-                  ? t('ब्रॉडकास्ट चैनल्स, वीडियो व क्लाउड', 'Broadcast Channels, Videos & Cloud Vault')
-                  : isSamvadActive
-                    ? t('पर्सनल कॉन्टैक्ट्स, वीडियो चैट व मोमेंट्स', 'Contacts, Video Chats, Moments & Cards')
-                    : t('1 दर्शन · 2 संवाद · 3 वज्रसेतु (रॉयल 3-इन-1)', '1 Darshan · 2 Samvad · 3 VajraSetu (Royal 3-in-1)')}
+                {isSamvadActive
+                  ? t('पर्सनल कॉन्टैक्ट्स, वीडियो चैट व मोमेंट्स', 'Contacts, Video Chats, Moments & Cards')
+                  : t('1 दर्शन · 2 संवाद (रॉयल 2-इन-1)', '1 Darshan · 2 Samvad (Royal 2-in-1)')}
               </span>
             </span>
           </button>
@@ -211,13 +196,13 @@ export function TopBar({
           </form>
         )}
 
-        {/* Right Controls: Royal 3-in-1 Switcher (1 · Darshan, 2 · Samvad, 3 · VajraSetu) + Search + Weather + Menu */}
+        {/* Right Controls: Royal 2-in-1 Switcher (1 · Darshan, 2 · Samvad) + Search + Weather + Menu */}
         {!mobileSearchOpen && (
           <div className="flex items-center gap-1.5 shrink-0">
-            {(onOpenSamvad || onOpenVajraSetu) && (
+            {onOpenSamvad && (
               <div
                 role="group"
-                aria-label={t('3-इन-1 ऐप स्विचर', '3-in-1 App Switcher')}
+                aria-label={t('2-इन-1 ऐप स्विचर', '2-in-1 App Switcher')}
                 className="inline-flex items-center p-0.5 rounded-xl bg-[#FFE4E8] border border-[#FDA4AF] shrink-0 gap-0.5"
               >
                 <button
@@ -234,44 +219,20 @@ export function TopBar({
                   <span className="font-mono-num">1</span>
                   <span className="hidden sm:inline">{t('दर्शन', 'Darshan')}</span>
                 </button>
-                {onOpenSamvad && (
-                  <button
-                    type="button"
-                    onClick={onOpenSamvad}
-                    title={t('ऐप 2: दर्शनसंवाद', 'App 2: DarshanSamvad')}
-                    className={`flex items-center justify-center gap-1 min-h-[32px] sm:min-h-[34px] px-2 sm:px-2.5 rounded-lg text-[10px] sm:text-xs font-extrabold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      isSamvadActive
-                        ? 'bg-emerald-700 text-white shadow-sm'
-                        : 'text-[#065F46] hover:bg-emerald-50'
-                    }`}
-                  >
-                    <MessageCircleHeart className="w-3.5 h-3.5 shrink-0" />
-                    <span className="font-mono-num">2</span>
-                    <span className="hidden sm:inline">{t('संवाद', 'Samvad')}</span>
-                  </button>
-                )}
-                {onOpenVajraSetu && (
-                  <button
-                    type="button"
-                    onClick={onOpenVajraSetu}
-                    title={t('ऐप 3: वज्रसेतु', 'App 3: VajraSetu')}
-                    className={`flex items-center justify-center gap-1 min-h-[32px] sm:min-h-[34px] px-2 sm:px-2.5 rounded-lg text-[10px] sm:text-xs font-extrabold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      isVajraActive
-                        ? 'bg-[#4C0519] text-[#F5D37A] ring-1 ring-[#D4A13E]/60 shadow-sm'
-                        : 'text-[#4C0519] hover:bg-amber-50'
-                    }`}
-                  >
-                    <span className="w-4 h-4 rounded-full overflow-hidden ring-1 ring-[#D4A13E] bg-[#1a0208] shrink-0 flex items-center justify-center">
-                      <img
-                        src={vajraSetuLogo}
-                        alt=""
-                        className="w-full h-full object-cover scale-[1.08]"
-                      />
-                    </span>
-                    <span className="font-mono-num">3</span>
-                    <span className="hidden md:inline">{t('वज्रसेतु', 'VajraSetu')}</span>
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={onOpenSamvad}
+                  title={t('ऐप 2: दर्शनसंवाद', 'App 2: DarshanSamvad')}
+                  className={`flex items-center justify-center gap-1 min-h-[32px] sm:min-h-[34px] px-2 sm:px-2.5 rounded-lg text-[10px] sm:text-xs font-extrabold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    isSamvadActive
+                      ? 'bg-emerald-700 text-white shadow-sm'
+                      : 'text-[#065F46] hover:bg-emerald-50'
+                  }`}
+                >
+                  <MessageCircleHeart className="w-3.5 h-3.5 shrink-0" />
+                  <span className="font-mono-num">2</span>
+                  <span className="hidden sm:inline">{t('संवाद', 'Samvad')}</span>
+                </button>
               </div>
             )}
 
@@ -336,7 +297,7 @@ export function TopBar({
                 type="button"
                 onClick={onOpenNotifications}
                 aria-label={t('नोटिफिकेशन पैनल खोलें', 'Open Notifications')}
-                title={t('सभी 3 ऐप्स के लाइव नोटिफिकेशन', 'All 3 Apps Live Notifications')}
+                title={t('दोनों ऐप्स के लाइव नोटिफिकेशन', 'Both Apps Live Notifications')}
                 className="relative flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#FFE4E8] hover:bg-[#FECDD3] border border-[#FDA4AF]/80 text-[#4C0519] transition-colors cursor-pointer shrink-0"
               >
                 <Bell className="w-4 h-4 sm:w-4.5 sm:h-4.5 text-[#BE123C]" />

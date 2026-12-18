@@ -10,7 +10,6 @@ import {
   IdCard,
   LogIn,
   LogOut,
-  Megaphone,
   MessageCircleHeart,
   PlaySquare,
   ShieldCheck,
@@ -20,7 +19,6 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import darshanDualAppLogo from '../assets/images/darshan_dual_app_logo_1797351566415.jpg';
-import vajraSetuLogo from '../assets/images/vajrasetu_app_logo_1797525305658.jpg';
 import { useAppLanguage } from '../context/LanguageContext';
 import { SystemNotifPermission } from '../services/pushNotifications';
 import { PerAppNotifPrefs } from '../types';
@@ -41,7 +39,6 @@ interface AppAccountSidebarProps {
   loginDateTimeLabel?: string;
   unreadNotifCount?: number;
   isSamvadActive: boolean;
-  isVajraActive?: boolean;
   notifEnabled: boolean;
   perAppNotifs: PerAppNotifPrefs;
   notifPermission: SystemNotifPermission;
@@ -51,11 +48,10 @@ interface AppAccountSidebarProps {
   onOpenNotifications?: () => void;
   onOpenGuide?: () => void;
   onToggleNotifications: () => void;
-  onToggleAppNotification: (key: 'darshandhana' | 'samvad' | 'vajrasetu') => void;
+  onToggleAppNotification: (key: 'darshandhana' | 'samvad') => void;
   onSendTestNotification: () => void;
   onGoHome: () => void;
   onOpenSamvad: () => void;
-  onOpenVajraSetu: () => void;
   onToast: (msg: string) => void;
 }
 
@@ -67,7 +63,6 @@ export function AppAccountSidebar({
   loginDateTimeLabel,
   unreadNotifCount = 0,
   isSamvadActive,
-  isVajraActive = false,
   notifEnabled,
   perAppNotifs,
   notifPermission,
@@ -81,7 +76,6 @@ export function AppAccountSidebar({
   onSendTestNotification,
   onGoHome,
   onOpenSamvad,
-  onOpenVajraSetu,
   onToast,
 }: AppAccountSidebarProps) {
   const { lang, setLang, t } = useAppLanguage();
@@ -127,17 +121,17 @@ export function AppAccountSidebar({
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="w-10 h-10 rounded-full overflow-hidden ring-2 ring-[#F5D37A] bg-[#1a0208] shrink-0">
               <img
-                src={isVajraActive ? vajraSetuLogo : darshanDualAppLogo}
-                alt="DarshanDhana · Samvad · VajraSetu Logo"
+                src={darshanDualAppLogo}
+                alt="DarshanDhana · Samvad Logo"
                 className="w-full h-full object-cover scale-[1.08]"
               />
             </span>
             <div className="min-w-0">
               <div className="font-display text-sm font-black tracking-tight truncate text-[#F5D37A]">
-                1 Darshan · 2 Samvad · 3 VajraSetu
+                1 Darshan · 2 Samvad
               </div>
               <div className="text-[10px] font-bold text-rose-100 truncate">
-                {t('3-इन-1 रॉयल अकाउंट, भाषा व अलर्ट्स', '3-in-1 Royal Account, Language & Alerts')}
+                {t('2-इन-1 रॉयल अकाउंट, भाषा व अलर्ट्स', '2-in-1 Royal Account, Language & Alerts')}
               </div>
             </div>
           </div>
@@ -154,7 +148,7 @@ export function AppAccountSidebar({
 
         {/* Scrollable Sidebar Body */}
         <div className="flex-1 overflow-y-auto p-4 space-y-4">
-          {/* 1. PROFILE ID & UNIFIED 3-IN-1 LOGIN / SIGN UP */}
+          {/* 1. PROFILE ID & UNIFIED 2-IN-1 LOGIN / SIGN UP */}
           <section className="rounded-2xl bg-[#FFF5F7] border border-[#FECDD3] p-4 space-y-3">
             <div className="flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-wider text-[#9F1239]">
               <IdCard className="w-3.5 h-3.5" />
@@ -185,7 +179,7 @@ export function AppAccountSidebar({
                     </div>
                     <div className="mt-1 inline-flex items-center gap-1 text-[10px] font-extrabold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-lg">
                       <ShieldCheck className="w-3 h-3 shrink-0" />
-                      <span>{t('तीनों ऐप्स (1·2·3) में सत्यापित', 'Verified Across All 3 Apps')}</span>
+                      <span>{t('दोनों ऐप्स (1·2) में सत्यापित', 'Verified Across Both Apps')}</span>
                     </div>
                   </div>
                 </div>
@@ -249,8 +243,8 @@ export function AppAccountSidebar({
               <div className="space-y-3">
                 <p className="text-xs text-[#6B122B] leading-relaxed">
                   {t(
-                    'एक ही लॉगिन / साइनअप से 1 · DarshanDhana, 2 · Samvad और 3 · VajraSetu तीनों ऐप्स चलाएं।',
-                    'One Sign In / Sign Up unlocks 1 · DarshanDhana, 2 · Samvad & 3 · VajraSetu together.'
+                    'एक ही लॉगिन / साइनअप से 1 · DarshanDhana और 2 · Samvad दोनों ऐप्स चलाएं।',
+                    'One Sign In / Sign Up unlocks 1 · DarshanDhana & 2 · Samvad together.'
                   )}
                 </p>
                 <button
@@ -326,7 +320,7 @@ export function AppAccountSidebar({
                 ) : (
                   <BellOff className="w-4 h-4 text-[#9F1239]" />
                 )}
-                <span>{t('नोटिफिकेशन (तीनों ऐप्स)', 'Notifications (All 3 Apps)')}</span>
+                <span>{t('नोटिफिकेशन (दोनों ऐप्स)', 'Notifications (Both Apps)')}</span>
               </div>
 
               <button
@@ -365,11 +359,6 @@ export function AppAccountSidebar({
                     label: t('2 · DarshanSamvad (चैट/मोमेंट्स)', '2 · DarshanSamvad Alerts'),
                     active: notifEnabled && perAppNotifs.samvad,
                   },
-                  {
-                    key: 'vajrasetu' as const,
-                    label: t('3 · VajraSetu (ब्रॉडकास्ट चैनल्स)', '3 · VajraSetu Channel Alerts'),
-                    active: notifEnabled && perAppNotifs.vajrasetu,
-                  },
                 ]
               ).map((row) => (
                 <div
@@ -400,12 +389,12 @@ export function AppAccountSidebar({
               {notifEnabled
                 ? notifPermission === 'granted'
                   ? t(
-                      '✓ वीडियो पब्लिश, चैट मैसेज और VajraSetu चैनल एक्टिविटी के अलर्ट्स तुरंत चैनल ID व फोटो प्रीव्यू के साथ दिखेंगे।',
-                      '✓ Live alerts with Channel ID & photo/video previews are active across all 3 apps.'
+                      '✓ वीडियो पब्लिश और चैट मैसेज के अलर्ट्स तुरंत चैनल ID व फोटो प्रीव्यू के साथ दिखेंगे।',
+                      '✓ Live alerts with Channel ID & photo/video previews are active across both apps.'
                     )
                   : t(
                       '✓ इन-ऐप लाइव नोटिफिकेशन बैनर व साउंड चालू हैं (चैनल ID व मीडिया प्रीव्यू सहित)।',
-                      '✓ In-app live alert banners & chime active across all 3 apps.'
+                      '✓ In-app live alert banners & chime active across both apps.'
                     )
                 : t(
                     'सभी नोटिफिकेशन बंद हैं। पब्लिश और चैट अलर्ट्स पाने के लिए ऊपर से ON करें।',
@@ -458,11 +447,11 @@ export function AppAccountSidebar({
             </div>
           </section>
 
-          {/* 4. QUICK 3-IN-1 ROYAL APP SWITCH */}
+          {/* 4. QUICK 2-IN-1 ROYAL APP SWITCH */}
           <section className="rounded-2xl bg-[#FFF5F7] border border-[#FECDD3] p-4 space-y-2.5">
             <div className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#9F1239]">
               <Sparkles className="w-3.5 h-3.5" />
-              <span>{t('3-इन-1 रॉयल ऐप स्विच', '3-in-1 Royal App Switch')}</span>
+              <span>{t('2-इन-1 रॉयल ऐप स्विच', '2-in-1 Royal App Switch')}</span>
             </div>
             <div className="grid grid-cols-1 gap-2">
               <button
@@ -472,7 +461,7 @@ export function AppAccountSidebar({
                   onGoHome();
                 }}
                 className={`min-h-[42px] px-3 rounded-xl text-xs font-extrabold flex items-center justify-between gap-2 border cursor-pointer ${
-                  !isSamvadActive && !isVajraActive
+                  !isSamvadActive
                     ? 'bg-[#E11D48] text-white border-[#E11D48] shadow-sm'
                     : 'bg-white text-[#4C0519] border-[#FECDD3] hover:bg-[#FFE4E8]'
                 }`}
@@ -500,24 +489,6 @@ export function AppAccountSidebar({
                   <span>2 · DarshanSamvad</span>
                 </span>
                 <span className="text-[10px] opacity-85">Contacts · Chats · Moments</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onOpenVajraSetu();
-                }}
-                className={`min-h-[42px] px-3 rounded-xl text-xs font-extrabold flex items-center justify-between gap-2 border cursor-pointer ${
-                  isVajraActive
-                    ? 'bg-[#4C0519] text-[#F5D37A] border-[#D4A13E] shadow-sm'
-                    : 'bg-white text-[#4C0519] border-[#F5D37A] hover:bg-amber-50'
-                }`}
-              >
-                <span className="flex items-center gap-2">
-                  <Megaphone className="w-4 h-4 shrink-0" />
-                  <span>3 · VajraSetu</span>
-                </span>
-                <span className="text-[10px] opacity-85">@Channels · Vault · Cloud</span>
               </button>
             </div>
           </section>

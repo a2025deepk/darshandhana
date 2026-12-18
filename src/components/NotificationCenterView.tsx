@@ -8,14 +8,12 @@ import {
   Film,
   Image as ImageIcon,
   MessageSquare,
-  Radio,
   ShieldCheck,
   Sparkles,
   Trash2,
 } from 'lucide-react';
 import { useAppLanguage } from '../context/LanguageContext';
 import darshanLogo from '../assets/images/darshan_dual_app_logo_1797351566415.jpg';
-import vajraLogo from '../assets/images/vajrasetu_app_logo_1797525305658.jpg';
 import {
   AppSectionKey,
   NotificationHistoryItem,
@@ -64,14 +62,6 @@ const APP_META: Record<
     logo: darshanLogo,
     defaultTab: 'samvad',
   },
-  vajrasetu: {
-    nameHi: '3 · वज्रसेतु',
-    nameEn: '3 · VajraSetu',
-    badgeBg: 'bg-indigo-500/20 text-indigo-200 border-indigo-400/35',
-    iconBg: 'from-indigo-600 to-amber-500',
-    logo: vajraLogo,
-    defaultTab: 'vajrasetu',
-  },
 };
 
 function formatRelativeAgo(ms: number): string {
@@ -118,7 +108,6 @@ export const NotificationCenterView: React.FC<NotificationCenterViewProps> = ({
       unread: history.filter((h) => !h.read).length,
       darshandhana: history.filter((h) => h.app === 'darshandhana').length,
       samvad: history.filter((h) => h.app === 'samvad').length,
-      vajrasetu: history.filter((h) => h.app === 'vajrasetu').length,
     }),
     [history]
   );
@@ -149,8 +138,8 @@ export const NotificationCenterView: React.FC<NotificationCenterViewProps> = ({
               </h1>
               <p className="text-[11px] font-bold text-amber-200/90">
                 {t(
-                  'तीनों ऐप्स की हर गतिविधि (Like · Subscribe · Comment · Upload · Chat · Approve/Reject)',
-                  'Every activity across all 3 Apps (Like · Subscribe · Comment · Upload · Chat · Approve/Reject)'
+                  'दोनों ऐप्स की हर गतिविधि (Like · Subscribe · Comment · Upload · Chat · Approve/Reject)',
+                  'Every activity across both Apps (Like · Subscribe · Comment · Upload · Chat · Approve/Reject)'
                 )}
               </p>
             </div>
@@ -178,8 +167,8 @@ export const NotificationCenterView: React.FC<NotificationCenterViewProps> = ({
           </div>
         </div>
 
-        {/* Per-App ON/OFF Notification Controls (1, 2, 3 + Master) */}
-        <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2">
+        {/* Per-App ON/OFF Notification Controls (1, 2 + Master) */}
+        <div className="mt-4 grid grid-cols-3 gap-2">
           {(
             [
               {
@@ -199,12 +188,6 @@ export const NotificationCenterView: React.FC<NotificationCenterViewProps> = ({
                 hi: '2 · संवाद',
                 en: '2 · Samvad',
                 active: prefs.master && prefs.samvad,
-              },
-              {
-                key: 'vajrasetu' as const,
-                hi: '3 · वज्रसेतु',
-                en: '3 · VajraSetu',
-                active: prefs.master && prefs.vajrasetu,
               },
             ] as const
           ).map((ctrl) => (
@@ -241,7 +224,6 @@ export const NotificationCenterView: React.FC<NotificationCenterViewProps> = ({
                 { id: 'all' as const, label: `${t('सभी', 'All')} (${counts.all})` },
                 { id: 'darshandhana' as const, label: `1 · DarshanDhana (${counts.darshandhana})` },
                 { id: 'samvad' as const, label: `2 · Samvad (${counts.samvad})` },
-                { id: 'vajrasetu' as const, label: `3 · VajraSetu (${counts.vajrasetu})` },
               ] as const
             ).map((f) => (
               <button
@@ -293,8 +275,8 @@ export const NotificationCenterView: React.FC<NotificationCenterViewProps> = ({
               </p>
               <p className="mt-1 text-xs font-bold text-white/65">
                 {t(
-                  'तीनों ऐप्स में कोई भी वीडियो, लाइक, सब्सक्राइब, कमेंट, चैट या चैनल पोस्ट होते ही यहाँ और आपके फोन पर अलर्ट आएगा।',
-                  'Every video, like, subscribe, comment, chat or channel broadcast across all 3 apps will drop live here and on your phone.'
+                  'दोनों ऐप्स में कोई भी वीडियो, लाइक, सब्सक्राइब, कमेंट या चैट होते ही यहाँ और आपके फोन पर अलर्ट आएगा।',
+                  'Every video, like, subscribe, comment or chat across both apps will drop live here and on your phone.'
                 )}
               </p>
             </div>
@@ -325,7 +307,7 @@ export const NotificationCenterView: React.FC<NotificationCenterViewProps> = ({
                     <span
                       className={`absolute -bottom-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-gradient-to-br ${meta.iconBg} text-[9px] font-black text-white ring-2 ring-[#2C131D]`}
                     >
-                      {item.app === 'vajrasetu' ? '3' : item.app === 'samvad' ? '2' : '1'}
+                      {item.app === 'samvad' ? '2' : '1'}
                     </span>
                   </div>
 
@@ -370,8 +352,6 @@ export const NotificationCenterView: React.FC<NotificationCenterViewProps> = ({
                         <Film className="h-5 w-5" />
                       ) : item.mediaKind === 'photo' ? (
                         <ImageIcon className="h-5 w-5" />
-                      ) : item.app === 'vajrasetu' ? (
-                        <Radio className="h-5 w-5" />
                       ) : item.app === 'samvad' ? (
                         <MessageSquare className="h-5 w-5" />
                       ) : (

@@ -81,12 +81,16 @@ import {
   submitLocalSafetyReport,
 } from '../utils/samvadStaticFallback';
 import darshanDualAppLogo from '../assets/images/darshan_dual_app_logo_1797351566415.jpg';
-import vajraSetuLogo from '../assets/images/vajrasetu_app_logo_1797525305658.jpg';
 import { SamvadRoyalCardsGallery } from './SamvadRoyalCardsGallery';
-import {
-  ForwardBroadcastPayload,
-  SamvadUpdatesChannelsPanel,
-} from './SamvadUpdatesChannelsPanel';
+
+interface SamvadForwardPayload {
+  sourceLabel: string;
+  text: string;
+  mediaType: 'text' | 'photo' | 'video';
+  mediaUrl?: string;
+  originalFileName?: string;
+  fileSizeBytes?: number;
+}
 
 const SAMVAD_NOTIF_PREF_KEY = 'darshandhana_samvad_notifications_on_v1';
 const SAMVAD_FAV_CHATS_KEY = 'darshandhana_samvad_fav_chats_v1';
@@ -738,9 +742,6 @@ interface DarshanSamvadViewProps {
   onSignIn: () => void;
   onToast: (msg: string) => void;
   onSwitchToDarshanDhana?: () => void;
-  onSwitchToVajraSetu?: () => void;
-  externalForwardPayload?: ForwardBroadcastPayload | null;
-  onClearExternalForward?: () => void;
   activeSection?: SamvadSectionId;
   onSectionChange?: (section: SamvadSectionId) => void;
 }
@@ -752,9 +753,6 @@ export function DarshanSamvadView({
   onSignIn,
   onToast,
   onSwitchToDarshanDhana,
-  onSwitchToVajraSetu,
-  externalForwardPayload,
-  onClearExternalForward,
   activeSection,
   onSectionChange,
 }: DarshanSamvadViewProps) {
@@ -780,15 +778,8 @@ export function DarshanSamvadView({
   const [chatFilter, setChatFilter] = useState<
     'all' | 'unread' | 'contacts' | 'favorites' | 'groups' | 'media' | 'locked'
   >('all');
-  const [forwardPayload, setForwardPayload] = useState<ForwardBroadcastPayload | null>(null);
+  const [forwardPayload, setForwardPayload] = useState<SamvadForwardPayload | null>(null);
   const [forwardingDestId, setForwardingDestId] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (externalForwardPayload) {
-      setForwardPayload(externalForwardPayload);
-      onClearExternalForward?.();
-    }
-  }, [externalForwardPayload, onClearExternalForward]);
   const [favoriteChatIds, setFavoriteChatIds] = useState<string[]>(() => {
     if (typeof window === 'undefined') return [];
     try {
@@ -3097,15 +3088,15 @@ export function DarshanSamvadView({
         </section>
       )}
 
-      {/* Top VajraSetu Workspace Header with Language Toggle, Safety Rules & Verified Login */}
+      {/* Top DarshanSamvad Workspace Header with Language Toggle, Safety Rules & Verified Login */}
       <section className="rounded-3xl bg-gradient-to-br from-[#23030D] via-[#4C0519] to-[#064E3B] border border-[#D4A13E]/40 p-4 sm:p-6 shadow-md space-y-4 text-white">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex items-start gap-3 max-w-2xl">
             <div className="relative w-12 h-12 sm:w-14 sm:h-14 rounded-2xl ring-2 ring-[#F5D37A] shadow-md shrink-0 bg-[#140208]">
               <div className="w-full h-full rounded-2xl overflow-hidden">
                 <img
-                  src={vajraSetuLogo}
-                  alt="VajraSetu App Logo"
+                  src={darshanDualAppLogo}
+                  alt="DarshanSamvad App Logo"
                   className="w-full h-full object-cover scale-[1.06]"
                 />
               </div>
@@ -3118,15 +3109,15 @@ export function DarshanSamvadView({
                 <MessageCircleHeart className="w-4 h-4 shrink-0" />
                 <span>
                   {t(
-                    '2 · दर्शनसंवाद × वज्रसेतु (DarshanSamvad × VajraSetu)',
-                    '2 · DarshanSamvad × VajraSetu · Broadcast Channels & Chat'
+                    '2 · दर्शनसंवाद (DarshanSamvad)',
+                    '2 · DarshanSamvad · Safe Community Chats & Moments'
                   )}
                 </span>
               </div>
               <h1 className="font-display text-xl sm:text-2xl font-extrabold text-white text-balance">
                 {t(
-                  'दर्शनसंवाद व वज्रसेतु: चैट, ब्रॉडकास्ट चैनल व क्लाउड वॉल्ट',
-                  'DarshanSamvad & VajraSetu: Chats, Channels & Cloud Vault'
+                  'दर्शनसंवाद: सुरक्षित चैट, कॉन्टैक्ट्स, मोमेंट्स व क्लाउड वॉल्ट',
+                  'DarshanSamvad: Safe Chats, Contacts, Moments & Cloud Vault'
                 )}
               </h1>
               <p className="text-xs sm:text-sm text-rose-100/90">
@@ -3172,17 +3163,6 @@ export function DarshanSamvadView({
                 <span>1 · DarshanDhana</span>
               </button>
             )}
-            {onSwitchToVajraSetu && (
-              <button
-                type="button"
-                onClick={onSwitchToVajraSetu}
-                className="min-h-[42px] px-3 py-2 rounded-xl bg-[#4C0519]/90 hover:bg-[#4C0519] border border-[#F5D37A]/50 text-[#F5D37A] text-xs font-extrabold flex items-center gap-1.5 shadow-sm whitespace-nowrap cursor-pointer"
-                title={t('ऐप 3: VajraSetu खोलें', 'Open App 3: VajraSetu')}
-              >
-                <Megaphone className="w-3.5 h-3.5 shrink-0" />
-                <span>3 · VajraSetu</span>
-              </button>
-            )}
 
             <button
               type="button"
@@ -3219,7 +3199,7 @@ export function DarshanSamvadView({
           </div>
         </div>
 
-        {/* Clean Segmented VajraSetu Category Strip */}
+        {/* Clean Segmented Samvad Category Strip */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-3 border-t border-white/15">
           <div className="flex items-center gap-1 p-1 rounded-xl bg-black/25 border border-white/15 overflow-x-auto no-scrollbar">
             {(
@@ -3228,11 +3208,6 @@ export function DarshanSamvadView({
                   id: 'chats',
                   label: t('चैट्स', 'Chats'),
                   icon: MessageCircleHeart,
-                },
-                {
-                  id: 'updates',
-                  label: t('वज्रसेतु चैनल्स', 'VajraSetu Channels'),
-                  icon: Megaphone,
                 },
                 {
                   id: 'moments',
@@ -3772,7 +3747,7 @@ export function DarshanSamvadView({
                       <div className="flex items-center justify-between text-xs font-extrabold text-[#4C0519]">
                         <span className="flex items-center gap-1.5">
                           <FolderOpen className="w-4 h-4 text-emerald-700" />
-                          <span>{t('वज्रसेतु मीडिया वॉल्ट', 'VajraSetu Media Vault')}</span>
+                          <span>{t('संवाद मीडिया वॉल्ट', 'Samvad Media Vault')}</span>
                         </span>
                         <span className="text-[11px] text-[#881337] font-mono-num">
                           {mediaItemsCount} {t('फाइलें', 'files')}
@@ -5285,22 +5260,7 @@ export function DarshanSamvadView({
         </section>
       )}
 
-      {/* VIEW 3: DEDICATED VAJRASETU BROADCAST CHANNELS */}
-      {currentSection === 'updates' && (
-        <SamvadUpdatesChannelsPanel
-          isVerifiedMember={isVerifiedMember}
-          isAdminUser={isAdminUser}
-          isBannedUser={isBannedUser}
-          ownerApiToken={ownerApiToken}
-          myUid={myUid}
-          myName={myName}
-          onSignIn={onSignIn}
-          onToast={onToast}
-          onForwardPost={(payload) => setForwardPayload(payload)}
-        />
-      )}
-
-      {/* VIEW 4: DEDICATED 24-HR ORIGINAL MOMENTS GALLERY */}
+      {/* VIEW 3: DEDICATED 24-HR ORIGINAL MOMENTS GALLERY */}
       {currentSection === 'moments' && (
         <section className="rounded-3xl bg-[#FFF5F7]/95 border border-[#FECDD3] p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -5476,14 +5436,14 @@ export function DarshanSamvadView({
         />
       )}
 
-      {/* Bottom Matching Dual-App Logo Bar (1 DarshanDhana & 2 VajraSetu) */}
+      {/* Bottom Matching Dual-App Logo Bar (1 DarshanDhana & 2 DarshanSamvad) */}
       <section className="rounded-3xl bg-[#FFF5F7]/95 border border-[#FECDD3] px-4 py-3.5 shadow-sm flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="relative w-10 h-10 rounded-xl ring-2 ring-[#D4A13E] bg-[#1a0208] shrink-0">
             <div className="w-full h-full rounded-xl overflow-hidden">
               <img
-                src={vajraSetuLogo}
-                alt="DarshanDhana & VajraSetu 2-in-1 Logo"
+                src={darshanDualAppLogo}
+                alt="DarshanDhana & DarshanSamvad 2-in-1 Logo"
                 className="w-full h-full object-cover scale-[1.06]"
               />
             </div>
@@ -5493,10 +5453,10 @@ export function DarshanSamvadView({
           </div>
           <div className="min-w-0">
             <div className="font-display text-xs sm:text-sm font-extrabold text-[#4C0519] truncate">
-              1 · DarshanDhana &middot; 2 · DarshanSamvad &middot; 3 · VajraSetu
+              1 · DarshanDhana &middot; 2 · DarshanSamvad
             </div>
             <div className="text-[10px] font-bold text-[#881337] truncate">
-              {t('एक ही ऐप में 3 पावरफुल रॉयल ऐप्स · 100% कॉपीराइट-फ्री', '3 Powerful Royal Apps in 1 Platform · 100% Copyright-Free')}
+              {t('एक ही ऐप में 2 पावरफुल रॉयल ऐप्स · 100% कॉपीराइट-फ्री', '2 Powerful Royal Apps in 1 Platform · 100% Copyright-Free')}
             </div>
           </div>
         </div>
@@ -5516,16 +5476,6 @@ export function DarshanSamvadView({
             <MessageCircleHeart className="w-3.5 h-3.5 shrink-0" />
             <span>2 · DarshanSamvad</span>
           </span>
-          {onSwitchToVajraSetu && (
-            <button
-              type="button"
-              onClick={onSwitchToVajraSetu}
-              className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#4C0519] hover:bg-[#3A0413] text-[#F5D37A] text-xs font-extrabold flex items-center gap-1.5 shadow-xs cursor-pointer"
-            >
-              <Megaphone className="w-3.5 h-3.5 shrink-0" />
-              <span>3 · VajraSetu</span>
-            </button>
-          )}
         </div>
       </section>
 
@@ -6148,7 +6098,7 @@ export function DarshanSamvadView({
         </div>
       )}
 
-      {/* VAJRASETU 1-TAP MESSAGE / CHANNEL FORWARD MODAL */}
+      {/* SAMVAD 1-TAP MESSAGE FORWARD MODAL */}
       {forwardPayload && (
         <div className="fixed inset-0 z-[9995] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="w-full max-w-md rounded-3xl bg-white border border-[#FECDD3] p-5 shadow-2xl space-y-4 max-h-[85vh] overflow-y-auto">
@@ -6159,7 +6109,7 @@ export function DarshanSamvadView({
                 </span>
                 <div>
                   <h3 className="font-display text-sm sm:text-base font-extrabold text-[#4C0519]">
-                    {t('वज्रसेतु फॉरवर्ड (1-टैप)', 'Forward via VajraSetu')}
+                    {t('मैसेज फॉरवर्ड (1-टैप)', 'Forward Message (1-Tap)')}
                   </h3>
                   <p className="text-[11px] text-[#881337]">
                     {t('स्रोत:', 'Source:')} {forwardPayload.sourceLabel}

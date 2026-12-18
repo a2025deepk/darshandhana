@@ -23,7 +23,7 @@ export type AdvantageActionTarget =
   | { type: 'kids'; sub: KidsSubSection }
   | {
       type: 'tab';
-      tab: 'samvad' | 'vajrasetu' | 'news' | 'shop' | 'songs' | 'wallpapers' | 'shorts';
+      tab: 'samvad' | 'news' | 'shop' | 'songs' | 'wallpapers' | 'shorts';
     }
   | { type: 'category'; category: string };
 
@@ -59,26 +59,6 @@ const ADVANTAGE_SLIDES: AdvantageSlide[] = [
     accentBg: 'bg-amber-300 text-[#064E3B]',
     icon: MessageCircleHeart,
     action: { type: 'tab', tab: 'samvad' },
-  },
-  {
-    id: 'vajrasetu-broadcast',
-    tag: {
-      hi: 'ऐप 3 · वज्रसेतु (VajraSetu) · भारत का शाही ब्रॉडकास्ट नेटवर्क',
-      en: 'App 3 · VajraSetu · Royal Broadcast Channels & Cloud Vault',
-    },
-    headline: {
-      hi: '3 · VajraSetu: @handle चैनल, वीडियो ब्रॉडकास्ट व 1-टैप फॉरवर्ड!',
-      en: '3 · VajraSetu: @handle Channels, Video Broadcasts & 1-Tap Forward!',
-    },
-    advantageText: {
-      hi: 'टेलीग्राम से भी शानदार और अनोखा भारतीय नेटवर्क — अपने @handle चैनल बनाएं, वीडियो/पोल डालें और संवाद में फॉरवर्ड करें।',
-      en: 'Distinct Royal Indian broadcast messenger — launch @handle channels, publish video/photo/polls & forward straight to Samvad.',
-    },
-    ctaLabel: { hi: '3 · वज्रसेतु खोलें', en: 'Open 3 · VajraSetu' },
-    gradientClass: 'from-[#160208] via-[#4C0519] to-[#92400E]',
-    accentBg: 'bg-[#F5D37A] text-[#160208]',
-    icon: Tv,
-    action: { type: 'tab', tab: 'vajrasetu' },
   },
   {
     id: 'kids-cartoon-lock',
@@ -200,16 +180,6 @@ const MARQUEE_FEATURES: MarqueeFeatureItem[] = [
     colorClass: 'bg-emerald-700 text-white',
     icon: MessageCircleHeart,
     action: { type: 'tab', tab: 'samvad' },
-  },
-  {
-    id: 'm-vajra',
-    label: {
-      hi: '3 · वज्रसेतु (@handle ब्रॉडकास्ट चैनल्स, मीडिया व क्लाउड वॉल्ट)',
-      en: '3 · VajraSetu (@handle Broadcast Channels, Vault & Cloud)',
-    },
-    colorClass: 'bg-[#4C0519] text-[#F5D37A] border border-[#D4A13E]/50',
-    icon: Tv,
-    action: { type: 'tab', tab: 'vajrasetu' },
   },
   {
     id: 'm-cartoon',

@@ -15,7 +15,6 @@ import {
   Music,
   Newspaper,
   PlusSquare,
-  Radio,
   ShieldCheck,
   Sparkles,
   Store,
@@ -24,7 +23,6 @@ import {
 } from 'lucide-react';
 import { useAppLanguage } from '../context/LanguageContext';
 import darshanLogo from '../assets/images/darshan_dual_app_logo_1797351566415.jpg';
-import vajraLogo from '../assets/images/vajrasetu_app_logo_1797525305658.jpg';
 import { TabId } from '../types';
 
 interface AppGuideNoticeViewProps {
@@ -76,23 +74,6 @@ export const AppGuideNoticeView: React.FC<AppGuideNoticeViewProps> = ({
       features: [
         t('लाइव चैट · वीडियो व फोटो मैसेज', 'Live Chat · Video & Photo Messages'),
         t('रिएक्शन (Like) · सर्कल सब्सक्राइब · कमेंट', 'Like Reactions · Circle Subscribe · Comments'),
-        t('ऑनर Approve / Reject / Delete', 'Owner Approve / Reject / Delete'),
-      ],
-    },
-    {
-      num: '3',
-      tab: 'vajrasetu' as TabId,
-      logo: vajraLogo,
-      gradient: 'from-[#312E81] via-[#4338CA] to-[#9F1239]',
-      titleHi: '3 · वज्रसेतु (रॉयल ब्रॉडकास्ट चैनल)',
-      titleEn: '3 · VajraSetu (Royal Broadcast Channels)',
-      purposeHi:
-        'Telegram से अलग और यूनिक भारत का अपना रॉयल ब्रॉडकास्ट ऐप — पब्लिक चैनल बनाएं, सब्सक्राइब करें, ब्रॉडकास्ट वीडियो/पोल पोस्ट करें, कमेंट व लाइक करें और Vault सुरक्षित रखें।',
-      purposeEn:
-        'India’s unique Royal Broadcast Channel Network — create public channels, subscribe, publish broadcast videos/polls, like & comment, and keep Vault/Cloud clean.',
-      features: [
-        t('चैनल ID व सब्सक्राइबर ग्रोथ', 'Channel IDs & Subscriber Growth'),
-        t('लाइक · सब्सक्राइब · कमेंट ब्रॉडकास्ट', 'Like · Subscribe · Comment Broadcasts'),
         t('ऑनर Approve / Reject / Delete', 'Owner Approve / Reject / Delete'),
       ],
     },
@@ -199,22 +180,12 @@ export const AppGuideNoticeView: React.FC<AppGuideNoticeViewProps> = ({
       accent: 'text-emerald-700 bg-emerald-100',
     },
     {
-      tab: 'vajrasetu',
-      appTag: 'App 3',
-      titleHi: '3 · वज्रसेतु (चैनल + वॉल्ट + क्लाउड)',
-      titleEn: '3 · VajraSetu Channels',
-      descHi: 'पब्लिक ब्रॉडकास्ट चैनल, वीडियो पोस्ट, पोल, कमेंट व सब्सक्राइब।',
-      descEn: 'Broadcast Channels, Videos, Polls, Comments & Subscriptions.',
-      icon: <Radio className="h-4 w-4" />,
-      accent: 'text-indigo-700 bg-indigo-100',
-    },
-    {
       tab: 'notifications',
       appTag: 'System',
-      titleHi: 'नोटिफिकेशन शेड (All 3 Apps)',
+      titleHi: 'नोटिफिकेशन शेड (Both Apps)',
       titleEn: 'Notification Shade',
-      descHi: 'तीनों ऐप्स की हर गतिविधि (Like/Subscribe/Comment/Upload/Chat) का अलर्ट।',
-      descEn: 'Live stacked alerts for every action across all 3 apps.',
+      descHi: 'दोनों ऐप्स की हर गतिविधि (Like/Subscribe/Comment/Upload/Chat) का अलर्ट।',
+      descEn: 'Live stacked alerts for every action across both apps.',
       icon: <BellRing className="h-4 w-4" />,
       accent: 'text-rose-700 bg-rose-100',
     },
@@ -231,8 +202,8 @@ export const AppGuideNoticeView: React.FC<AppGuideNoticeViewProps> = ({
     {
       tab: 'owner',
       appTag: 'Owner',
-      titleHi: 'ऑनर पैनल (1 · 2 · 3 टेलीमेट्री)',
-      titleEn: 'Owner Panel (1 · 2 · 3 Telemetry)',
+      titleHi: 'ऑनर पैनल (1 · 2 टेलीमेट्री)',
+      titleEn: 'Owner Panel (1 · 2 Telemetry)',
       descHi: 'हर यूज़र का Email, लॉगिन डेट/टाइम, लाइव गतिविधि व मॉडरेशन बटन।',
       descEn: 'Live user Email, Login Date/Time, Permissions & Moderation controls.',
       icon: <Crown className="h-4 w-4" />,
@@ -252,14 +223,14 @@ export const AppGuideNoticeView: React.FC<AppGuideNoticeViewProps> = ({
             </div>
             <h1 className="font-display text-xl sm:text-2xl font-black leading-tight">
               {t(
-                'भारत का रॉयल 3-इन-1 ग्लोबल सुपर ऐप — हर ऐप, हर स्क्रीन और हर नियम की पूरी जानकारी',
-                'India’s Royal 3-in-1 Global Super App — Complete Guide to Every App, Screen & Rule'
+                'भारत का रॉयल 2-इन-1 ग्लोबल सुपर ऐप — हर ऐप, हर स्क्रीन और हर नियम की पूरी जानकारी',
+                'India’s Royal 2-in-1 Global Super App — Complete Guide to Every App, Screen & Rule'
               )}
             </h1>
             <p className="text-xs sm:text-sm font-medium text-rose-100 leading-relaxed">
               {t(
-                'कोई भी फीचर या स्क्रीन छिपी नहीं है। नीचे तीनों ऐप्स की जानकारी, हर स्क्रीन का सीधा लिंक, आपका लॉगिन टाइम और Do’s / Don’ts नियम साफ़ दिए गए हैं।',
-                'Nothing is hidden. Below you can see all 3 Apps clearly, jump to any screen in 1 tap, verify your exact Login Date/Time, and read Do’s & Don’ts.'
+                'कोई भी फीचर या स्क्रीन छिपी नहीं है। नीचे दोनों ऐप्स की जानकारी, हर स्क्रीन का सीधा लिंक, आपका लॉगिन टाइम और Do’s / Don’ts नियम साफ़ दिए गए हैं।',
+                'Nothing is hidden. Below you can see both Apps clearly, jump to any screen in 1 tap, verify your exact Login Date/Time, and read Do’s & Don’ts.'
               )}
             </p>
           </div>
@@ -330,16 +301,16 @@ export const AppGuideNoticeView: React.FC<AppGuideNoticeViewProps> = ({
         </div>
       </div>
 
-      {/* Section 1: Public Notice for Each of the 3 Apps */}
+      {/* Section 1: Public Notice for Each of the 2 Apps */}
       <section className="space-y-3">
         <div className="flex items-center gap-2">
           <Layers className="h-5 w-5 text-[#9F1239]" />
           <h2 className="font-display text-lg font-black text-[#4C0519]">
-            {t('तीनों ऐप्स का पब्लिक नोटिस (कौन सा ऐप किस काम का है)', 'Public Notice: Purpose of Each App (1 · 2 · 3)')}
+            {t('दोनों ऐप्स का पब्लिक नोटिस (कौन सा ऐप किस काम का है)', 'Public Notice: Purpose of Each App (1 · 2)')}
           </h2>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
           {appsOverview.map((app) => (
             <div
               key={app.num}
@@ -396,7 +367,7 @@ export const AppGuideNoticeView: React.FC<AppGuideNoticeViewProps> = ({
           <ul className="space-y-2 text-xs font-bold text-emerald-900">
             <li>• {t('अपना बनाया हुआ 100% ओरिजिनल वीडियो, शॉर्ट और थंबनेल अपलोड करें।', 'Upload your own 100% original videos, shorts & thumbnails.')}</li>
             <li>• {t('दोहरी भाषा (हिन्दी + English) में टाइटल, चैट और चैनल पोस्ट लिखें।', 'Write titles, chats & channel posts in Dual Language for global clarity.')}</li>
-            <li>• {t('हर वीडियो, चैट और वज्रसेतु पोस्ट पर लाइक, सब्सक्राइब और कमेंट करें।', 'Engage freely with Like, Subscribe & Comments across all 3 apps.')}</li>
+            <li>• {t('हर वीडियो और चैट पोस्ट पर लाइक, सब्सक्राइब और कमेंट करें।', 'Engage freely with Like, Subscribe & Comments across both apps.')}</li>
             <li>• {t('सुरक्षित चैट के लिए फोन नंबर छिपाकर @handle और सर्कल का उपयोग करें।', 'Use safe @handles and Circles without leaking personal phone numbers.')}</li>
           </ul>
         </div>

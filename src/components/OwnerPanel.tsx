@@ -7,7 +7,6 @@ import {
   IndianRupee,
   Lock,
   LogIn,
-  Megaphone,
   MessageCircleHeart,
   Palette,
   Pin,
@@ -45,7 +44,6 @@ import {
 import { AdminChannelUpdatesModerationCard } from './ChannelUpdatesSection';
 import { AdminSamvadModerationCard } from './DarshanSamvadView';
 import { OwnerTelemetrySection } from './OwnerTelemetrySection';
-import { VajraChannel, VajraChannelPost } from './SamvadUpdatesChannelsPanel';
 
 interface OwnerPanelProps {
   videos: VideoItem[];
@@ -111,8 +109,6 @@ export function OwnerPanel({
   const [telemetryActivities, setTelemetryActivities] = useState<AppActivityEvent[]>([]);
   const [registeredAccounts, setRegisteredAccounts] = useState<TelemetryAccountSummary[]>([]);
   const [registeredAccountsCount, setRegisteredAccountsCount] = useState<number>(0);
-  const [vajraChannels, setVajraChannels] = useState<VajraChannel[]>([]);
-  const [vajraPosts, setVajraPosts] = useState<VajraChannelPost[]>([]);
   const [telemetryLoading, setTelemetryLoading] = useState(false);
   const [telemetryError, setTelemetryError] = useState<string | null>(null);
 
@@ -147,15 +143,11 @@ export function OwnerPanel({
         accounts?: TelemetryAccountSummary[];
         sessions?: AppTelemetrySession[];
         activities?: AppActivityEvent[];
-        vajraChannels?: VajraChannel[];
-        vajraPosts?: VajraChannelPost[];
       };
       if (typeof data.accountsCount === 'number') setRegisteredAccountsCount(data.accountsCount);
       if (Array.isArray(data.accounts)) setRegisteredAccounts(data.accounts);
       if (Array.isArray(data.sessions)) setTelemetrySessions(data.sessions);
       if (Array.isArray(data.activities)) setTelemetryActivities(data.activities);
-      if (Array.isArray(data.vajraChannels)) setVajraChannels(data.vajraChannels);
-      if (Array.isArray(data.vajraPosts)) setVajraPosts(data.vajraPosts);
     } catch {
       setTelemetryError('Live telemetry fetch nahi ho paya.');
     } finally {
@@ -171,72 +163,6 @@ export function OwnerPanel({
     }, 15000);
     return () => window.clearInterval(timer);
   }, [isOwnerAuthenticated, loadTelemetry]);
-
-  const handleModerateVajraPost = useCallback(
-    async (postId: string, status: 'approved' | 'rejected') => {
-      try {
-        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-        try {
-          const fbToken = await auth?.currentUser?.getIdToken?.();
-          if (fbToken) headers['X-Firebase-Auth'] = fbToken;
-        } catch {
-          // ignore
-        }
-        if (ownerApiToken) headers['X-Owner-Token'] = ownerApiToken;
-        const res = await fetch(
-          `/api/samvad/channels/posts/${encodeURIComponent(postId)}/moderate`,
-          {
-            method: 'PATCH',
-            credentials: 'include',
-            headers,
-            body: JSON.stringify({ status }),
-          }
-        );
-        if (res.ok) {
-          onToast?.(
-            status === 'approved'
-              ? 'VajraSetu broadcast approved!'
-              : 'VajraSetu broadcast rejected!'
-          );
-          void loadTelemetry();
-        } else {
-          onToast?.('Moderation failed — Owner verification required');
-        }
-      } catch {
-        onToast?.('Moderation failed');
-      }
-    },
-    [ownerApiToken, loadTelemetry, onToast]
-  );
-
-  const handleDeleteVajraPost = useCallback(
-    async (postId: string) => {
-      try {
-        const headers: Record<string, string> = {};
-        try {
-          const fbToken = await auth?.currentUser?.getIdToken?.();
-          if (fbToken) headers.Authorization = `Bearer ${fbToken}`;
-        } catch {
-          // ignore
-        }
-        if (ownerApiToken) headers['X-Owner-Token'] = ownerApiToken;
-        const res = await fetch(`/api/samvad/channels/posts/${encodeURIComponent(postId)}`, {
-          method: 'DELETE',
-          credentials: 'include',
-          headers,
-        });
-        if (res.ok) {
-          onToast?.('VajraSetu channel post deleted');
-          void loadTelemetry();
-        } else {
-          onToast?.('Delete failed — Owner verification required');
-        }
-      } catch {
-        onToast?.('Delete failed');
-      }
-    },
-    [ownerApiToken, loadTelemetry, onToast]
-  );
 
   const pendingVideosCount = videos.filter((v) => v.moderationStatus === 'pending').length;
   const liveCount = videos.filter((v) => v.moderationStatus === 'approved').length;
@@ -344,12 +270,12 @@ export function OwnerPanel({
         </div>
       </div>
 
-      {/* 3 SEPARATE SECTION-WISE OWNER PANELS SWITCHER (1 · DarshanDhana | 2 · Samvad | 3 · VajraSetu) */}
+      {/* 2 SEPARATE SECTION-WISE OWNER PANELS SWITCHER (1 · DarshanDhana | 2 · Samvad) */}
       <section className="rounded-3xl bg-[#160208] border border-[#D4A13E]/40 p-3 sm:p-4 text-white shadow-md space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2 px-1">
           <div>
             <div className="text-[11px] font-bold text-[#F5D37A]">
-              Teeno Apps ka Alag-Alag Section-Wise Control &amp; Activity Panel
+              Dono Apps ka Alag-Alag Section-Wise Control &amp; Activity Panel
             </div>
             <div className="text-xs text-rose-100/90">
               Har app me kaun entry kiya, uski Email ID, Entry time, Active duration aur kya publish kiya sab alag panel me dekhein
@@ -367,7 +293,7 @@ export function OwnerPanel({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <button
             type="button"
             onClick={() => setActiveAppPanel('darshandhana')}
@@ -415,31 +341,6 @@ export function OwnerPanel({
             </div>
             <span className="font-mono tabular-nums text-xs font-extrabold px-2 py-0.5 rounded-lg bg-black/25">
               {telemetrySessions.filter((s) => s.appsVisited?.includes('samvad')).length}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveAppPanel('vajrasetu')}
-            className={`p-3 rounded-2xl border text-left transition-all cursor-pointer flex items-center justify-between gap-2 ${
-              activeAppPanel === 'vajrasetu'
-                ? 'bg-[#F5D37A] text-[#160208] border-amber-200 shadow-md'
-                : 'bg-white/10 text-[#F5D37A] border-[#D4A13E]/30 hover:bg-white/15'
-            }`}
-          >
-            <div className="flex items-center gap-2.5 min-w-0">
-              <Megaphone className="w-5 h-5 shrink-0" />
-              <div className="min-w-0">
-                <div className="font-display text-xs sm:text-sm font-extrabold truncate">
-                  Panel 3 · VajraSetu
-                </div>
-                <div className="text-[10px] opacity-90 truncate">
-                  @Channels · Video Broadcasts · Vault
-                </div>
-              </div>
-            </div>
-            <span className="font-mono tabular-nums text-xs font-extrabold px-2 py-0.5 rounded-lg bg-black/20">
-              {telemetrySessions.filter((s) => s.appsVisited?.includes('vajrasetu')).length}
             </span>
           </button>
         </div>
@@ -523,26 +424,6 @@ export function OwnerPanel({
             onRefresh={() => void loadTelemetry()}
           />
           <AdminSamvadModerationCard onSignIn={onSignIn} onToast={onToast} />
-        </div>
-      )}
-
-      {/* ==================== PANEL 3: VAJRASETU SECTION PANEL ==================== */}
-      {activeAppPanel === 'vajrasetu' && (
-        <div className="space-y-4">
-          <OwnerTelemetrySection
-            appKey="vajrasetu"
-            appLabel="3 · VajraSetu"
-            sessions={telemetrySessions}
-            activities={telemetryActivities}
-            loading={telemetryLoading}
-            errorMsg={telemetryError}
-            searchQuery={search}
-            vajraChannels={vajraChannels}
-            vajraPosts={vajraPosts}
-            onRefresh={() => void loadTelemetry()}
-            onDeleteVajraPost={(id) => void handleDeleteVajraPost(id)}
-            onModerateVajraPost={(id, st) => void handleModerateVajraPost(id, st)}
-          />
         </div>
       )}
 

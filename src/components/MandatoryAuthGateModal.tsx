@@ -449,21 +449,21 @@ export function MandatoryAuthGateModal({
       className="fixed inset-0 z-[9996] bg-[#1a0208]/90 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
     >
       <div className="w-full max-w-md rounded-3xl bg-[#FFFDFB] border-2 border-[#D4A13E]/70 shadow-2xl overflow-hidden my-auto">
-        {/* 3-in-1 Super App Branded Top Header */}
+        {/* 2-in-1 Super App Branded Top Header */}
         <div className="bg-gradient-to-r from-[#4C0519] via-[#7A0B2B] to-[#065F46] p-4 sm:p-5 text-white space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-3 min-w-0">
               <div className="w-12 h-12 rounded-full overflow-hidden ring-2 ring-amber-300 shadow-lg bg-[#1a0208] shrink-0">
                 <img
                   src={darshanDualAppLogo}
-                  alt="DarshanDhana 3-in-1 Super App Logo"
+                  alt="DarshanDhana 2-in-1 Super App Logo"
                   className="w-full h-full object-cover scale-[1.08]"
                 />
               </div>
               <div className="min-w-0">
                 <div className="inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-amber-200">
                   <Sparkles className="w-3 h-3 shrink-0" />
-                  <span>1 · DarshanDhana ↔ 2 · Samvad ↔ 3 · VajraSetu</span>
+                  <span>1 · DarshanDhana ↔ 2 · Samvad</span>
                 </div>
                 <h2 className="font-display text-base sm:text-lg font-black leading-tight">
                   {t('ऐप खोलने के लिए लॉगिन / साइनअप', 'Sign In or Sign Up to Enter')}
@@ -784,8 +784,8 @@ export function MandatoryAuthGateModal({
               </div>
               <p className="leading-snug">
                 {t(
-                  'ओरिजिनल वीडियो, शॉर्ट्स, सुरक्षित चैट, लाइक, सब्सक्राइब, कमेंट और वज्रसेतु अपडेट्स।',
-                  'Original videos, shorts, safe chats, likes, subscribes, comments & VajraSetu posts.'
+                  'ओरिजिनल वीडियो, शॉर्ट्स, सुरक्षित चैट, लाइक, सब्सक्राइब और कमेंट।',
+                  'Original videos, shorts, safe chats, likes, subscribes & comments.'
                 )}
               </p>
             </div>

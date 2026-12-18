@@ -1,10 +1,9 @@
-// Unified Mobile-Safe Notifications for ALL 3 APPS:
-// 1 · DarshanDhana  |  2 · DarshanSamvad  |  3 · VajraSetu
+// Unified Mobile-Safe Notifications for BOTH APPS:
+// 1 · DarshanDhana  |  2 · DarshanSamvad
 // Supports Master ON/OFF + Per-App ON/OFF toggles, In-App Rich Android-Style Banners,
 // Persistent Notification History Feed, Gentle Chime & OS System Notifications
 
 import darshanDualAppLogo from '../assets/images/darshan_dual_app_logo_1797351566415.jpg';
-import vajraSetuLogo from '../assets/images/vajrasetu_app_logo_1797525305658.jpg';
 import { AppSectionKey, NotificationHistoryItem, PerAppNotifPrefs } from '../types';
 
 export type SystemNotifPermission = 'granted' | 'denied' | 'default' | 'unsupported';
@@ -36,7 +35,6 @@ const DEFAULT_PER_APP_PREFS: PerAppNotifPrefs = {
   master: true,
   darshandhana: true,
   samvad: true,
-  vajrasetu: true,
 };
 
 export function getSystemNotificationPermission(): SystemNotifPermission {
@@ -60,7 +58,6 @@ export function getPerAppNotifPrefs(): PerAppNotifPrefs {
         master: parsed.master !== false,
         darshandhana: parsed.darshandhana !== false,
         samvad: parsed.samvad !== false,
-        vajrasetu: parsed.vajrasetu !== false,
       };
     }
     const legacyMaster = isSystemNotificationPrefEnabled();
@@ -68,7 +65,6 @@ export function getPerAppNotifPrefs(): PerAppNotifPrefs {
       master: legacyMaster,
       darshandhana: legacyMaster,
       samvad: legacyMaster,
-      vajrasetu: legacyMaster,
     };
   } catch {
     return { ...DEFAULT_PER_APP_PREFS };
@@ -86,7 +82,6 @@ export function setPerAppNotifPref(
           master: enabled,
           darshandhana: enabled ? current.darshandhana || true : current.darshandhana,
           samvad: enabled ? current.samvad || true : current.samvad,
-          vajrasetu: enabled ? current.vajrasetu || true : current.vajrasetu,
         }
       : {
           ...current,
@@ -321,7 +316,6 @@ export interface SystemNotificationPayload {
 
 function defaultDeepLinkForApp(app: AppSectionKey): string {
   if (app === 'samvad') return '/?tab=samvad';
-  if (app === 'vajrasetu') return '/?tab=vajrasetu';
   return '/?tab=home';
 }
 
@@ -387,7 +381,7 @@ export async function sendSystemNotification(
     return true;
   }
 
-  const iconUrl = targetApp === 'vajrasetu' ? vajraSetuLogo : darshanDualAppLogo;
+  const iconUrl = darshanDualAppLogo;
   const safeImage =
     preview && !preview.startsWith('blob:') && !preview.startsWith('data:')
       ? preview

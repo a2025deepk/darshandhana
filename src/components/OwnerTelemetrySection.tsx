@@ -1,25 +1,19 @@
 import {
   Activity,
-  Ban,
-  CheckCircle2,
   Clock,
-  Eye,
   Film,
   Hash,
   Image as ImageIcon,
   Mail,
   RefreshCw,
   ShieldCheck,
-  Trash2,
   UserCheck,
-  Users,
 } from 'lucide-react';
 import {
   AppActivityEvent,
   AppSectionKey,
   AppTelemetrySession,
 } from '../types';
-import { VajraChannel, VajraChannelPost } from './SamvadUpdatesChannelsPanel';
 
 interface OwnerTelemetrySectionProps {
   appKey: AppSectionKey;
@@ -29,11 +23,7 @@ interface OwnerTelemetrySectionProps {
   loading: boolean;
   errorMsg: string | null;
   searchQuery: string;
-  vajraChannels?: VajraChannel[];
-  vajraPosts?: VajraChannelPost[];
   onRefresh: () => void;
-  onDeleteVajraPost?: (postId: string) => void;
-  onModerateVajraPost?: (postId: string, status: 'approved' | 'rejected') => void;
 }
 
 function formatTimeStamp(ms?: number): string {
@@ -71,11 +61,7 @@ export function OwnerTelemetrySection({
   loading,
   errorMsg,
   searchQuery,
-  vajraChannels = [],
-  vajraPosts = [],
   onRefresh,
-  onDeleteVajraPost,
-  onModerateVajraPost,
 }: OwnerTelemetrySectionProps) {
   const q = searchQuery.trim().toLowerCase();
 
@@ -267,7 +253,7 @@ export function OwnerTelemetrySection({
                   </div>
                   <p className="text-[10px] font-semibold text-[#6B122B]">
                     {sess.permissionsSummary ||
-                      'Do: Original Videos, Safe Chat, VajraSetu Posts & Comments · Do Not: Copyright, Scam, Piracy'}
+                      'Do: Original Videos, Safe Chat & Comments · Do Not: Copyright, Scam, Piracy'}
                   </p>
                 </div>
               </div>
@@ -365,143 +351,6 @@ export function OwnerTelemetrySection({
           </div>
         )}
       </section>
-
-      {/* 3. Dedicated VajraSetu Channels & Broadcast Posts Moderation inside Panel 3 */}
-      {appKey === 'vajrasetu' && (
-        <section className="rounded-3xl bg-[#FFFDFB] border border-[#F5D37A] p-4 sm:p-5 shadow-sm space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Users className="w-4 h-4 text-[#B45309]" />
-              <h3 className="font-display text-sm sm:text-base font-extrabold text-[#4C0519]">
-                VajraSetu All Channels ({vajraChannels.length}) &amp; Broadcast Posts ({vajraPosts.length})
-              </h3>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
-            {vajraChannels.map((ch) => (
-              <div
-                key={ch.id}
-                className="rounded-2xl bg-[#FFF5F7] border border-[#FECDD3] p-3 space-y-1"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-display text-xs font-extrabold text-[#4C0519] truncate">
-                    {ch.nameEn}
-                  </span>
-                  <span className="font-mono tabular-nums text-[10px] font-extrabold text-emerald-800">
-                    {(ch.baseSubscribers + (ch.subscriberUids?.length || 0)).toLocaleString('en-IN')} subs
-                  </span>
-                </div>
-                <div className="font-mono tabular-nums text-[11px] font-bold text-[#BE123C] truncate">
-                  {ch.handle} · ID: {ch.id}
-                </div>
-                <div className="text-[11px] text-[#7A1B35] truncate">
-                  Owner: {ch.ownerName} (UID: {ch.ownerUid}) · {ch.category}
-                </div>
-              </div>
-            ))}
-          </div>
-
-          {vajraPosts.length > 0 && (
-            <div className="space-y-2.5 pt-2 border-t border-[#FECDD3]">
-              <h4 className="text-xs font-extrabold text-[#4C0519]">
-                Published VajraSetu Broadcast Posts (Video, Image &amp; Polls)
-              </h4>
-              {vajraPosts.slice(0, 40).map((post) => {
-                const ch = vajraChannels.find((c) => c.id === post.channelId);
-                return (
-                  <div
-                    key={post.id}
-                    className="rounded-2xl bg-[#FFF5F7] border border-[#FECDD3] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                  >
-                    <div className="flex items-start gap-3 min-w-0 flex-1">
-                      {post.mediaType === 'video' && post.mediaUrl ? (
-                        <video
-                          src={post.mediaUrl}
-                          controls
-                          playsInline
-                          preload="metadata"
-                          className="w-28 h-20 rounded-xl object-cover bg-black shrink-0"
-                        />
-                      ) : post.mediaType === 'photo' && post.mediaUrl ? (
-                        <img
-                          src={post.mediaUrl}
-                          alt={post.authorName}
-                          referrerPolicy="no-referrer"
-                          className="w-24 h-20 rounded-xl object-cover shrink-0"
-                        />
-                      ) : null}
-
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-[#9F1239]">
-                          <span className="font-mono tabular-nums">
-                            {ch?.handle || post.authorHandle} (Ch ID: {post.channelId})
-                          </span>
-                          <span aria-hidden="true">·</span>
-                          <span>By {post.authorName} (UID: {post.authorUid})</span>
-                          <span aria-hidden="true">·</span>
-                          <span className="inline-flex items-center gap-1 font-mono tabular-nums">
-                            <Eye className="w-3 h-3" /> {post.views}
-                          </span>
-                          {post.status && (
-                            <span
-                              className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase ${
-                                post.status === 'rejected'
-                                  ? 'bg-red-100 text-red-800'
-                                  : post.status === 'pending'
-                                    ? 'bg-amber-100 text-amber-900'
-                                    : 'bg-emerald-100 text-emerald-800'
-                              }`}
-                            >
-                              {post.status}
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-xs text-[#4C0519] line-clamp-2">
-                          {post.textEn || post.textHi || post.pollQuestion || post.originalFileName}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                      {onModerateVajraPost && !post.isDefault && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => onModerateVajraPost(post.id, 'approved')}
-                            className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer"
-                          >
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            <span>Approve</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onModerateVajraPost(post.id, 'rejected')}
-                            className="px-2.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer"
-                          >
-                            <Ban className="w-3.5 h-3.5" />
-                            <span>Reject</span>
-                          </button>
-                        </>
-                      )}
-                      {onDeleteVajraPost && !post.isDefault && (
-                        <button
-                          type="button"
-                          onClick={() => onDeleteVajraPost(post.id)}
-                          className="px-3 py-1.5 rounded-xl bg-red-700 hover:bg-red-800 text-white text-xs font-extrabold flex items-center gap-1 shrink-0 cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          <span>Delete</span>
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
-      )}
     </div>
   );
 }

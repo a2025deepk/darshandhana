@@ -1,7 +1,6 @@
 export type TabId =
   | 'home'
   | 'samvad'
-  | 'vajrasetu'
   | 'shorts'
   | 'songs'
   | 'news'
@@ -14,11 +13,9 @@ export type TabId =
   | 'profile'
   | 'owner';
 
-export type AppSectionKey = 'darshandhana' | 'samvad' | 'vajrasetu';
+export type AppSectionKey = 'darshandhana' | 'samvad';
 
-export type SamvadSectionId = 'chats' | 'updates' | 'moments' | 'cards' | 'rooms' | 'notes' | 'locked';
-
-export type VajraSectionId = 'channels' | 'contacts' | 'settings' | 'profile' | 'vault' | 'cloud';
+export type SamvadSectionId = 'chats' | 'moments' | 'cards' | 'rooms' | 'notes' | 'locked';
 
 export type SongMood =
   | 'trending'
@@ -317,7 +314,6 @@ export interface PerAppNotifPrefs {
   master: boolean;
   darshandhana: boolean;
   samvad: boolean;
-  vajrasetu: boolean;
 }
 
 export interface NotificationHistoryItem {
@@ -383,14 +379,4 @@ export interface TelemetryAccountSummary {
   loginDateTime?: string;
   acceptedRules?: boolean;
   permissionsSummary?: string;
-}
-
-export interface VajraPostComment {
-  id: string;
-  authorName: string;
-  authorHandle: string;
-  authorUid: string;
-  text: string;
-  createdAtLabel: string;
-  createdAtMs: number;
 }
