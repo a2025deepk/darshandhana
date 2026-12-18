@@ -2588,11 +2588,14 @@ export function CreateView({
             </div>
           )}
 
-          {/* Mandatory Publish Metadata */}
+          {/* Mandatory Publish Metadata (Dual Language · Global World Ready) */}
           <div className="space-y-3">
+            <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-[11px] font-bold text-emerald-900">
+              🌐 Dual Language (हिन्दी + English) · 100% Copyright-Free Global Upload — आपका वीडियो पूरी दुनिया में साफ़ दिखे, इसके लिए टाइटल और विवरण सरल और दोहरी भाषा में लिखें।
+            </div>
             <div>
               <label htmlFor="video-title" className="block text-xs font-bold text-[#881337] mb-1">
-                Video Title *
+                Video Title · वीडियो टाइटल (Hindi + English) *
               </label>
               <input
                 id="video-title"
@@ -2600,7 +2603,7 @@ export function CreateView({
                 required
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g. Evening Folk Music in Kaua Kol"
+                placeholder="जैसे / e.g. गाँव का सुंदर नज़ारा · Beautiful Village Morning"
                 className="w-full h-11 px-3.5 rounded-xl bg-white border border-[#FDA4AF] text-sm text-[#4C0519] focus:outline-none focus:ring-2 focus:ring-[#E11D48]"
               />
             </div>
@@ -2608,7 +2611,7 @@ export function CreateView({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label htmlFor="video-category" className="block text-xs font-bold text-[#881337] mb-1">
-                  Video Category (Zaruri) *
+                  Video Category · श्रेणी (Zaruri) *
                 </label>
                 <select
                   id="video-category"
@@ -2617,7 +2620,7 @@ export function CreateView({
                   onChange={(e) => setCategory(e.target.value)}
                   className="w-full h-11 px-3.5 rounded-xl bg-white border border-[#FDA4AF] text-sm font-semibold text-[#4C0519] focus:outline-none focus:ring-2 focus:ring-[#E11D48]"
                 >
-                  <option value="">Select category...</option>
+                  <option value="">Select category / श्रेणी चुनें...</option>
                   {VIDEO_CATEGORIES.filter((c) => c !== 'All' && c !== 'My Uploads').map((cat) => (
                     <option key={cat} value={cat}>
                       {cat}
@@ -2628,7 +2631,7 @@ export function CreateView({
 
               <div>
                 <label htmlFor="creator-age" className="block text-xs font-bold text-[#881337] mb-1">
-                  Creator Age (Zaruri) *
+                  Creator Age · उम्र (Zaruri) *
                 </label>
                 <input
                   id="creator-age"
@@ -2646,7 +2649,7 @@ export function CreateView({
 
             <div>
               <label htmlFor="video-caption" className="block text-xs font-bold text-[#881337] mb-1">
-                Description &amp; Hashtags (Zaruri) *
+                Description &amp; Hashtags · विवरण (Hindi + English) *
               </label>
               <textarea
                 id="video-caption"
@@ -2654,7 +2657,7 @@ export function CreateView({
                 required
                 value={caption}
                 onChange={(e) => setCaption(e.target.value)}
-                placeholder="Video ke baare me description likhein (zaruri hai)..."
+                placeholder="वीडियो के बारे में हिन्दी और English में लिखें / Write description in Dual Language..."
                 className="w-full p-3 rounded-xl bg-white border border-[#FDA4AF] text-sm text-[#4C0519] focus:outline-none focus:ring-2 focus:ring-[#E11D48]"
               />
             </div>

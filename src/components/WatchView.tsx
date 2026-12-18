@@ -1,7 +1,7 @@
-import { ArrowLeft, Minimize2, Music, PlaySquare } from 'lucide-react';
+import { ArrowLeft, Ban, CheckCircle2, Minimize2, Music, PlaySquare, Trash2 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { formatCompactCount } from '../data/initialData';
-import { LocalAd, VideoItem } from '../types';
+import { LocalAd, ModerationStatus, VideoItem } from '../types';
 import { LocalAdBanner } from './LocalAdBanner';
 import { VideoEngagementPanel } from './VideoEngagementPanel';
 import { VideoPlayerSurface } from './VideoPlayerSurface';
@@ -29,6 +29,9 @@ interface WatchViewProps {
   onShare: (video: VideoItem) => void;
   onAdAction: (ad: LocalAd) => void;
   onCoinEarned: (videoId: string, amount: number) => void;
+  isOwnerAuthenticated?: boolean;
+  onModerateVideo?: (videoId: string, status: ModerationStatus, reason?: string) => void;
+  onDeleteVideo?: (videoId: string) => void;
 }
 
 export function WatchView({
@@ -54,6 +57,9 @@ export function WatchView({
   onShare,
   onAdAction,
   onCoinEarned,
+  isOwnerAuthenticated = false,
+  onModerateVideo,
+  onDeleteVideo,
 }: WatchViewProps) {
   const [adTestNonce, setAdTestNonce] = useState(0);
   const pullStartYRef = useRef<number | null>(null);
@@ -80,14 +86,49 @@ export function WatchView({
           <span>Back to Full Videos</span>
         </button>
 
-        <button
-          type="button"
-          onClick={() => setAdTestNonce((n) => n + 1)}
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#FFF5F7] hover:bg-[#FFE4E8] border border-[#FDA4AF] text-xs font-extrabold text-[#BE123C] cursor-pointer"
-        >
-          <PlaySquare className="w-3.5 h-3.5" />
-          <span>Preview 5-Min Short Ad</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {isOwnerAuthenticated && onModerateVideo && (
+            <>
+              <button
+                type="button"
+                onClick={() => onModerateVideo(video.id, 'approved')}
+                className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer shadow-sm"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>Approve · अप्रूव</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onModerateVideo(video.id, 'rejected', 'Rejected by Owner')}
+                className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold cursor-pointer shadow-sm"
+              >
+                <Ban className="w-3.5 h-3.5" />
+                <span>Reject · रिजेक्ट</span>
+              </button>
+            </>
+          )}
+          {isOwnerAuthenticated && onDeleteVideo && (
+            <button
+              type="button"
+              onClick={() => {
+                onDeleteVideo(video.id);
+                onBack();
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold cursor-pointer shadow-sm"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Delete · हटाएं</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setAdTestNonce((n) => n + 1)}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#FFF5F7] hover:bg-[#FFE4E8] border border-[#FDA4AF] text-xs font-extrabold text-[#BE123C] cursor-pointer"
+          >
+            <PlaySquare className="w-3.5 h-3.5" />
+            <span>Preview 5-Min Short Ad</span>
+          </button>
+        </div>
       </div>
 
       {/* Full Edge-to-Edge Watch Layout */}

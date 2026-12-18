@@ -26,7 +26,10 @@ const SHOP_ADS_JSON_PATH = path.resolve(DATA_DIR, 'shop-ads.json');
 const CHANNEL_UPDATES_JSON_PATH = path.resolve(DATA_DIR, 'channel-updates.json');
 const SAMVAD_JSON_PATH = path.resolve(DATA_DIR, 'samvad-hub.json');
 const SAMVAD_CONTACTS_JSON_PATH = path.resolve(DATA_DIR, 'samvad-contacts.json');
+const VAJRA_CHANNELS_JSON_PATH = path.resolve(DATA_DIR, 'vajra-channels.json');
 const APP_ACCOUNTS_JSON_PATH = path.resolve(DATA_DIR, 'app-accounts.json');
+const APP_TELEMETRY_JSON_PATH = path.resolve(DATA_DIR, 'app-telemetry.json');
+const OWNER_CONFIG_JSON_PATH = path.resolve(DATA_DIR, 'owner-config.json');
 
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 
@@ -66,6 +69,30 @@ interface StoredAppAccount {
   role: 'public' | 'owner';
   method: 'google' | 'signup';
   completedAtMs: number;
+  loginDateTime?: string;
+  acceptedRules?: boolean;
+  permissionsSummary?: string;
+}
+
+const DEFAULT_PUBLIC_PERMISSIONS_SUMMARY =
+  'Do: Original Videos, Safe Chat, VajraSetu Posts & Comments · Do Not: Copyright, Scam, Piracy or Abuse';
+const DEFAULT_OWNER_PERMISSIONS_SUMMARY =
+  'Full Owner Control: Approve, Reject, Delete, Pin, Ban & Global Telemetry Access';
+
+function formatLoginDateTimeLabel(ms: number): string {
+  try {
+    return new Date(ms).toLocaleString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: true,
+    });
+  } catch {
+    return new Date(ms).toISOString();
+  }
 }
 
 function normalizePhoneDigits(raw: string): string {
@@ -97,6 +124,221 @@ function writeStoredAppAccounts(accounts: StoredAppAccount[]): void {
   } catch {
     // ignore disk errors
   }
+}
+
+type AppSectionKey = 'darshandhana' | 'samvad' | 'vajrasetu';
+
+interface StoredTelemetrySession {
+  sessionId: string;
+  uid: string;
+  name: string;
+  email: string;
+  phone?: string;
+  role: 'public' | 'owner';
+  currentApp: AppSectionKey;
+  currentTab: string;
+  appsVisited: AppSectionKey[];
+  entryAtMs: number;
+  lastSeenAtMs: number;
+  leftAtMs?: number;
+  loginDateTime?: string;
+  acceptedRules?: boolean;
+  permissionsSummary?: string;
+}
+
+interface StoredTelemetryActivity {
+  id: string;
+  app: AppSectionKey;
+  uid: string;
+  userName: string;
+  userEmail: string;
+  actionType: string;
+  summary: string;
+  channelId?: string;
+  channelName?: string;
+  channelHandle?: string;
+  mediaUrl?: string;
+  mediaType?: 'video' | 'photo' | 'audio' | 'text' | 'poll';
+  createdAt: string;
+  createdAtMs: number;
+}
+
+interface StoredTelemetryState {
+  sessions: StoredTelemetrySession[];
+  activities: StoredTelemetryActivity[];
+}
+
+function normalizeAppSectionKey(raw: unknown): AppSectionKey {
+  if (raw === 'samvad') return 'samvad';
+  if (raw === 'vajrasetu') return 'vajrasetu';
+  return 'darshandhana';
+}
+
+function readTelemetryState(): StoredTelemetryState {
+  try {
+    if (!fs.existsSync(APP_TELEMETRY_JSON_PATH)) {
+      return { sessions: [], activities: [] };
+    }
+    const raw = fs.readFileSync(APP_TELEMETRY_JSON_PATH, 'utf8');
+    const parsed = JSON.parse(raw) as Partial<StoredTelemetryState>;
+    return {
+      sessions: Array.isArray(parsed.sessions) ? parsed.sessions : [],
+      activities: Array.isArray(parsed.activities) ? parsed.activities : [],
+    };
+  } catch {
+    return { sessions: [], activities: [] };
+  }
+}
+
+function writeTelemetryState(state: StoredTelemetryState): void {
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    const tmpPath = `${APP_TELEMETRY_JSON_PATH}.tmp`;
+    fs.writeFileSync(
+      tmpPath,
+      JSON.stringify(
+        {
+          sessions: state.sessions.slice(0, 300),
+          activities: state.activities.slice(0, 500),
+        },
+        null,
+        2
+      ),
+      'utf8'
+    );
+    fs.renameSync(tmpPath, APP_TELEMETRY_JSON_PATH);
+  } catch {
+    // ignore disk errors
+  }
+}
+
+function recordTelemetryActivity(
+  input: Omit<StoredTelemetryActivity, 'id' | 'createdAt' | 'createdAtMs'> & {
+    createdAtMs?: number;
+  }
+): StoredTelemetryActivity {
+  const now = input.createdAtMs || Date.now();
+  const act: StoredTelemetryActivity = {
+    id: `act-${now}-${Math.random().toString(36).slice(2, 6)}`,
+    app: normalizeAppSectionKey(input.app),
+    uid: String(input.uid || 'guest').slice(0, 128),
+    userName: String(input.userName || 'Member').slice(0, 80),
+    userEmail: String(input.userEmail || 'guest@darshandhana.app').toLowerCase().slice(0, 120),
+    actionType: String(input.actionType || 'activity').slice(0, 48),
+    summary: String(input.summary || '').slice(0, 240),
+    ...(input.channelId ? { channelId: String(input.channelId).slice(0, 100) } : {}),
+    ...(input.channelName ? { channelName: String(input.channelName).slice(0, 100) } : {}),
+    ...(input.channelHandle ? { channelHandle: String(input.channelHandle).slice(0, 60) } : {}),
+    ...(input.mediaUrl && !String(input.mediaUrl).startsWith('blob:')
+      ? { mediaUrl: String(input.mediaUrl).slice(0, 2000) }
+      : {}),
+    ...(input.mediaType ? { mediaType: input.mediaType } : {}),
+    createdAt: new Date(now).toLocaleString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    }),
+    createdAtMs: now,
+  };
+  const state = readTelemetryState();
+  state.activities = [act, ...state.activities].slice(0, 500);
+  writeTelemetryState(state);
+  return act;
+}
+
+function sanitizeActivityForPublicWs(act: StoredTelemetryActivity): StoredTelemetryActivity {
+  // Never broadcast full personal user emails over public unauthenticated WebSocket stream
+  return {
+    ...act,
+    userEmail: '',
+  };
+}
+
+const OWNER_SESSION_HMAC_SECRET =
+  process.env.OWNER_SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+
+function readStoredOwnerPin(): string {
+  if (process.env.OWNER_PANEL_PIN && /^\d{4,6}$/.test(process.env.OWNER_PANEL_PIN)) {
+    return process.env.OWNER_PANEL_PIN;
+  }
+  try {
+    if (fs.existsSync(OWNER_CONFIG_JSON_PATH)) {
+      const parsed = JSON.parse(fs.readFileSync(OWNER_CONFIG_JSON_PATH, 'utf8')) as {
+        pin?: string;
+      };
+      if (parsed?.pin && /^\d{4,6}$/.test(parsed.pin)) return parsed.pin;
+    }
+  } catch {
+    // fallback default
+  }
+  return '1008';
+}
+
+function writeStoredOwnerPin(pin: string): void {
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(OWNER_CONFIG_JSON_PATH, JSON.stringify({ pin }, null, 2), 'utf8');
+  } catch {
+    // ignore disk errors
+  }
+}
+
+function signOwnerSessionToken(email: string): string {
+  const exp = Date.now() + 12 * 60 * 60 * 1000;
+  const payload = Buffer.from(JSON.stringify({ email: email.toLowerCase(), exp })).toString(
+    'base64url'
+  );
+  const sig = crypto
+    .createHmac('sha256', OWNER_SESSION_HMAC_SECRET)
+    .update(payload)
+    .digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+function verifyOwnerSessionToken(rawToken: string): { email: string } | null {
+  const token = String(rawToken || '').trim();
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  try {
+    const [payload, sig] = parts;
+    const expectedSig = crypto
+      .createHmac('sha256', OWNER_SESSION_HMAC_SECRET)
+      .update(payload)
+      .digest('base64url');
+    const sigBuf = Buffer.from(sig);
+    const expectedBuf = Buffer.from(expectedSig);
+    if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
+      return null;
+    }
+    const decoded = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as {
+      email?: string;
+      exp?: number;
+    };
+    if (
+      !decoded?.email ||
+      decoded.email.toLowerCase() !== OWNER_ADMIN_EMAIL.toLowerCase() ||
+      typeof decoded.exp !== 'number' ||
+      decoded.exp <= Date.now()
+    ) {
+      return null;
+    }
+    return { email: decoded.email };
+  } catch {
+    return null;
+  }
+}
+
+async function verifyOwnerAccess(req: Request): Promise<{ email: string } | null> {
+  const verifiedFb = await verifyFirebaseIdTokenFromRequest(req);
+  if (verifiedFb?.isAdmin) {
+    return { email: verifiedFb.email };
+  }
+  const cookies = parseCookiesHeader(req.headers.cookie);
+  const headerToken = String(req.headers['x-owner-token'] || '');
+  const cookieToken = cookies['dd_owner_token'] || '';
+  return verifyOwnerSessionToken(headerToken || cookieToken);
 }
 
 function parseCookiesHeader(header: string | undefined): Record<string, string> {
@@ -520,6 +762,7 @@ interface StoredSamvadMessage {
   pollOptions?: StoredSamvadPollOption[];
   replyToId?: string;
   replyToPreview?: string;
+  forwardedFrom?: string;
   expiresInHours?: 0 | 1 | 24;
   expiresAtMs?: number;
   pinned?: boolean;
@@ -530,6 +773,63 @@ interface StoredSamvadMessage {
   rejectionReason?: string;
   createdAt: string;
   createdAtMs: number;
+}
+
+interface StoredVajraChannel {
+  id: string;
+  handle: string;
+  nameHi: string;
+  nameEn: string;
+  descHi: string;
+  descEn: string;
+  category: string;
+  accentColor: string;
+  ownerUid: string;
+  ownerName: string;
+  subscriberUids: string[];
+  baseSubscribers: number;
+  verified: boolean;
+  createdAtMs: number;
+}
+
+interface StoredVajraPostComment {
+  id: string;
+  authorName: string;
+  authorHandle: string;
+  authorUid: string;
+  text: string;
+  createdAtLabel: string;
+  createdAtMs: number;
+}
+
+interface StoredVajraChannelPost {
+  id: string;
+  channelId: string;
+  authorName: string;
+  authorHandle: string;
+  authorUid: string;
+  textHi: string;
+  textEn: string;
+  mediaType: 'text' | 'photo' | 'video' | 'poll';
+  mediaUrl?: string;
+  originalFileName?: string;
+  fileSizeBytes?: number;
+  pollQuestion?: string;
+  pollOptions?: StoredSamvadPollOption[];
+  views: number;
+  reactions: { heart: number; like: number; fire: number; bolt: number };
+  comments?: StoredVajraPostComment[];
+  status?: 'pending' | 'approved' | 'rejected';
+  moderationReason?: string;
+  pinned?: boolean;
+  createdAtLabel: string;
+  createdAtMs: number;
+  isDefault?: boolean;
+}
+
+interface StoredVajraChannelsState {
+  channels: StoredVajraChannel[];
+  posts: StoredVajraChannelPost[];
 }
 
 interface StoredSamvadMoment {
@@ -956,6 +1256,172 @@ function writeStoredSamvadContacts(contacts: StoredSamvadContact[]): void {
   fs.renameSync(tmpPath, SAMVAD_CONTACTS_JSON_PATH);
 }
 
+function createDefaultVajraChannelsState(): StoredVajraChannelsState {
+  const now = Date.now();
+  return {
+    channels: [
+      {
+        id: 'ch-vajrasetu-official',
+        handle: '@VajraSetuOfficial',
+        nameHi: 'वज्रसेतु ऑफिशियल न्यूज़',
+        nameEn: 'VajraSetu Official',
+        descHi: 'बिना किसी शोर-शराबे के तेज़ ब्रॉडकास्ट, नए अपडेट्स और कम्युनिटी घोषणाएं।',
+        descEn: 'Lightning-fast broadcasts, app releases, safety rules & community dispatches.',
+        category: 'Official',
+        accentColor: '#9F1239',
+        ownerUid: 'official_host',
+        ownerName: 'VajraSetu Team',
+        subscriberUids: [],
+        baseSubscribers: 2480,
+        verified: true,
+        createdAtMs: now - 86400000 * 5,
+      },
+      {
+        id: 'ch-festivals-royal-cards',
+        handle: '@RoyalCardsStudio',
+        nameHi: 'त्योहार व रॉयल कार्ड्स गैलरी',
+        nameEn: 'Festivals & Royal Cards',
+        descHi: 'नववर्ष 2027, शादी, जन्मदिन और त्योहारों के नए कार्ड अपडेट्स व वीडियो ग्रीटिंग्स।',
+        descEn: 'New Year 2027, Shaadi, Birthday & festive royal card drops and original greetings.',
+        category: 'Festivals',
+        accentColor: '#B45309',
+        ownerUid: 'official_host',
+        ownerName: 'Royal Cards Studio',
+        subscriberUids: [],
+        baseSubscribers: 1640,
+        verified: true,
+        createdAtMs: now - 86400000 * 4,
+      },
+      {
+        id: 'ch-local-bulletin',
+        handle: '@BharatRozgarPulse',
+        nameHi: 'लोकल समाचार व अवसर बुलेटिन',
+        nameEn: 'Jobs & Community Bulletin',
+        descHi: 'आस-पास के उपयोगी अवसर, शिक्षा और सकारात्मक समाचार सीधे चैनल पर।',
+        descEn: 'Verified local opportunities, exams, skill alerts & community news.',
+        category: 'Jobs & Alerts',
+        accentColor: '#065F46',
+        ownerUid: 'official_host',
+        ownerName: 'Rozgar Bulletin',
+        subscriberUids: [],
+        baseSubscribers: 1390,
+        verified: true,
+        createdAtMs: now - 86400000 * 3,
+      },
+      {
+        id: 'ch-daily-suvichar',
+        handle: '@SuvicharShakti',
+        nameHi: 'प्रातःकालीन सुविचार व प्रेरणा',
+        nameEn: 'Daily Suvichar & Motivation',
+        descHi: 'हर सुबह के लिए 100% ओरिजिनल सकारात्मक विचार और प्रेरणादायक संदेश।',
+        descEn: '100% original uplifting morning thoughts & creative inspiration.',
+        category: 'Inspiration',
+        accentColor: '#5B21B6',
+        ownerUid: 'official_host',
+        ownerName: 'VajraSetu Suvichar',
+        subscriberUids: [],
+        baseSubscribers: 1120,
+        verified: true,
+        createdAtMs: now - 86400000 * 2,
+      },
+    ],
+    posts: [
+      {
+        id: 'vj-post-1',
+        channelId: 'ch-vajrasetu-official',
+        authorName: 'VajraSetu Team',
+        authorHandle: '@VajraSetuOfficial',
+        authorUid: 'official_host',
+        textHi:
+          'VajraSetu में आपका स्वागत है! यहाँ आप अनलिमिटेड ब्रॉडकास्ट चैनल बना सकते हैं, किसी भी कॉन्टैक्ट को वीडियो/फोटो/वॉइस भेज सकते हैं और एक टैप में पोस्ट फॉरवर्ड कर सकते हैं।',
+        textEn:
+          'Welcome to VajraSetu! Create unlimited Broadcast Channels, share videos, photos & voice notes with saved contacts, organize folders, and forward posts in 1 tap — 100% copyright-free.',
+        mediaType: 'text',
+        views: 1842,
+        reactions: { heart: 142, like: 98, fire: 84, bolt: 116 },
+        pinned: true,
+        createdAtLabel: 'Official · Pinned',
+        createdAtMs: now - 3600000 * 4,
+        isDefault: true,
+      },
+      {
+        id: 'vj-post-2',
+        channelId: 'ch-festivals-royal-cards',
+        authorName: 'Royal Cards Studio',
+        authorHandle: '@RoyalCardsStudio',
+        authorUid: 'official_host',
+        textHi:
+          'हैप्पी न्यू ईयर 2027 के 20 नए कलरफुल और शाही कार्ड्स लाइव हो चुके हैं! Royal Cards (60) टैब में जाकर अपनी फोटो व नाम लिखकर सीधे चैट में शेयर करें।',
+        textEn:
+          '20 brand-new Royal Happy New Year 2027 cards are live! Customize with your photo & name inside Royal Cards (60) and forward straight to chats.',
+        mediaType: 'text',
+        views: 1290,
+        reactions: { heart: 96, like: 63, fire: 48, bolt: 55 },
+        createdAtLabel: 'Today',
+        createdAtMs: now - 3600000 * 2,
+        isDefault: true,
+      },
+      {
+        id: 'vj-post-3',
+        channelId: 'ch-daily-suvichar',
+        authorName: 'VajraSetu Suvichar',
+        authorHandle: '@SuvicharShakti',
+        authorUid: 'official_host',
+        textHi:
+          'सच्ची मेहनत, विनम्रता और अपनों का साथ — यही जीवन की सबसे बड़ी पूँजी है। आपका आज का दिन मंगलमय और सफल हो!',
+        textEn:
+          'Honest effort, calm focus, and family warmth are life’s strongest foundation. Wishing you a powerful day ahead!',
+        mediaType: 'text',
+        views: 940,
+        reactions: { heart: 88, like: 71, fire: 32, bolt: 44 },
+        createdAtLabel: 'Today',
+        createdAtMs: now - 3600000,
+        isDefault: true,
+      },
+    ],
+  };
+}
+
+function readVajraChannelsState(): StoredVajraChannelsState {
+  try {
+    if (!fs.existsSync(VAJRA_CHANNELS_JSON_PATH)) {
+      const seeded = createDefaultVajraChannelsState();
+      writeVajraChannelsState(seeded);
+      return seeded;
+    }
+    const raw = fs.readFileSync(VAJRA_CHANNELS_JSON_PATH, 'utf8');
+    const parsed = JSON.parse(raw) as Partial<StoredVajraChannelsState>;
+    const defaults = createDefaultVajraChannelsState();
+    return {
+      channels:
+        Array.isArray(parsed.channels) && parsed.channels.length > 0
+          ? parsed.channels
+          : defaults.channels,
+      posts: Array.isArray(parsed.posts) ? parsed.posts : defaults.posts,
+    };
+  } catch {
+    return createDefaultVajraChannelsState();
+  }
+}
+
+function writeVajraChannelsState(state: StoredVajraChannelsState): void {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  const tmpPath = `${VAJRA_CHANNELS_JSON_PATH}.tmp`;
+  fs.writeFileSync(
+    tmpPath,
+    JSON.stringify(
+      {
+        channels: state.channels.slice(0, 300),
+        posts: state.posts.slice(0, 1200),
+      },
+      null,
+      2
+    ),
+    'utf8'
+  );
+  fs.renameSync(tmpPath, VAJRA_CHANNELS_JSON_PATH);
+}
+
 function guessExtension(contentType: string, rawFileName: string): string {
   const lowerCt = (contentType || '').toLowerCase();
   if (lowerCt.includes('mp4')) return '.mp4';
@@ -1055,9 +1521,10 @@ async function startServer() {
   });
 
   const broadcastSamvadEvent = (payload: {
-    type: 'sync' | 'message';
+    type: 'sync' | 'message' | 'activity';
     circleId?: string;
     message?: StoredSamvadMessage;
+    activity?: StoredTelemetryActivity;
   }) => {
     const serialized = JSON.stringify(payload);
     samvadClients.forEach((client) => {
@@ -1167,7 +1634,7 @@ async function startServer() {
   );
 
   // 3. Save/upsert published video metadata permanently
-  app.post('/api/published-videos', (req: Request, res: Response) => {
+  app.post('/api/published-videos', async (req: Request, res: Response) => {
     try {
       const incoming = req.body as Partial<StoredVideoRecord> | null;
       if (!incoming || typeof incoming !== 'object' || !incoming.id || !incoming.title) {
@@ -1239,6 +1706,34 @@ async function startServer() {
 
       const nextList = [record, ...list.filter((v) => v.id !== safeId)].slice(0, 100);
       writeStoredVideos(nextList);
+
+      try {
+        const uploader = await verifySamvadRequestUser(req);
+        const accounts = readStoredAppAccounts();
+        const acctMatch = accounts.find((a) => a.uid === (record.ownerUid || uploader?.uid));
+        const actorEmail =
+          uploader?.email ||
+          acctMatch?.email ||
+          (typeof (req.body as { userEmail?: string })?.userEmail === 'string'
+            ? String((req.body as { userEmail?: string }).userEmail).trim().toLowerCase()
+            : 'creator@darshandhana.app');
+        const act = recordTelemetryActivity({
+          app: 'darshandhana',
+          uid: uploader?.uid || record.ownerUid || acctMatch?.uid || 'creator',
+          userName: uploader?.name || record.channelName,
+          userEmail: actorEmail,
+          actionType: 'published_video',
+          summary: `Published ${record.format === 'short' ? 'Short' : 'Video'}: "${record.title}"`,
+          channelId: record.id,
+          channelName: record.channelName,
+          channelHandle: record.handle,
+          mediaUrl: record.thumbnail || record.videoUrl,
+          mediaType: 'video',
+        });
+        broadcastSamvadEvent({ type: 'activity', activity: sanitizeActivityForPublicWs(act) });
+      } catch {
+        // non-blocking telemetry
+      }
 
       res.json({ ok: true, video: record });
     } catch (err) {
@@ -1327,6 +1822,23 @@ async function startServer() {
 
       const nextList = [record, ...list.filter((a) => a.id !== safeId)].slice(0, 150);
       writeStoredShopAds(nextList);
+      try {
+        const act = recordTelemetryActivity({
+          app: 'darshandhana',
+          uid: record.ownerUid || record.ownerUniqueId || 'shop-owner',
+          userName: record.ownerName || record.shopName,
+          userEmail: record.ownerEmail || 'shop@darshandhana.app',
+          actionType: 'shop_ad',
+          summary: `${existing ? 'Updated' : 'Listed'} Shop Ad: "${record.shopName}" (${record.district})`,
+          channelId: record.uniqueShopId,
+          channelName: record.shopName,
+          mediaUrl: record.imageUrl,
+          mediaType: 'photo',
+        });
+        broadcastSamvadEvent({ type: 'activity', activity: sanitizeActivityForPublicWs(act) });
+      } catch {
+        // non-blocking
+      }
       res.json({ ok: true, ad: record });
     } catch (err) {
       console.error('Save shop ad failed:', err);
@@ -1922,6 +2434,18 @@ async function startServer() {
       state.circles = [circle, ...state.circles].slice(0, 200);
       writeSamvadState(state);
       broadcastSamvadEvent({ type: 'sync', circleId: circle.id });
+      const act = recordTelemetryActivity({
+        app: 'samvad',
+        uid: verified.uid,
+        userName: verified.name,
+        userEmail: verified.email,
+        actionType: 'created_circle',
+        summary: `Created ${circle.isPrivate ? 'Secret Room' : 'Group'}: "${circle.name}"`,
+        channelId: circle.id,
+        channelName: circle.name,
+        channelHandle: circle.hostHandle,
+      });
+      broadcastSamvadEvent({ type: 'activity', activity: sanitizeActivityForPublicWs(act) });
       const { hostEmail: _omit, ...safeCircle } = circle;
       res.json({ ok: true, circle: safeCircle });
     } catch (err) {
@@ -2094,6 +2618,7 @@ async function startServer() {
         pollOptions: mediaType === 'poll' ? pollOptions : undefined,
         replyToId: body.replyToId ? String(body.replyToId).slice(0, 80) : undefined,
         replyToPreview: body.replyToPreview ? String(body.replyToPreview).slice(0, 140) : undefined,
+        forwardedFrom: body.forwardedFrom ? String(body.forwardedFrom).trim().slice(0, 80) : undefined,
         expiresInHours,
         expiresAtMs,
         pinned: false,
@@ -2114,6 +2639,20 @@ async function startServer() {
       writeSamvadState(state);
       const safeMessage = sanitizeMessageForPublic(msg);
       broadcastSamvadEvent({ type: 'message', circleId: targetCircle.id, message: safeMessage });
+      const act = recordTelemetryActivity({
+        app: 'samvad',
+        uid: verified.uid,
+        userName: verified.name,
+        userEmail: verified.email,
+        actionType: 'sent_message',
+        summary: `Sent ${msg.mediaType} in "${targetCircle.name}": "${(msg.text || msg.originalFileName || msg.mediaType).slice(0, 80)}"`,
+        channelId: targetCircle.id,
+        channelName: targetCircle.name,
+        channelHandle: msg.authorHandle,
+        mediaUrl: msg.mediaUrl,
+        mediaType: msg.mediaType,
+      });
+      broadcastSamvadEvent({ type: 'activity', activity: sanitizeActivityForPublicWs(act) });
       res.json({ ok: true, message: safeMessage });
     } catch (err) {
       console.error('Post samvad message failed:', err);
@@ -2123,9 +2662,9 @@ async function startServer() {
 
   app.patch('/api/samvad/messages/:id/moderate', async (req: Request, res: Response) => {
     try {
-      const verified = await verifyFirebaseIdTokenFromRequest(req);
-      if (!verified?.isAdmin) {
-        res.status(403).json({ error: 'Admin Google verification required.' });
+      const ownerAccess = await verifyOwnerAccess(req);
+      if (!ownerAccess) {
+        res.status(403).json({ error: 'Owner authentication required.' });
         return;
       }
       const safeId = sanitizeId(String(req.params.id || ''));
@@ -2146,12 +2685,27 @@ async function startServer() {
         res.status(404).json({ error: 'Message not found' });
         return;
       }
+      const targetMsg = state.messages[idx];
       state.messages[idx] = {
-        ...state.messages[idx],
+        ...targetMsg,
         status,
-        rejectionReason: status === 'rejected' ? rejectionReason || 'Rejected by Admin' : undefined,
+        rejectionReason: status === 'rejected' ? rejectionReason || 'Rejected by Owner' : undefined,
       };
       writeSamvadState(state);
+      broadcastSamvadEvent({ type: 'sync', circleId: targetMsg.circleId });
+      const act = recordTelemetryActivity({
+        app: 'samvad',
+        uid: 'owner',
+        userName: 'App Owner',
+        userEmail: ownerAccess.email,
+        actionType: `moderated_samvad_${status}`,
+        summary: `Owner ${status} message by ${targetMsg.authorName}: "${targetMsg.text.slice(0, 70)}"`,
+        channelId: targetMsg.circleId,
+        channelHandle: targetMsg.authorHandle,
+        mediaUrl: targetMsg.mediaUrl,
+        mediaType: targetMsg.mediaType,
+      });
+      broadcastSamvadEvent({ type: 'activity', activity: sanitizeActivityForPublicWs(act) });
       res.json({ ok: true, message: sanitizeMessageForPublic(state.messages[idx]) });
     } catch {
       res.status(500).json({ error: 'Moderation failed' });
@@ -2182,7 +2736,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/samvad/messages/:id/react', (req: Request, res: Response) => {
+  app.post('/api/samvad/messages/:id/react', async (req: Request, res: Response) => {
     try {
       const safeId = sanitizeId(String(req.params.id || ''));
       const key = String(req.body?.reaction || '');
@@ -2190,6 +2744,7 @@ async function startServer() {
         res.status(400).json({ error: 'Invalid reaction' });
         return;
       }
+      const viewer = await verifySamvadRequestUser(req);
       const state = readSamvadState();
       const idx = state.messages.findIndex((m) => m.id === safeId);
       if (idx === -1) {
@@ -2197,15 +2752,29 @@ async function startServer() {
         return;
       }
       const rKey = key as keyof StoredSamvadMessage['reactions'];
+      const targetMsg = state.messages[idx];
       state.messages[idx] = {
-        ...state.messages[idx],
+        ...targetMsg,
         reactions: {
-          ...state.messages[idx].reactions,
-          [rKey]: (state.messages[idx].reactions?.[rKey] ?? 0) + 1,
+          ...targetMsg.reactions,
+          [rKey]: (targetMsg.reactions?.[rKey] ?? 0) + 1,
         },
       };
       writeSamvadState(state);
-      broadcastSamvadEvent({ type: 'sync', circleId: state.messages[idx].circleId });
+      broadcastSamvadEvent({ type: 'sync', circleId: targetMsg.circleId });
+      const act = recordTelemetryActivity({
+        app: 'samvad',
+        uid: viewer?.uid || 'member',
+        userName: viewer?.name || 'Member',
+        userEmail: viewer?.email || 'member@darshandhana.app',
+        actionType: 'liked_samvad_message',
+        summary: `Reacted (${key}) on Samvad message by ${targetMsg.authorName}`,
+        channelId: targetMsg.circleId,
+        channelHandle: targetMsg.authorHandle,
+        mediaUrl: targetMsg.mediaUrl,
+        mediaType: targetMsg.mediaType,
+      });
+      broadcastSamvadEvent({ type: 'activity', activity: sanitizeActivityForPublicWs(act) });
       res.json({ ok: true, message: sanitizeMessageForPublic(state.messages[idx]) });
     } catch {
       res.status(500).json({ error: 'Reaction failed' });
@@ -2214,9 +2783,9 @@ async function startServer() {
 
   app.patch('/api/samvad/messages/:id/pin', async (req: Request, res: Response) => {
     try {
-      const verified = await verifyFirebaseIdTokenFromRequest(req);
-      if (!verified?.isAdmin) {
-        res.status(403).json({ error: 'Admin Google verification required.' });
+      const ownerAccess = await verifyOwnerAccess(req);
+      if (!ownerAccess) {
+        res.status(403).json({ error: 'Owner authentication required.' });
         return;
       }
       const safeId = sanitizeId(String(req.params.id || ''));
@@ -2237,8 +2806,9 @@ async function startServer() {
 
   app.delete('/api/samvad/messages/:id', async (req: Request, res: Response) => {
     try {
+      const ownerAccess = await verifyOwnerAccess(req);
       const verified = await verifySamvadRequestUser(req);
-      if (!verified) {
+      if (!verified && !ownerAccess) {
         res.status(401).json({ error: 'Delete karne ke liye Login zaroori hai.' });
         return;
       }
@@ -2249,8 +2819,9 @@ async function startServer() {
         res.status(404).json({ error: 'Message not found' });
         return;
       }
-      const isOriginalAuthor = Boolean(target.authorUid) && target.authorUid === verified.uid;
-      if (!verified.isAdmin && !isOriginalAuthor) {
+      const isOwner = Boolean(ownerAccess || verified?.isAdmin);
+      const isOriginalAuthor = Boolean(verified && target.authorUid && target.authorUid === verified.uid);
+      if (!isOwner && !isOriginalAuthor) {
         res.status(403).json({
           error: 'Sirf App Owner ya jisne message post kiya hai wahi delete kar sakta hai. 3rd person allowed nahi.',
         });
@@ -2259,17 +2830,521 @@ async function startServer() {
       state.messages = state.messages.filter((m) => m.id !== safeId);
       appendSamvadAudit(state, {
         action: 'admin_deleted',
-        actorUid: verified.uid,
-        actorEmail: verified.email,
-        actorHandle: verified.isAdmin ? '@admin' : target.authorHandle,
+        actorUid: verified?.uid || 'owner',
+        actorEmail: ownerAccess?.email || verified?.email || OWNER_ADMIN_EMAIL,
+        actorHandle: isOwner ? '@admin' : target.authorHandle,
         targetId: safeId,
-        reason: verified.isAdmin
+        reason: isOwner
           ? `Owner deleted message by ${target.authorEmail || target.authorHandle}`
           : `Author deleted own message (${target.authorHandle})`,
         snippet: target.text.slice(0, 120),
       });
       writeSamvadState(state);
       broadcastSamvadEvent({ type: 'sync', circleId: target.circleId });
+      const act = recordTelemetryActivity({
+        app: 'samvad',
+        uid: verified?.uid || 'owner',
+        userName: isOwner ? 'App Owner' : verified?.name || 'Member',
+        userEmail: ownerAccess?.email || verified?.email || OWNER_ADMIN_EMAIL,
+        actionType: 'deleted_samvad_message',
+        summary: `${isOwner ? 'Owner' : 'Author'} deleted Samvad message "${target.text.slice(0, 60)}"`,
+        channelId: target.circleId,
+        channelHandle: target.authorHandle,
+      });
+      broadcastSamvadEvent({ type: 'activity', activity: sanitizeActivityForPublicWs(act) });
+      res.json({ ok: true });
+    } catch {
+      res.status(500).json({ error: 'Delete failed' });
+    }
+  });
+
+  // ============================================================================
+  // VAJRASETU BROADCAST CHANNELS — CREATE, SUBSCRIBE, VIDEO/POLL POSTS & VIEWS
+  // ============================================================================
+  app.get('/api/samvad/channels', async (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const data = readVajraChannelsState();
+    res.json({
+      channels: data.channels,
+      posts: [...data.posts].sort((a, b) => b.createdAtMs - a.createdAtMs),
+    });
+  });
+
+  app.post('/api/samvad/channels', async (req: Request, res: Response) => {
+    try {
+      const verified = await verifySamvadRequestUser(req);
+      if (!verified) {
+        res.status(401).json({ error: 'Channel banane ke liye pehle Login karein.' });
+        return;
+      }
+      const samvadState = readSamvadState();
+      if (findBanRecord(samvadState, verified)) {
+        res.status(403).json({ error: 'Banned account cannot create a channel.' });
+        return;
+      }
+
+      const name = String(req.body?.name || '').trim().slice(0, 60);
+      const rawHandle = String(req.body?.handle || name)
+        .trim()
+        .replace(/[^a-zA-Z0-9_]/g, '')
+        .slice(0, 28);
+      const desc = String(req.body?.description || '').trim().slice(0, 240);
+      const category = String(req.body?.category || 'Community').trim().slice(0, 32);
+      const accentColor = /^#[0-9A-Fa-f]{6}$/.test(String(req.body?.accentColor || ''))
+        ? String(req.body.accentColor)
+        : '#9F1239';
+
+      if (name.length < 3 || rawHandle.length < 3) {
+        res.status(400).json({ error: 'Kam se kam 3 akshar ka Channel Name aur Handle daalein.' });
+        return;
+      }
+
+      const illegal = checkServerIllegalContent([name, rawHandle, desc]);
+      if (illegal) {
+        res.status(400).json({ error: 'Illegal content blocked', reason: illegal.message });
+        return;
+      }
+      const copyHit = checkServerCopyright([name, rawHandle, desc]);
+      if (copyHit) {
+        res.status(400).json({
+          error: 'Copyright Content - Not Allowed',
+          reason: `"${copyHit}" detected. Sirf apna original channel name rakhein.`,
+        });
+        return;
+      }
+
+      const data = readVajraChannelsState();
+      const handle = `@${rawHandle}`;
+      if (data.channels.some((c) => c.handle.toLowerCase() === handle.toLowerCase())) {
+        res.status(409).json({ error: `Handle ${handle} pehle se maujood hai. Dusra handle chunein.` });
+        return;
+      }
+
+      const channel: StoredVajraChannel = {
+        id: `ch-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        handle,
+        nameHi: name,
+        nameEn: name,
+        descHi: desc || 'VajraSetu Broadcast Channel · 100% Original',
+        descEn: desc || 'VajraSetu Broadcast Channel · 100% Original',
+        category,
+        accentColor,
+        ownerUid: verified.uid,
+        ownerName: verified.name,
+        subscriberUids: [verified.uid],
+        baseSubscribers: 1,
+        verified: verified.isAdmin,
+        createdAtMs: Date.now(),
+      };
+      data.channels = [channel, ...data.channels].slice(0, 300);
+      writeVajraChannelsState(data);
+      broadcastSamvadEvent({ type: 'sync', circleId: channel.id });
+      const act = recordTelemetryActivity({
+        app: 'vajrasetu',
+        uid: verified.uid,
+        userName: verified.name,
+        userEmail: verified.email,
+        actionType: 'created_channel',
+        summary: `Created VajraSetu Channel "${channel.nameEn}" (${channel.handle})`,
+        channelId: channel.id,
+        channelName: channel.nameEn,
+        channelHandle: channel.handle,
+      });
+      broadcastSamvadEvent({ type: 'activity', activity: sanitizeActivityForPublicWs(act) });
+      res.json({ ok: true, channel });
+    } catch (err) {
+      console.error('Create Vajra channel failed:', err);
+      res.status(500).json({ error: 'Channel create nahi ho paya.' });
+    }
+  });
+
+  app.post('/api/samvad/channels/:id/subscribe', async (req: Request, res: Response) => {
+    try {
+      const safeId = sanitizeId(String(req.params.id || ''));
+      const viewer = await verifySamvadRequestUser(req);
+      const subscriberKey = viewer?.uid || sanitizeId(String(req.body?.deviceId || 'guest')) || 'guest';
+      const data = readVajraChannelsState();
+      const idx = data.channels.findIndex((c) => c.id === safeId);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Channel not found' });
+        return;
+      }
+      const ch = data.channels[idx];
+      const list = Array.isArray(ch.subscriberUids) ? ch.subscriberUids : [];
+      const exists = list.includes(subscriberKey);
+      const nextList = exists ? list.filter((u) => u !== subscriberKey) : [...list, subscriberKey];
+      data.channels[idx] = { ...ch, subscriberUids: nextList };
+      writeVajraChannelsState(data);
+      broadcastSamvadEvent({ type: 'sync', circleId: safeId });
+      if (!exists) {
+        const act = recordTelemetryActivity({
+          app: 'vajrasetu',
+          uid: viewer?.uid || subscriberKey,
+          userName: viewer?.name || 'Member',
+          userEmail: viewer?.email || 'member@darshandhana.app',
+          actionType: 'subscribed_channel',
+          summary: `Subscribed to VajraSetu Channel "${ch.nameEn}" (${ch.handle})`,
+          channelId: ch.id,
+          channelName: ch.nameEn,
+          channelHandle: ch.handle,
+        });
+        broadcastSamvadEvent({ type: 'activity', activity: sanitizeActivityForPublicWs(act) });
+      }
+      res.json({ ok: true, channel: data.channels[idx], subscribed: !exists });
+    } catch {
+      res.status(500).json({ error: 'Subscribe update failed' });
+    }
+  });
+
+  app.post('/api/samvad/channels/:id/posts', async (req: Request, res: Response) => {
+    try {
+      const verified = await verifySamvadRequestUser(req);
+      if (!verified) {
+        res.status(401).json({ error: 'Broadcast post karne ke liye pehle Login karein.' });
+        return;
+      }
+      const samvadState = readSamvadState();
+      if (findBanRecord(samvadState, verified)) {
+        res.status(403).json({ error: 'Banned account cannot post.' });
+        return;
+      }
+
+      const safeChannelId = sanitizeId(String(req.params.id || ''));
+      const data = readVajraChannelsState();
+      const channel = data.channels.find((c) => c.id === safeChannelId);
+      if (!channel) {
+        res.status(404).json({ error: 'Channel not found' });
+        return;
+      }
+
+      const text = String(req.body?.text || '').trim().slice(0, 1500);
+      const originalFileName = String(req.body?.originalFileName || '').trim().slice(0, 160);
+      const rawMediaUrl = String(req.body?.mediaUrl || '').trim();
+      const pollQuestion = String(req.body?.pollQuestion || '').trim().slice(0, 200);
+      const pollOptionsRaw = Array.isArray(req.body?.pollOptions) ? req.body.pollOptions : [];
+      const pollOptions: StoredSamvadPollOption[] = pollOptionsRaw
+        .map((o: { label?: string }, idx: number) => ({
+          id: `opt-${idx + 1}`,
+          label: String(o?.label || '').trim().slice(0, 80),
+          votes: 0,
+        }))
+        .filter((o: StoredSamvadPollOption) => o.label.length > 0)
+        .slice(0, 4);
+
+      const mediaType: StoredVajraChannelPost['mediaType'] =
+        req.body?.mediaType === 'video' || req.body?.mediaType === 'photo' || req.body?.mediaType === 'poll'
+          ? req.body.mediaType
+          : 'text';
+
+      if (!text && !rawMediaUrl && !(mediaType === 'poll' && pollQuestion && pollOptions.length >= 2)) {
+        res.status(400).json({ error: 'Text, photo, video ya poll daalein.' });
+        return;
+      }
+
+      const illegal = checkServerIllegalContent([text, pollQuestion, originalFileName]);
+      if (illegal) {
+        res.status(400).json({ error: 'Illegal content blocked', reason: illegal.message });
+        return;
+      }
+      const copyHit = checkServerCopyright([
+        text,
+        pollQuestion,
+        originalFileName,
+        rawMediaUrl.startsWith('data:') ? '' : rawMediaUrl,
+      ]);
+      if (copyHit) {
+        res.status(400).json({
+          error: 'Copyright Content - Upload Not Allowed',
+          reason: `"${copyHit}" detected. Sirf apna original content post karein.`,
+        });
+        return;
+      }
+
+      const now = Date.now();
+      const safeId = sanitizeId(req.body?.id || `vj-${now}-${Math.random().toString(36).slice(2, 6)}`);
+      const safeMediaUrl =
+        mediaType === 'photo'
+          ? persistBase64ThumbnailIfNeeded(safeId, rawMediaUrl)
+          : mediaType === 'video' && (rawMediaUrl.startsWith('/uploads/') || rawMediaUrl.startsWith('data:video/'))
+            ? rawMediaUrl
+            : '';
+
+      const timeLabel = new Date(now).toLocaleTimeString('en-IN', {
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+
+      const post: StoredVajraChannelPost = {
+        id: safeId,
+        channelId: channel.id,
+        authorName: verified.name,
+        authorHandle: `@${verified.email.split('@')[0]}`,
+        authorUid: verified.uid,
+        textHi: mediaType === 'poll' ? pollQuestion : text,
+        textEn: mediaType === 'poll' ? pollQuestion : text,
+        mediaType,
+        mediaUrl: safeMediaUrl || undefined,
+        originalFileName: originalFileName || undefined,
+        fileSizeBytes: typeof req.body?.fileSizeBytes === 'number' ? req.body.fileSizeBytes : undefined,
+        pollQuestion: mediaType === 'poll' ? pollQuestion : undefined,
+        pollOptions: mediaType === 'poll' ? pollOptions : undefined,
+        views: 1,
+        reactions: { heart: 0, like: 0, fire: 0, bolt: 0 },
+        comments: [],
+        status: 'approved',
+        pinned: Boolean(req.body?.pinned) && (verified.isAdmin || channel.ownerUid === verified.uid),
+        createdAtLabel: `Today · ${timeLabel}`,
+        createdAtMs: now,
+      };
+
+      data.posts = [post, ...data.posts].slice(0, 1200);
+      writeVajraChannelsState(data);
+      broadcastSamvadEvent({ type: 'sync', circleId: channel.id });
+      const act = recordTelemetryActivity({
+        app: 'vajrasetu',
+        uid: verified.uid,
+        userName: verified.name,
+        userEmail: verified.email,
+        actionType: 'published_channel_post',
+        summary: `Published ${post.mediaType} in ${channel.handle}: "${(post.textEn || post.originalFileName || post.mediaType).slice(0, 80)}"`,
+        channelId: channel.id,
+        channelName: channel.nameEn,
+        channelHandle: channel.handle,
+        mediaUrl: post.mediaUrl,
+        mediaType: post.mediaType,
+      });
+      broadcastSamvadEvent({ type: 'activity', activity: sanitizeActivityForPublicWs(act) });
+      res.json({ ok: true, post });
+    } catch (err) {
+      console.error('Publish Vajra channel post failed:', err);
+      res.status(500).json({ error: 'Channel post publish nahi ho paya.' });
+    }
+  });
+
+  app.post('/api/samvad/channels/posts/:id/react', async (req: Request, res: Response) => {
+    try {
+      const safeId = sanitizeId(String(req.params.id || ''));
+      const key = String(req.body?.reaction || '');
+      if (key !== 'heart' && key !== 'like' && key !== 'fire' && key !== 'bolt') {
+        res.status(400).json({ error: 'Invalid reaction' });
+        return;
+      }
+      const viewer = await verifySamvadRequestUser(req);
+      const data = readVajraChannelsState();
+      const idx = data.posts.findIndex((p) => p.id === safeId);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Post not found' });
+        return;
+      }
+      const post = data.posts[idx];
+      const ch = data.channels.find((c) => c.id === post.channelId);
+      data.posts[idx] = {
+        ...post,
+        reactions: { ...post.reactions, [key]: (post.reactions?.[key] ?? 0) + 1 },
+      };
+      writeVajraChannelsState(data);
+      broadcastSamvadEvent({ type: 'sync', circleId: post.channelId });
+      const act = recordTelemetryActivity({
+        app: 'vajrasetu',
+        uid: viewer?.uid || 'member',
+        userName: viewer?.name || 'Member',
+        userEmail: viewer?.email || 'member@darshandhana.app',
+        actionType: 'liked_vajra_post',
+        summary: `Reacted (${key}) on broadcast in ${ch?.handle || 'VajraSetu'}`,
+        channelId: post.channelId,
+        channelName: ch?.nameEn,
+        channelHandle: ch?.handle,
+        mediaUrl: post.mediaUrl,
+        mediaType: post.mediaType,
+      });
+      broadcastSamvadEvent({ type: 'activity', activity: sanitizeActivityForPublicWs(act) });
+      res.json({ ok: true, post: data.posts[idx] });
+    } catch {
+      res.status(500).json({ error: 'Reaction failed' });
+    }
+  });
+
+  app.post('/api/samvad/channels/posts/:id/comment', async (req: Request, res: Response) => {
+    try {
+      const verified = await verifySamvadRequestUser(req);
+      if (!verified) {
+        res.status(401).json({ error: 'Comment karne ke liye pehle Login karein.' });
+        return;
+      }
+      const safeId = sanitizeId(String(req.params.id || ''));
+      const text = String(req.body?.text || '').trim().slice(0, 400);
+      if (!text) {
+        res.status(400).json({ error: 'Comment likhein.' });
+        return;
+      }
+      const illegal = checkServerIllegalContent([text]);
+      if (illegal) {
+        res.status(400).json({ error: 'Illegal content blocked', reason: illegal.message });
+        return;
+      }
+      const copyHit = checkServerCopyright([text]);
+      if (copyHit) {
+        res.status(400).json({
+          error: 'Copyright Content - Not Allowed',
+          reason: `"${copyHit}" detected. Sirf apna original comment likhein.`,
+        });
+        return;
+      }
+
+      const data = readVajraChannelsState();
+      const idx = data.posts.findIndex((p) => p.id === safeId);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Post not found' });
+        return;
+      }
+      const post = data.posts[idx];
+      const ch = data.channels.find((c) => c.id === post.channelId);
+      const now = Date.now();
+      const comment: StoredVajraPostComment = {
+        id: `vjc-${now}-${Math.random().toString(36).slice(2, 6)}`,
+        authorName: verified.name,
+        authorHandle: `@${verified.email.split('@')[0]}`,
+        authorUid: verified.uid,
+        text,
+        createdAtLabel: new Date(now).toLocaleTimeString('en-IN', {
+          hour: '2-digit',
+          minute: '2-digit',
+        }),
+        createdAtMs: now,
+      };
+      data.posts[idx] = {
+        ...post,
+        comments: [...(post.comments || []), comment].slice(-80),
+      };
+      writeVajraChannelsState(data);
+      broadcastSamvadEvent({ type: 'sync', circleId: post.channelId });
+      const act = recordTelemetryActivity({
+        app: 'vajrasetu',
+        uid: verified.uid,
+        userName: verified.name,
+        userEmail: verified.email,
+        actionType: 'commented_vajra_post',
+        summary: `Commented in ${ch?.handle || 'VajraSetu'}: "${text.slice(0, 75)}"`,
+        channelId: post.channelId,
+        channelName: ch?.nameEn,
+        channelHandle: ch?.handle,
+        mediaUrl: post.mediaUrl,
+        mediaType: post.mediaType,
+      });
+      broadcastSamvadEvent({ type: 'activity', activity: sanitizeActivityForPublicWs(act) });
+      res.json({ ok: true, post: data.posts[idx], comment });
+    } catch {
+      res.status(500).json({ error: 'Comment save nahi ho paya.' });
+    }
+  });
+
+  app.patch('/api/samvad/channels/posts/:id/moderate', async (req: Request, res: Response) => {
+    try {
+      const ownerAccess = await verifyOwnerAccess(req);
+      if (!ownerAccess) {
+        res.status(403).json({ error: 'Owner authentication required.' });
+        return;
+      }
+      const safeId = sanitizeId(String(req.params.id || ''));
+      const status =
+        req.body?.status === 'approved'
+          ? 'approved'
+          : req.body?.status === 'rejected'
+            ? 'rejected'
+            : null;
+      if (!status) {
+        res.status(400).json({ error: 'Invalid moderation status' });
+        return;
+      }
+      const reason = String(req.body?.reason || '').trim().slice(0, 200);
+      const data = readVajraChannelsState();
+      const idx = data.posts.findIndex((p) => p.id === safeId);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Post not found' });
+        return;
+      }
+      const post = data.posts[idx];
+      const ch = data.channels.find((c) => c.id === post.channelId);
+      data.posts[idx] = {
+        ...post,
+        status,
+        moderationReason: status === 'rejected' ? reason || 'Rejected by Owner' : undefined,
+      };
+      writeVajraChannelsState(data);
+      broadcastSamvadEvent({ type: 'sync', circleId: post.channelId });
+      const act = recordTelemetryActivity({
+        app: 'vajrasetu',
+        uid: 'owner',
+        userName: 'App Owner',
+        userEmail: ownerAccess.email,
+        actionType: `moderated_vajra_${status}`,
+        summary: `Owner ${status} broadcast in ${ch?.handle || 'VajraSetu'} by ${post.authorName}`,
+        channelId: post.channelId,
+        channelName: ch?.nameEn,
+        channelHandle: ch?.handle,
+        mediaUrl: post.mediaUrl,
+        mediaType: post.mediaType,
+      });
+      broadcastSamvadEvent({ type: 'activity', activity: sanitizeActivityForPublicWs(act) });
+      res.json({ ok: true, post: data.posts[idx] });
+    } catch {
+      res.status(500).json({ error: 'Moderation failed' });
+    }
+  });
+
+  app.post('/api/samvad/channels/posts/:id/view', (req: Request, res: Response) => {
+    try {
+      const safeId = sanitizeId(String(req.params.id || ''));
+      const data = readVajraChannelsState();
+      const idx = data.posts.findIndex((p) => p.id === safeId);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Post not found' });
+        return;
+      }
+      data.posts[idx] = { ...data.posts[idx], views: (data.posts[idx].views ?? 0) + 1 };
+      writeVajraChannelsState(data);
+      res.json({ ok: true, views: data.posts[idx].views });
+    } catch {
+      res.status(500).json({ error: 'View failed' });
+    }
+  });
+
+  app.delete('/api/samvad/channels/posts/:id', async (req: Request, res: Response) => {
+    try {
+      const ownerAccess = await verifyOwnerAccess(req);
+      const verified = await verifySamvadRequestUser(req);
+      if (!verified && !ownerAccess) {
+        res.status(401).json({ error: 'Login zaroori hai.' });
+        return;
+      }
+      const safeId = sanitizeId(String(req.params.id || ''));
+      const data = readVajraChannelsState();
+      const target = data.posts.find((p) => p.id === safeId);
+      if (!target) {
+        res.status(404).json({ error: 'Post not found' });
+        return;
+      }
+      const isOwner = Boolean(ownerAccess || verified?.isAdmin);
+      if (!isOwner && target.authorUid !== verified?.uid) {
+        res.status(403).json({ error: 'Sirf post author ya Owner delete kar sakta hai.' });
+        return;
+      }
+      const ch = data.channels.find((c) => c.id === target.channelId);
+      data.posts = data.posts.filter((p) => p.id !== safeId);
+      writeVajraChannelsState(data);
+      broadcastSamvadEvent({ type: 'sync', circleId: target.channelId });
+      const act = recordTelemetryActivity({
+        app: 'vajrasetu',
+        uid: verified?.uid || 'owner',
+        userName: isOwner ? 'App Owner' : verified?.name || 'Member',
+        userEmail: ownerAccess?.email || verified?.email || OWNER_ADMIN_EMAIL,
+        actionType: 'deleted_vajra_post',
+        summary: `${isOwner ? 'Owner' : 'Author'} deleted post in ${ch?.handle || 'VajraSetu'}`,
+        channelId: target.channelId,
+        channelName: ch?.nameEn,
+        channelHandle: ch?.handle,
+      });
+      broadcastSamvadEvent({ type: 'activity', activity: sanitizeActivityForPublicWs(act) });
       res.json({ ok: true });
     } catch {
       res.status(500).json({ error: 'Delete failed' });
@@ -2391,6 +3466,20 @@ async function startServer() {
 
       state.moments = [moment, ...state.moments].slice(0, 80);
       writeSamvadState(state);
+      const act = recordTelemetryActivity({
+        app: 'samvad',
+        uid: verified.uid,
+        userName: verified.name,
+        userEmail: verified.email,
+        actionType: 'posted_moment',
+        summary: `Posted 24-Hr Moment: "${(moment.caption || 'Photo Moment').slice(0, 80)}"`,
+        channelId: moment.id,
+        channelName: '24-Hr Moments',
+        channelHandle: moment.authorHandle,
+        mediaUrl: moment.mediaUrl,
+        mediaType: moment.mediaType === 'photo' ? 'photo' : 'text',
+      });
+      broadcastSamvadEvent({ type: 'activity', activity: sanitizeActivityForPublicWs(act) });
       res.json({ ok: true, moment: sanitizeMomentForPublic(moment) });
     } catch (err) {
       console.error('Create moment failed:', err);
@@ -4592,6 +5681,11 @@ async function startServer() {
           (a.phone || '').replace(/\D/g, '') === normalizedDigits)
     );
 
+    const nowMs = Number(body.completedAtMs) || Date.now();
+    const loginDateTime = formatLoginDateTimeLabel(nowMs);
+    const permissionsSummary =
+      rawRole === 'owner' ? DEFAULT_OWNER_PERMISSIONS_SUMMARY : DEFAULT_PUBLIC_PERMISSIONS_SUMMARY;
+
     const record: StoredAppAccount = existing
       ? {
           ...existing,
@@ -4600,7 +5694,10 @@ async function startServer() {
           ...(rawPhone || existing.phone ? { phone: rawPhone || existing.phone } : {}),
           role: rawRole === 'owner' ? 'owner' : existing.role,
           method: rawMethod,
-          completedAtMs: existing.completedAtMs || Date.now(),
+          completedAtMs: nowMs,
+          loginDateTime,
+          acceptedRules: true,
+          permissionsSummary,
         }
       : {
           uid:
@@ -4614,7 +5711,10 @@ async function startServer() {
           ...(rawPhone ? { phone: rawPhone } : {}),
           role: rawRole,
           method: rawMethod,
-          completedAtMs: Number(body.completedAtMs) || Date.now(),
+          completedAtMs: nowMs,
+          loginDateTime,
+          acceptedRules: true,
+          permissionsSummary,
         };
 
     const nextAccounts = [
@@ -4634,12 +5734,366 @@ async function startServer() {
       ...(isSecureReq ? ['Secure'] : []),
     ];
     res.setHeader('Set-Cookie', cookieParts.join('; '));
+    try {
+      const act = recordTelemetryActivity({
+        app: 'darshandhana',
+        uid: record.uid,
+        userName: record.name,
+        userEmail: record.email,
+        actionType: existing ? 'login' : 'signup',
+        summary: `${existing ? 'Logged in' : 'Signed up'} via ${record.method === 'google' ? 'Google' : 'App Account'} (${record.role}) at ${loginDateTime}`,
+      });
+      broadcastSamvadEvent({ type: 'activity', activity: sanitizeActivityForPublicWs(act) });
+    } catch {
+      // ignore
+    }
     res.json({ account: record });
   });
 
   app.post('/api/accounts/logout', (_req: Request, res: Response) => {
     res.setHeader('Set-Cookie', 'dd_account_uid=; Path=/; Max-Age=0');
     res.json({ ok: true });
+  });
+
+  // ============================================================================
+  // OWNER SESSION & MULTI-APP SECTION-WISE TELEMETRY (1 · 2 · 3)
+  // ============================================================================
+  app.post('/api/owner/session', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const verifiedFb = await verifyFirebaseIdTokenFromRequest(req);
+    const emailInput = String(req.body?.email || '').trim().toLowerCase();
+    const pinInput = String(req.body?.pin || '').trim();
+    const expectedPin = readStoredOwnerPin();
+
+    const pinValid = Boolean(pinInput && pinInput === expectedPin);
+    const emailMatchesOwner =
+      (verifiedFb?.isAdmin && verifiedFb.email === OWNER_ADMIN_EMAIL.toLowerCase()) ||
+      (emailInput === OWNER_ADMIN_EMAIL.toLowerCase() && pinValid);
+
+    if (!emailMatchesOwner) {
+      res.status(403).json({ error: 'Owner verification failed (invalid email or Lock PIN).' });
+      return;
+    }
+
+    const token = signOwnerSessionToken(OWNER_ADMIN_EMAIL);
+    const isSecureReq =
+      req.secure ||
+      String(req.headers['x-forwarded-proto'] || '').includes('https');
+    const cookieParts = [
+      `dd_owner_token=${encodeURIComponent(token)}`,
+      'Path=/',
+      'HttpOnly',
+      'Max-Age=43200',
+      isSecureReq ? 'SameSite=None' : 'SameSite=Lax',
+      ...(isSecureReq ? ['Secure'] : []),
+    ];
+    res.setHeader('Set-Cookie', cookieParts.join('; '));
+    res.json({ ok: true, token });
+  });
+
+  app.post('/api/owner/pin', async (req: Request, res: Response) => {
+    const owner = await verifyOwnerAccess(req);
+    if (!owner) {
+      res.status(403).json({ error: 'Owner authentication required.' });
+      return;
+    }
+    const clean = String(req.body?.pin || '').replace(/\D/g, '').slice(0, 6);
+    if (clean.length < 4) {
+      res.status(400).json({ error: 'PIN must be 4-6 digits.' });
+      return;
+    }
+    writeStoredOwnerPin(clean);
+    res.json({ ok: true });
+  });
+
+  app.post('/api/telemetry/heartbeat', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const sessionId = String(req.body?.sessionId || '').trim().slice(0, 96);
+      if (!sessionId) {
+        res.status(400).json({ error: 'Missing sessionId' });
+        return;
+      }
+      const verified = await verifySamvadRequestUser(req);
+      const accounts = readStoredAppAccounts();
+      const matchedAcct = verified ? accounts.find((a) => a.uid === verified.uid) : undefined;
+
+      const resolvedUid = verified?.uid || `guest-${sessionId.slice(0, 12)}`;
+      const resolvedName =
+        verified?.name ||
+        String(req.body?.name || '').trim().slice(0, 80) ||
+        'Visitor';
+      const resolvedEmail = (
+        verified?.email ||
+        matchedAcct?.email ||
+        (typeof req.body?.email === 'string' ? req.body.email.trim() : '') ||
+        `guest.${sessionId.slice(0, 8)}@visitor.local`
+      )
+        .toLowerCase()
+        .slice(0, 120);
+      const resolvedPhone = verified?.phoneDigits || matchedAcct?.phone;
+      const resolvedRole: 'public' | 'owner' =
+        verified?.isAdmin || matchedAcct?.role === 'owner' ? 'owner' : 'public';
+
+      const currentApp = normalizeAppSectionKey(req.body?.currentApp);
+      const currentTab = String(req.body?.currentTab || currentApp).trim().slice(0, 40);
+      const now = Date.now();
+
+      const state = readTelemetryState();
+      const idx = state.sessions.findIndex((s) => s.sessionId === sessionId);
+      let shouldRecordEntry = false;
+      let actionLabel = 'entered_app';
+
+      if (idx === -1) {
+        const session: StoredTelemetrySession = {
+          sessionId,
+          uid: resolvedUid,
+          name: resolvedName,
+          email: resolvedEmail,
+          ...(resolvedPhone ? { phone: resolvedPhone } : {}),
+          role: resolvedRole,
+          currentApp,
+          currentTab,
+          appsVisited: [currentApp],
+          entryAtMs: now,
+          lastSeenAtMs: now,
+          loginDateTime: matchedAcct?.loginDateTime || formatLoginDateTimeLabel(now),
+          acceptedRules: matchedAcct?.acceptedRules ?? true,
+          permissionsSummary:
+            matchedAcct?.permissionsSummary ||
+            (resolvedRole === 'owner'
+              ? DEFAULT_OWNER_PERMISSIONS_SUMMARY
+              : DEFAULT_PUBLIC_PERMISSIONS_SUMMARY),
+        };
+        state.sessions = [session, ...state.sessions].slice(0, 300);
+        shouldRecordEntry = true;
+        actionLabel = 'entered_app';
+      } else {
+        const prev = state.sessions[idx];
+        const prevApp = prev.currentApp;
+        const appChanged = prevApp !== currentApp;
+        const wasOffline = Boolean(prev.leftAtMs) || now - prev.lastSeenAtMs > 120_000;
+        const nextVisited = Array.from(new Set<AppSectionKey>([...(prev.appsVisited || []), currentApp]));
+        state.sessions[idx] = {
+          ...prev,
+          uid: verified ? resolvedUid : prev.uid,
+          name: verified ? resolvedName : prev.name || resolvedName,
+          email: verified ? resolvedEmail : prev.email || resolvedEmail,
+          ...(resolvedPhone ? { phone: resolvedPhone } : {}),
+          role: resolvedRole === 'owner' ? 'owner' : prev.role,
+          currentApp,
+          currentTab,
+          appsVisited: nextVisited,
+          entryAtMs: prev.entryAtMs || now,
+          lastSeenAtMs: now,
+          leftAtMs: undefined,
+          loginDateTime:
+            prev.loginDateTime || matchedAcct?.loginDateTime || formatLoginDateTimeLabel(prev.entryAtMs || now),
+          acceptedRules: matchedAcct?.acceptedRules ?? prev.acceptedRules ?? true,
+          permissionsSummary:
+            matchedAcct?.permissionsSummary ||
+            prev.permissionsSummary ||
+            (resolvedRole === 'owner'
+              ? DEFAULT_OWNER_PERMISSIONS_SUMMARY
+              : DEFAULT_PUBLIC_PERMISSIONS_SUMMARY),
+        };
+        if (appChanged || wasOffline) {
+          shouldRecordEntry = true;
+          actionLabel = appChanged ? 'switched_app' : 'entered_app';
+        }
+      }
+
+      let recordedActivity: StoredTelemetryActivity | null = null;
+      if (shouldRecordEntry) {
+        const appDisplayName =
+          currentApp === 'vajrasetu'
+            ? '3 · VajraSetu'
+            : currentApp === 'samvad'
+              ? '2 · DarshanSamvad'
+              : '1 · DarshanDhana';
+        recordedActivity = {
+          id: `act-${now}-${Math.random().toString(36).slice(2, 6)}`,
+          app: currentApp,
+          uid: resolvedUid,
+          userName: resolvedName,
+          userEmail: resolvedEmail,
+          actionType: actionLabel,
+          summary:
+            actionLabel === 'switched_app'
+              ? `Entered ${appDisplayName} (${currentTab})`
+              : `Opened ${appDisplayName}`,
+          createdAt: new Date(now).toLocaleString('en-IN', {
+            day: '2-digit',
+            month: 'short',
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+          }),
+          createdAtMs: now,
+        };
+        state.activities = [recordedActivity, ...state.activities].slice(0, 500);
+      }
+
+      writeTelemetryState(state);
+      if (recordedActivity) {
+        broadcastSamvadEvent({
+          type: 'activity',
+          activity: sanitizeActivityForPublicWs(recordedActivity),
+        });
+      }
+      res.json({ ok: true });
+    } catch {
+      res.status(500).json({ error: 'Telemetry heartbeat failed' });
+    }
+  });
+
+  app.post('/api/telemetry/leave', (req: Request, res: Response) => {
+    try {
+      const sessionId = String(req.body?.sessionId || req.query?.sessionId || '').trim().slice(0, 96);
+      if (!sessionId) {
+        res.json({ ok: true });
+        return;
+      }
+      const state = readTelemetryState();
+      const idx = state.sessions.findIndex((s) => s.sessionId === sessionId);
+      if (idx >= 0) {
+        const now = Date.now();
+        state.sessions[idx] = {
+          ...state.sessions[idx],
+          lastSeenAtMs: now,
+          leftAtMs: now,
+        };
+        writeTelemetryState(state);
+      }
+      res.json({ ok: true });
+    } catch {
+      res.json({ ok: true });
+    }
+  });
+
+  app.post('/api/telemetry/event', async (req: Request, res: Response) => {
+    try {
+      const verified = await verifySamvadRequestUser(req);
+      const accounts = readStoredAppAccounts();
+      const matched = verified ? accounts.find((a) => a.uid === verified.uid) : undefined;
+      const appKey = normalizeAppSectionKey(req.body?.app);
+      const summary = String(req.body?.summary || '').trim().slice(0, 220);
+      if (!summary) {
+        res.status(400).json({ error: 'Missing activity summary' });
+        return;
+      }
+      const uid = verified?.uid || String(req.body?.uid || 'guest').slice(0, 96);
+      const userName = verified?.name || String(req.body?.userName || 'Member').slice(0, 80);
+      const userEmail = (
+        verified?.email ||
+        matched?.email ||
+        String(req.body?.userEmail || 'guest@darshandhana.app')
+      )
+        .trim()
+        .toLowerCase()
+        .slice(0, 120);
+
+      const act = recordTelemetryActivity({
+        app: appKey,
+        uid,
+        userName,
+        userEmail,
+        actionType: String(req.body?.actionType || 'activity').slice(0, 48),
+        summary,
+        channelId: req.body?.channelId ? String(req.body.channelId).slice(0, 100) : undefined,
+        channelName: req.body?.channelName ? String(req.body.channelName).slice(0, 100) : undefined,
+        channelHandle: req.body?.channelHandle ? String(req.body.channelHandle).slice(0, 60) : undefined,
+        mediaUrl: req.body?.mediaUrl ? String(req.body.mediaUrl).slice(0, 1000) : undefined,
+        mediaType: req.body?.mediaType,
+      });
+      broadcastSamvadEvent({ type: 'activity', activity: sanitizeActivityForPublicWs(act) });
+      res.json({ ok: true, activity: sanitizeActivityForPublicWs(act) });
+    } catch {
+      res.status(500).json({ error: 'Event telemetry failed' });
+    }
+  });
+
+  app.get('/api/owner/telemetry', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const owner = await verifyOwnerAccess(req);
+    if (!owner) {
+      res.status(403).json({ error: 'Owner authentication required for section telemetry.' });
+      return;
+    }
+
+    const appFilter =
+      req.query.app === 'darshandhana' ||
+      req.query.app === 'samvad' ||
+      req.query.app === 'vajrasetu'
+        ? (req.query.app as AppSectionKey)
+        : null;
+
+    const state = readTelemetryState();
+    const accounts = readStoredAppAccounts();
+    const vajraData = readVajraChannelsState();
+    const samvadData = readSamvadState();
+    const now = Date.now();
+
+    const sessions = state.sessions
+      .filter((s) => !appFilter || s.currentApp === appFilter || (s.appsVisited || []).includes(appFilter))
+      .map((s) => {
+        const acct = accounts.find((a) => a.uid === s.uid);
+        const endMs = s.leftAtMs || s.lastSeenAtMs || s.entryAtMs;
+        const isOnline = !s.leftAtMs && now - s.lastSeenAtMs < 65_000;
+        const resolvedRole = acct?.role || s.role;
+        return {
+          ...s,
+          email: acct?.email || s.email,
+          name: acct?.name || s.name,
+          isOnline,
+          activeDurationMs: Math.max(0, endMs - s.entryAtMs),
+          loginDateTime:
+            acct?.loginDateTime || s.loginDateTime || formatLoginDateTimeLabel(s.entryAtMs),
+          acceptedRules: acct?.acceptedRules ?? s.acceptedRules ?? true,
+          permissionsSummary:
+            acct?.permissionsSummary ||
+            s.permissionsSummary ||
+            (resolvedRole === 'owner'
+              ? DEFAULT_OWNER_PERMISSIONS_SUMMARY
+              : DEFAULT_PUBLIC_PERMISSIONS_SUMMARY),
+        };
+      })
+      .sort((a, b) => b.lastSeenAtMs - a.lastSeenAtMs);
+
+    const activities = state.activities
+      .filter((a) => !appFilter || a.app === appFilter)
+      .map((a) => {
+        const acct = accounts.find((ac) => ac.uid === a.uid);
+        return {
+          ...a,
+          userEmail: acct?.email || a.userEmail,
+          userName: acct?.name || a.userName,
+        };
+      })
+      .sort((a, b) => b.createdAtMs - a.createdAtMs);
+
+    const enrichedAccounts = accounts.slice(0, 150).map((a) => ({
+      ...a,
+      loginDateTime: a.loginDateTime || formatLoginDateTimeLabel(a.completedAtMs || now),
+      acceptedRules: a.acceptedRules ?? true,
+      permissionsSummary:
+        a.permissionsSummary ||
+        (a.role === 'owner'
+          ? DEFAULT_OWNER_PERMISSIONS_SUMMARY
+          : DEFAULT_PUBLIC_PERMISSIONS_SUMMARY),
+    }));
+
+    res.json({
+      serverNowMs: now,
+      accountsCount: accounts.length,
+      accounts: enrichedAccounts,
+      sessions,
+      activities,
+      vajraChannels: vajraData.channels,
+      vajraPosts: vajraData.posts.slice(0, 200),
+      samvadCirclesCount: samvadData.circles.length,
+      samvadMessagesCount: samvadData.messages.length,
+    });
   });
 
   const isProd = process.env.NODE_ENV === 'production';

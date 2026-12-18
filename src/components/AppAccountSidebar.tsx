@@ -2,12 +2,15 @@ import {
   Bell,
   BellOff,
   BellRing,
+  BookOpenCheck,
   Check,
+  Clock,
   Copy,
   Globe,
   IdCard,
   LogIn,
   LogOut,
+  Megaphone,
   MessageCircleHeart,
   PlaySquare,
   ShieldCheck,
@@ -17,8 +20,10 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import darshanDualAppLogo from '../assets/images/darshan_dual_app_logo_1797351566415.jpg';
+import vajraSetuLogo from '../assets/images/vajrasetu_app_logo_1797525305658.jpg';
 import { useAppLanguage } from '../context/LanguageContext';
 import { SystemNotifPermission } from '../services/pushNotifications';
+import { PerAppNotifPrefs } from '../types';
 
 export interface SidebarAuthUser {
   uid: string;
@@ -33,16 +38,24 @@ interface AppAccountSidebarProps {
   onClose: () => void;
   authUser: SidebarAuthUser | null;
   activeHandle?: string;
+  loginDateTimeLabel?: string;
+  unreadNotifCount?: number;
   isSamvadActive: boolean;
+  isVajraActive?: boolean;
   notifEnabled: boolean;
+  perAppNotifs: PerAppNotifPrefs;
   notifPermission: SystemNotifPermission;
   onSignIn: () => void;
   onSignOut: () => void;
   onOpenProfile: () => void;
+  onOpenNotifications?: () => void;
+  onOpenGuide?: () => void;
   onToggleNotifications: () => void;
+  onToggleAppNotification: (key: 'darshandhana' | 'samvad' | 'vajrasetu') => void;
   onSendTestNotification: () => void;
   onGoHome: () => void;
   onOpenSamvad: () => void;
+  onOpenVajraSetu: () => void;
   onToast: (msg: string) => void;
 }
 
@@ -51,16 +64,24 @@ export function AppAccountSidebar({
   onClose,
   authUser,
   activeHandle,
+  loginDateTimeLabel,
+  unreadNotifCount = 0,
   isSamvadActive,
+  isVajraActive = false,
   notifEnabled,
+  perAppNotifs,
   notifPermission,
   onSignIn,
   onSignOut,
   onOpenProfile,
+  onOpenNotifications,
+  onOpenGuide,
   onToggleNotifications,
+  onToggleAppNotification,
   onSendTestNotification,
   onGoHome,
   onOpenSamvad,
+  onOpenVajraSetu,
   onToast,
 }: AppAccountSidebarProps) {
   const { lang, setLang, t } = useAppLanguage();
@@ -101,22 +122,22 @@ export function AppAccountSidebar({
         onClick={(e) => e.stopPropagation()}
         className="w-[88vw] max-w-sm h-full bg-[#FFFDFB] border-l border-[#FECDD3] shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-right duration-200"
       >
-        {/* Top Brand Header */}
-        <div className="p-4 bg-gradient-to-r from-[#4C0519] via-[#7A0B2B] to-[#065F46] text-white flex items-center justify-between gap-3 shrink-0">
+        {/* Top Royal Header */}
+        <div className="p-4 bg-gradient-to-r from-[#160208] via-[#4C0519] to-[#065F46] text-white flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className="w-10 h-10 rounded-full overflow-hidden ring-2 ring-amber-300/90 bg-[#1a0208] shrink-0">
+            <span className="w-10 h-10 rounded-full overflow-hidden ring-2 ring-[#F5D37A] bg-[#1a0208] shrink-0">
               <img
-                src={darshanDualAppLogo}
-                alt="DarshanDhana & DarshanSamvad 2-in-1 Logo"
+                src={isVajraActive ? vajraSetuLogo : darshanDualAppLogo}
+                alt="DarshanDhana · Samvad · VajraSetu Logo"
                 className="w-full h-full object-cover scale-[1.08]"
               />
             </span>
             <div className="min-w-0">
-              <div className="font-display text-sm font-black tracking-tight truncate">
-                DarshanDhana · Samvad
+              <div className="font-display text-sm font-black tracking-tight truncate text-[#F5D37A]">
+                1 Darshan · 2 Samvad · 3 VajraSetu
               </div>
-              <div className="text-[10px] font-bold text-amber-200 truncate">
-                {t('2-इन-1 अकाउंट, भाषा व नोटिफिकेशन', '2-in-1 Account, Language & Alerts')}
+              <div className="text-[10px] font-bold text-rose-100 truncate">
+                {t('3-इन-1 रॉयल अकाउंट, भाषा व अलर्ट्स', '3-in-1 Royal Account, Language & Alerts')}
               </div>
             </div>
           </div>
@@ -133,11 +154,11 @@ export function AppAccountSidebar({
 
         {/* Scrollable Sidebar Body */}
         <div className="flex-1 overflow-y-auto p-4 space-y-4">
-          {/* 1. PROFILE ID & GOOGLE LOGIN / SIGN UP */}
+          {/* 1. PROFILE ID & UNIFIED 3-IN-1 LOGIN / SIGN UP */}
           <section className="rounded-2xl bg-[#FFF5F7] border border-[#FECDD3] p-4 space-y-3">
             <div className="flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-wider text-[#9F1239]">
               <IdCard className="w-3.5 h-3.5" />
-              <span>{t('आपकी प्रोफ़ाइल ID व लॉगिन', 'Your Profile ID & Account')}</span>
+              <span>{t('आपकी प्रोफ़ाइल ID व एकल लॉगिन', 'Your Profile ID & Unified Account')}</span>
             </div>
 
             {isVerifiedUser ? (
@@ -159,15 +180,25 @@ export function AppAccountSidebar({
                     <div className="font-display text-sm font-extrabold text-[#4C0519] truncate">
                       {displayName}
                     </div>
-                    <div className="text-[11px] text-[#881337] truncate">
+                    <div className="text-[11px] text-[#881337] truncate font-mono-num">
                       {authUser?.email}
                     </div>
                     <div className="mt-1 inline-flex items-center gap-1 text-[10px] font-extrabold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-lg">
                       <ShieldCheck className="w-3 h-3 shrink-0" />
-                      <span>{t('दोनों ऐप्स में सत्यापित', 'Verified for Both Apps')}</span>
+                      <span>{t('तीनों ऐप्स (1·2·3) में सत्यापित', 'Verified Across All 3 Apps')}</span>
                     </div>
                   </div>
                 </div>
+
+                {loginDateTimeLabel && (
+                  <div className="rounded-xl bg-white border border-emerald-200 px-3 py-2 flex items-center gap-2 text-[11px] text-emerald-900">
+                    <Clock className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                    <div className="min-w-0">
+                      <span className="font-bold">{t('लॉगिन समय:', 'Login Date & Time:')} </span>
+                      <span className="font-mono-num font-extrabold">{loginDateTimeLabel}</span>
+                    </div>
+                  </div>
+                )}
 
                 {/* Personal Profile ID Row */}
                 <div className="rounded-xl bg-white border border-[#FDA4AF]/70 px-3 py-2 flex items-center justify-between gap-2">
@@ -218,8 +249,8 @@ export function AppAccountSidebar({
               <div className="space-y-3">
                 <p className="text-xs text-[#6B122B] leading-relaxed">
                   {t(
-                    'एक ही Google लॉगिन / साइनअप से DarshanDhana और DarshanSamvad दोनों ऐप्स में अपनी पर्सनल प्रोफ़ाइल ID, चैट्स, अपडेट्स और चैनल चलाएं।',
-                    'One Google Sign In / Sign Up unlocks your Personal Profile ID across both DarshanDhana & DarshanSamvad.'
+                    'एक ही लॉगिन / साइनअप से 1 · DarshanDhana, 2 · Samvad और 3 · VajraSetu तीनों ऐप्स चलाएं।',
+                    'One Sign In / Sign Up unlocks 1 · DarshanDhana, 2 · Samvad & 3 · VajraSetu together.'
                   )}
                 </p>
                 <button
@@ -233,22 +264,11 @@ export function AppAccountSidebar({
                   <LogIn className="w-4 h-4 text-[#FDE047] shrink-0" />
                   <span>{t('Google से Login / Sign Up करें', 'Google Sign In / Sign Up')}</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    onOpenProfile();
-                  }}
-                  className="w-full min-h-[40px] px-3 rounded-xl bg-white hover:bg-[#FFE4E8] border border-[#FECDD3] text-[#4C0519] text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <UserCircle2 className="w-4 h-4 text-[#BE123C]" />
-                  <span>{t('मेरी प्रोफ़ाइल व चैनल पेज देखें', 'Open Profile & Channel Page')}</span>
-                </button>
               </div>
             )}
           </section>
 
-          {/* 2. DUAL LANGUAGE (हिंदी / English) */}
+          {/* 2. DUAL LANGUAGE (Dual / हिंदी / English) */}
           <section className="rounded-2xl bg-white border border-[#FECDD3] p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-extrabold text-[#4C0519]">
@@ -256,26 +276,37 @@ export function AppAccountSidebar({
                 <span>{t('डुअल भाषा (Dual Language)', 'Dual Language')}</span>
               </div>
               <span className="text-[10px] font-bold text-[#881337]">
-                {lang === 'hi' ? 'हिंदी सक्रिय' : 'English Active'}
+                {lang === 'dual' ? 'हिन्दी + EN' : lang === 'hi' ? 'हिंदी सक्रिय' : 'English Active'}
               </span>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-3 gap-1.5">
+              <button
+                type="button"
+                onClick={() => setLang('dual')}
+                className={`min-h-[42px] px-1 rounded-xl text-[11px] font-extrabold border transition-colors cursor-pointer ${
+                  lang === 'dual'
+                    ? 'bg-gradient-to-r from-[#4C0519] to-[#BE123C] text-[#FDE047] border-[#4C0519] shadow-sm'
+                    : 'bg-[#FFF5F7] text-[#881337] border-[#FECDD3] hover:bg-[#FFE4E8]'
+                }`}
+              >
+                Dual (हिं+EN)
+              </button>
               <button
                 type="button"
                 onClick={() => setLang('hi')}
-                className={`min-h-[42px] rounded-xl text-xs font-extrabold border transition-colors cursor-pointer ${
+                className={`min-h-[42px] px-1 rounded-xl text-xs font-extrabold border transition-colors cursor-pointer ${
                   lang === 'hi'
                     ? 'bg-[#4C0519] text-white border-[#4C0519] shadow-sm'
                     : 'bg-[#FFF5F7] text-[#881337] border-[#FECDD3] hover:bg-[#FFE4E8]'
                 }`}
               >
-                हिंदी (Hindi)
+                हिंदी
               </button>
               <button
                 type="button"
                 onClick={() => setLang('en')}
-                className={`min-h-[42px] rounded-xl text-xs font-extrabold border transition-colors cursor-pointer ${
+                className={`min-h-[42px] px-1 rounded-xl text-xs font-extrabold border transition-colors cursor-pointer ${
                   lang === 'en'
                     ? 'bg-[#4C0519] text-white border-[#4C0519] shadow-sm'
                     : 'bg-[#FFF5F7] text-[#881337] border-[#FECDD3] hover:bg-[#FFE4E8]'
@@ -286,7 +317,7 @@ export function AppAccountSidebar({
             </div>
           </section>
 
-          {/* 3. UNIFIED MOBILE-SAFE NOTIFICATIONS (BOTH APPS) */}
+          {/* 3. ALL-APP & SECTION-WISE NOTIFICATIONS (ON / OFF) */}
           <section className="rounded-2xl bg-white border border-[#FECDD3] p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-extrabold text-[#4C0519]">
@@ -295,7 +326,7 @@ export function AppAccountSidebar({
                 ) : (
                   <BellOff className="w-4 h-4 text-[#9F1239]" />
                 )}
-                <span>{t('नोटिफिकेशन (दोनों ऐप्स)', 'Notifications (Both Apps)')}</span>
+                <span>{t('नोटिफिकेशन (तीनों ऐप्स)', 'Notifications (All 3 Apps)')}</span>
               </div>
 
               <button
@@ -320,20 +351,65 @@ export function AppAccountSidebar({
               </button>
             </div>
 
+            {/* Per-App Notification ON/OFF Matrix */}
+            <div className="space-y-1.5 pt-1">
+              {(
+                [
+                  {
+                    key: 'darshandhana' as const,
+                    label: t('1 · DarshanDhana (वीडियो/शॉर्ट्स/शॉप)', '1 · DarshanDhana Alerts'),
+                    active: notifEnabled && perAppNotifs.darshandhana,
+                  },
+                  {
+                    key: 'samvad' as const,
+                    label: t('2 · DarshanSamvad (चैट/मोमेंट्स)', '2 · DarshanSamvad Alerts'),
+                    active: notifEnabled && perAppNotifs.samvad,
+                  },
+                  {
+                    key: 'vajrasetu' as const,
+                    label: t('3 · VajraSetu (ब्रॉडकास्ट चैनल्स)', '3 · VajraSetu Channel Alerts'),
+                    active: notifEnabled && perAppNotifs.vajrasetu,
+                  },
+                ]
+              ).map((row) => (
+                <div
+                  key={row.key}
+                  className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#FFF5F7] border border-[#FECDD3]"
+                >
+                  <span className="text-[11px] font-bold text-[#4C0519] truncate">
+                    {row.label}
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={row.active}
+                    onClick={() => onToggleAppNotification(row.key)}
+                    className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold cursor-pointer shrink-0 ${
+                      row.active
+                        ? 'bg-emerald-700 text-white'
+                        : 'bg-white border border-[#FDA4AF] text-[#881337]'
+                    }`}
+                  >
+                    {row.active ? 'ON' : 'OFF'}
+                  </button>
+                </div>
+              ))}
+            </div>
+
             <p className="text-[11px] text-[#6B122B] leading-relaxed">
               {notifEnabled
                 ? notifPermission === 'granted'
                   ? t(
-                      '✓ DarshanDhana और DarshanSamvad दोनों के लिए मोबाइल स्क्रीन + इन-ऐप नोटिफिकेशन और साउंड चालू हैं।',
-                      '✓ Phone screen + In-App live alerts and chime are active for both DarshanDhana & DarshanSamvad.'
+                      '✓ वीडियो पब्लिश, चैट मैसेज और VajraSetu चैनल एक्टिविटी के अलर्ट्स तुरंत चैनल ID व फोटो प्रीव्यू के साथ दिखेंगे।',
+                      '✓ Live alerts with Channel ID & photo/video previews are active across all 3 apps.'
                     )
                   : t(
-                      '✓ दोनों ऐप्स के लिए मोबाइल-फ्रेंडली इन-ऐप लाइव नोटिफिकेशन बैनर व साउंड चालू हैं।',
-                      '✓ Mobile-safe In-App live notification banners & chime are active for both apps.'
+                      '✓ इन-ऐप लाइव नोटिफिकेशन बैनर व साउंड चालू हैं (चैनल ID व मीडिया प्रीव्यू सहित)।',
+                      '✓ In-app live alert banners & chime active across all 3 apps.'
                     )
                 : t(
-                    'नोटिफिकेशन अभी बंद हैं। दोनों ऐप्स के नए मैसेज, मोमेंट्स और अपडेट्स पाने के लिए ऊपर से ON करें।',
-                    'Notifications are muted. Switch ON above to get live alerts for Chats, Moments & Updates.'
+                    'सभी नोटिफिकेशन बंद हैं। पब्लिश और चैट अलर्ट्स पाने के लिए ऊपर से ON करें।',
+                    'All alerts muted. Switch ON above to receive publish & chat notifications.'
                   )}
             </p>
 
@@ -347,29 +423,65 @@ export function AppAccountSidebar({
                 <span>{t('टेस्ट नोटिफिकेशन भेजकर देखें', 'Send Test Notification')}</span>
               </button>
             )}
+
+            {/* Direct Links to Live Notification Shade & Public App Guide */}
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              {onOpenNotifications && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenNotifications();
+                  }}
+                  className="min-h-[40px] px-2.5 rounded-xl bg-[#4C0519] hover:bg-[#3A0413] text-[#FDE047] text-[11px] font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <BellRing className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">
+                    {t('अलर्ट शेड', 'Notif Shade')}
+                    {unreadNotifCount > 0 ? ` (${unreadNotifCount})` : ''}
+                  </span>
+                </button>
+              )}
+              {onOpenGuide && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenGuide();
+                  }}
+                  className="min-h-[40px] px-2.5 rounded-xl bg-amber-100 hover:bg-amber-200 border border-amber-300 text-[#78350F] text-[11px] font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <BookOpenCheck className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{t('गाइड व नियम', 'App Guide')}</span>
+                </button>
+              )}
+            </div>
           </section>
 
-          {/* 4. QUICK 2-IN-1 APP SWITCH */}
+          {/* 4. QUICK 3-IN-1 ROYAL APP SWITCH */}
           <section className="rounded-2xl bg-[#FFF5F7] border border-[#FECDD3] p-4 space-y-2.5">
             <div className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#9F1239]">
               <Sparkles className="w-3.5 h-3.5" />
-              <span>{t('2-इन-1 ऐप स्विच', '2-in-1 App Switch')}</span>
+              <span>{t('3-इन-1 रॉयल ऐप स्विच', '3-in-1 Royal App Switch')}</span>
             </div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 gap-2">
               <button
                 type="button"
                 onClick={() => {
                   onClose();
                   onGoHome();
                 }}
-                className={`min-h-[42px] px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 border cursor-pointer ${
-                  !isSamvadActive
+                className={`min-h-[42px] px-3 rounded-xl text-xs font-extrabold flex items-center justify-between gap-2 border cursor-pointer ${
+                  !isSamvadActive && !isVajraActive
                     ? 'bg-[#E11D48] text-white border-[#E11D48] shadow-sm'
                     : 'bg-white text-[#4C0519] border-[#FECDD3] hover:bg-[#FFE4E8]'
                 }`}
               >
-                <PlaySquare className="w-4 h-4 shrink-0" />
-                <span>DarshanDhana</span>
+                <span className="flex items-center gap-2">
+                  <PlaySquare className="w-4 h-4 shrink-0" />
+                  <span>1 · DarshanDhana</span>
+                </span>
+                <span className="text-[10px] opacity-85">Videos · Shorts · News · Shop</span>
               </button>
               <button
                 type="button"
@@ -377,14 +489,35 @@ export function AppAccountSidebar({
                   onClose();
                   onOpenSamvad();
                 }}
-                className={`min-h-[42px] px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 border cursor-pointer ${
+                className={`min-h-[42px] px-3 rounded-xl text-xs font-extrabold flex items-center justify-between gap-2 border cursor-pointer ${
                   isSamvadActive
                     ? 'bg-emerald-700 text-white border-emerald-700 shadow-sm'
                     : 'bg-white text-emerald-900 border-emerald-200 hover:bg-emerald-50'
                 }`}
               >
-                <MessageCircleHeart className="w-4 h-4 shrink-0" />
-                <span>DarshanSamvad</span>
+                <span className="flex items-center gap-2">
+                  <MessageCircleHeart className="w-4 h-4 shrink-0" />
+                  <span>2 · DarshanSamvad</span>
+                </span>
+                <span className="text-[10px] opacity-85">Contacts · Chats · Moments</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenVajraSetu();
+                }}
+                className={`min-h-[42px] px-3 rounded-xl text-xs font-extrabold flex items-center justify-between gap-2 border cursor-pointer ${
+                  isVajraActive
+                    ? 'bg-[#4C0519] text-[#F5D37A] border-[#D4A13E] shadow-sm'
+                    : 'bg-white text-[#4C0519] border-[#F5D37A] hover:bg-amber-50'
+                }`}
+              >
+                <span className="flex items-center gap-2">
+                  <Megaphone className="w-4 h-4 shrink-0" />
+                  <span>3 · VajraSetu</span>
+                </span>
+                <span className="text-[10px] opacity-85">@Channels · Vault · Cloud</span>
               </button>
             </div>
           </section>

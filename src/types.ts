@@ -1,6 +1,24 @@
-export type TabId = 'home' | 'samvad' | 'shorts' | 'songs' | 'news' | 'kids' | 'wallpapers' | 'create' | 'shop' | 'profile' | 'owner';
+export type TabId =
+  | 'home'
+  | 'samvad'
+  | 'vajrasetu'
+  | 'shorts'
+  | 'songs'
+  | 'news'
+  | 'kids'
+  | 'wallpapers'
+  | 'create'
+  | 'shop'
+  | 'notifications'
+  | 'guide'
+  | 'profile'
+  | 'owner';
+
+export type AppSectionKey = 'darshandhana' | 'samvad' | 'vajrasetu';
 
 export type SamvadSectionId = 'chats' | 'updates' | 'moments' | 'cards' | 'rooms' | 'notes' | 'locked';
+
+export type VajraSectionId = 'channels' | 'vault' | 'cloud';
 
 export type SongMood =
   | 'trending'
@@ -295,6 +313,84 @@ export interface ShopAdItem {
   updatedAtMs: number;
 }
 
+export interface PerAppNotifPrefs {
+  master: boolean;
+  darshandhana: boolean;
+  samvad: boolean;
+  vajrasetu: boolean;
+}
 
+export interface NotificationHistoryItem {
+  id: string;
+  app: AppSectionKey;
+  actionType: string;
+  title: string;
+  body: string;
+  channelLabel?: string;
+  mediaPreview?: string;
+  mediaKind?: 'video' | 'photo' | 'audio' | 'text' | 'poll';
+  url?: string;
+  createdAtMs: number;
+  createdAtLabel: string;
+  read: boolean;
+}
 
+export interface AppTelemetrySession {
+  sessionId: string;
+  uid: string;
+  name: string;
+  email: string;
+  phone?: string;
+  role: 'public' | 'owner';
+  currentApp: AppSectionKey;
+  currentTab: string;
+  appsVisited: AppSectionKey[];
+  entryAtMs: number;
+  lastSeenAtMs: number;
+  leftAtMs?: number;
+  isOnline?: boolean;
+  activeDurationMs?: number;
+  loginDateTime?: string;
+  acceptedRules?: boolean;
+  permissionsSummary?: string;
+}
 
+export interface AppActivityEvent {
+  id: string;
+  app: AppSectionKey;
+  uid: string;
+  userName: string;
+  userEmail: string;
+  actionType: string;
+  summary: string;
+  channelId?: string;
+  channelName?: string;
+  channelHandle?: string;
+  mediaUrl?: string;
+  mediaType?: 'video' | 'photo' | 'audio' | 'text' | 'poll';
+  createdAt: string;
+  createdAtMs: number;
+}
+
+export interface TelemetryAccountSummary {
+  uid: string;
+  name: string;
+  email: string;
+  phone?: string;
+  role: 'public' | 'owner';
+  method: 'google' | 'signup';
+  completedAtMs: number;
+  loginDateTime?: string;
+  acceptedRules?: boolean;
+  permissionsSummary?: string;
+}
+
+export interface VajraPostComment {
+  id: string;
+  authorName: string;
+  authorHandle: string;
+  authorUid: string;
+  text: string;
+  createdAtLabel: string;
+  createdAtMs: number;
+}

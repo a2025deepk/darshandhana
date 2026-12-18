@@ -1,6 +1,7 @@
 import {
   AlertCircle,
   CheckCircle2,
+  Clock,
   Crown,
   Lock,
   LogIn,
@@ -8,6 +9,7 @@ import {
   Sparkles,
   UserPlus,
   Users,
+  XCircle,
 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -212,6 +214,15 @@ export function MandatoryAuthGateModal({
     }
   };
 
+  const nowDateTimeLabel = new Date().toLocaleString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  });
+
   return createPortal(
     <div
       role="dialog"
@@ -220,23 +231,23 @@ export function MandatoryAuthGateModal({
       className="fixed inset-0 z-[9996] bg-[#1a0208]/90 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
     >
       <div className="w-full max-w-md rounded-3xl bg-[#FFFDFB] border-2 border-[#D4A13E]/70 shadow-2xl overflow-hidden my-auto">
-        {/* Dual-App 1 & 2 Branded Top Header */}
-        <div className="bg-gradient-to-r from-[#4C0519] via-[#7A0B2B] to-[#065F46] p-4 sm:p-5 text-white space-y-3">
+        {/* 3-in-1 Super App Branded Top Header */}
+        <div className="bg-gradient-to-r from-[#4C0519] via-[#7A0B2B] to-[#065F46] p-4 sm:p-5 text-white space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-3 min-w-0">
               <div className="w-12 h-12 rounded-full overflow-hidden ring-2 ring-amber-300 shadow-lg bg-[#1a0208] shrink-0">
                 <img
                   src={darshanDualAppLogo}
-                  alt="DarshanDhana & DarshanSamvad 2-in-1 Logo"
+                  alt="DarshanDhana 3-in-1 Super App Logo"
                   className="w-full h-full object-cover scale-[1.08]"
                 />
               </div>
               <div className="min-w-0">
                 <div className="inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-amber-200">
                   <Sparkles className="w-3 h-3 shrink-0" />
-                  <span>1 · DarshanDhana &amp; 2 · DarshanSamvad</span>
+                  <span>1 · DarshanDhana · 2 · Samvad · 3 · VajraSetu</span>
                 </div>
-                <h2 className="font-display text-lg font-black leading-tight truncate">
+                <h2 className="font-display text-base sm:text-lg font-black leading-tight">
                   {t('लॉगिन व साइनअप ज़रूरी है', 'Login & Sign Up Required')}
                 </h2>
               </div>
@@ -244,6 +255,15 @@ export function MandatoryAuthGateModal({
 
             {/* Instant Dual-Language Switcher right on Gate */}
             <div className="inline-flex rounded-xl bg-black/30 p-0.5 border border-white/20 shrink-0">
+              <button
+                type="button"
+                onClick={() => setLang('dual')}
+                className={`px-2 py-1 rounded-lg text-[10px] font-extrabold cursor-pointer ${
+                  lang === 'dual' ? 'bg-amber-300 text-[#1a0208]' : 'text-white/85'
+                }`}
+              >
+                Dual
+              </button>
               <button
                 type="button"
                 onClick={() => setLang('hi')}
@@ -265,10 +285,18 @@ export function MandatoryAuthGateModal({
             </div>
           </div>
 
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-bold text-amber-200">
+            <span className="inline-flex items-center gap-1 rounded-full bg-black/30 px-2.5 py-0.5 border border-white/15">
+              <Clock className="w-3 h-3" />
+              {nowDateTimeLabel}
+            </span>
+            <span>{t('ग्लोबल 100% कॉपीराइट-मुक्त ऐप', 'Global 100% Copyright-Free App')}</span>
+          </div>
+
           <p className="text-[11px] sm:text-xs text-rose-100 leading-snug">
             {t(
-              'सिर्फ 1 बार लॉगिन या साइनअप करें (पब्लिक और ऑनर दोनों के लिए) — एक बार होने के बाद दोबारा कभी नहीं मांगेगा।',
-              'Complete Login or Sign Up once (for both Public & Owner) — after this, the app will never ask you again.'
+              'सिर्फ 1 बार लॉगिन या साइनअप करें — लॉगिन की तारीख व समय रिकॉर्ड होगी और सभी 3 ऐप्स तुरंत खुलेंगे।',
+              'Complete Login or Sign Up once — your Login Date & Time is logged and all 3 Apps unlock cleanly.'
             )}
           </p>
         </div>
@@ -438,14 +466,32 @@ export function MandatoryAuthGateModal({
             </form>
           )}
 
-          <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 flex items-center gap-2 text-[11px] font-bold text-emerald-900">
-            <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
-            <span>
-              {t(
-                'एक बार लॉगिन/साइनअप होने के बाद आपका डिवाइस सेव रहेगा — दोबारा नहीं मांगेगा।',
-                'Once verified, your device stays remembered — you will not be prompted again.'
-              )}
-            </span>
+          {/* Clear Do's & Don'ts Rules Notice */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[10px] font-bold">
+            <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-2.5 text-emerald-900">
+              <div className="flex items-center gap-1 font-black text-emerald-800 mb-1">
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                <span>{t('क्या करना है (Do)', 'What To Do (Allowed)')}</span>
+              </div>
+              <p className="leading-snug">
+                {t(
+                  'ओरिजिनल वीडियो, शॉर्ट्स, सुरक्षित चैट, लाइक, सब्सक्राइब, कमेंट और वज्रसेतु अपडेट्स।',
+                  'Original videos, shorts, safe chats, likes, subscribes, comments & VajraSetu posts.'
+                )}
+              </p>
+            </div>
+            <div className="rounded-xl bg-rose-50 border border-rose-200 p-2.5 text-rose-900">
+              <div className="flex items-center gap-1 font-black text-rose-800 mb-1">
+                <XCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                <span>{t('क्या नहीं करना है (Don’t)', 'What Not To Do (Blocked)')}</span>
+              </div>
+              <p className="leading-snug">
+                {t(
+                  'कॉपीराइट कंटेंट, पाइरेसी, स्कैम, गाली या अवैध सामग्री अपलोड/चैट सख़्त मना है।',
+                  'Copyright clips, piracy, scam links, abuse or illegal uploads are strictly blocked.'
+                )}
+              </p>
+            </div>
           </div>
         </div>
       </div>

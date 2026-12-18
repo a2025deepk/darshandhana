@@ -1,14 +1,22 @@
-// Unified Mobile-Safe Notifications for BOTH DarshanDhana & DarshanSamvad
-// Combines instant In-App Mobile Banner + Gentle Audio Chime with optional OS-level Service Worker Notifications
+// Unified Mobile-Safe Notifications for ALL 3 APPS:
+// 1 · DarshanDhana  |  2 · DarshanSamvad  |  3 · VajraSetu
+// Supports Master ON/OFF + Per-App ON/OFF toggles, In-App Rich Android-Style Banners,
+// Persistent Notification History Feed, Gentle Chime & OS System Notifications
 
 import darshanDualAppLogo from '../assets/images/darshan_dual_app_logo_1797351566415.jpg';
+import vajraSetuLogo from '../assets/images/vajrasetu_app_logo_1797525305658.jpg';
+import { AppSectionKey, NotificationHistoryItem, PerAppNotifPrefs } from '../types';
 
 export type SystemNotifPermission = 'granted' | 'denied' | 'default' | 'unsupported';
 
 const PREF_STORAGE_KEY = 'darshandhana_sys_notif_enabled_v1';
 const SAMVAD_NOTIF_MIRROR_KEY = 'darshandhana_samvad_notif_enabled_v1';
+const PER_APP_PREFS_STORAGE_KEY = 'darshandhana_per_app_notif_v1';
+const NOTIF_HISTORY_STORAGE_KEY = 'darshandhana_notif_history_v1';
+
 export const UNIFIED_NOTIF_CHANGE_EVENT = 'darshandhana_unified_notif_changed';
 export const IN_APP_NOTIF_BANNER_EVENT = 'darshandhana_in_app_notif_banner';
+export const NOTIF_HISTORY_CHANGE_EVENT = 'darshandhana_notif_history_changed';
 
 let swRegPromise: Promise<ServiceWorkerRegistration | null> | null = null;
 const recentTagTimestamps = new Map<string, number>();
@@ -17,8 +25,19 @@ export interface InAppBannerAlert {
   id: string;
   title: string;
   body: string;
-  source?: 'darshandhana' | 'samvad';
+  source?: AppSectionKey;
+  channelLabel?: string;
+  mediaPreview?: string;
+  mediaKind?: 'video' | 'photo' | 'audio' | 'text' | 'poll';
+  url?: string;
 }
+
+const DEFAULT_PER_APP_PREFS: PerAppNotifPrefs = {
+  master: true,
+  darshandhana: true,
+  samvad: true,
+  vajrasetu: true,
+};
 
 export function getSystemNotificationPermission(): SystemNotifPermission {
   if (typeof window === 'undefined' || !('Notification' in window)) {
@@ -31,9 +50,81 @@ export function getSystemNotificationPermission(): SystemNotifPermission {
   }
 }
 
+export function getPerAppNotifPrefs(): PerAppNotifPrefs {
+  if (typeof window === 'undefined') return { ...DEFAULT_PER_APP_PREFS };
+  try {
+    const raw = window.localStorage.getItem(PER_APP_PREFS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<PerAppNotifPrefs>;
+      return {
+        master: parsed.master !== false,
+        darshandhana: parsed.darshandhana !== false,
+        samvad: parsed.samvad !== false,
+        vajrasetu: parsed.vajrasetu !== false,
+      };
+    }
+    const legacyMaster = isSystemNotificationPrefEnabled();
+    return {
+      master: legacyMaster,
+      darshandhana: legacyMaster,
+      samvad: legacyMaster,
+      vajrasetu: legacyMaster,
+    };
+  } catch {
+    return { ...DEFAULT_PER_APP_PREFS };
+  }
+}
+
+export function setPerAppNotifPref(
+  key: keyof PerAppNotifPrefs,
+  enabled: boolean
+): PerAppNotifPrefs {
+  const current = getPerAppNotifPrefs();
+  const next: PerAppNotifPrefs =
+    key === 'master'
+      ? {
+          master: enabled,
+          darshandhana: enabled ? current.darshandhana || true : current.darshandhana,
+          samvad: enabled ? current.samvad || true : current.samvad,
+          vajrasetu: enabled ? current.vajrasetu || true : current.vajrasetu,
+        }
+      : {
+          ...current,
+          [key]: enabled,
+          master: enabled ? true : current.master,
+        };
+
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(PER_APP_PREFS_STORAGE_KEY, JSON.stringify(next));
+      window.localStorage.setItem(PREF_STORAGE_KEY, next.master ? '1' : '0');
+      window.localStorage.setItem(SAMVAD_NOTIF_MIRROR_KEY, next.samvad ? 'on' : 'off');
+      window.dispatchEvent(
+        new CustomEvent(UNIFIED_NOTIF_CHANGE_EVENT, {
+          detail: { enabled: next.master, prefs: next },
+        })
+      );
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  return next;
+}
+
+export function isAppNotificationEnabled(app: AppSectionKey): boolean {
+  const prefs = getPerAppNotifPrefs();
+  if (!prefs.master) return false;
+  return prefs[app] !== false;
+}
+
 export function isSystemNotificationPrefEnabled(): boolean {
   if (typeof window === 'undefined') return true;
   try {
+    const perAppRaw = window.localStorage.getItem(PER_APP_PREFS_STORAGE_KEY);
+    if (perAppRaw) {
+      const parsed = JSON.parse(perAppRaw) as Partial<PerAppNotifPrefs>;
+      if (typeof parsed.master === 'boolean') return parsed.master;
+    }
     const raw = window.localStorage.getItem(PREF_STORAGE_KEY);
     if (raw === '0' || raw === 'off') return false;
     if (raw === '1' || raw === 'on') return true;
@@ -46,16 +137,72 @@ export function isSystemNotificationPrefEnabled(): boolean {
 }
 
 export function setSystemNotificationPrefEnabled(enabled: boolean): void {
+  setPerAppNotifPref('master', enabled);
+}
+
+// Persistent Notification Shade History
+export function getNotificationHistory(): NotificationHistoryItem[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(NOTIF_HISTORY_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as NotificationHistoryItem[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveNotificationHistory(items: NotificationHistoryItem[]): void {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(PREF_STORAGE_KEY, enabled ? '1' : '0');
-    window.localStorage.setItem(SAMVAD_NOTIF_MIRROR_KEY, enabled ? 'on' : 'off');
-    window.dispatchEvent(
-      new CustomEvent(UNIFIED_NOTIF_CHANGE_EVENT, { detail: { enabled } })
-    );
+    const capped = items.slice(0, 120);
+    window.localStorage.setItem(NOTIF_HISTORY_STORAGE_KEY, JSON.stringify(capped));
+    window.dispatchEvent(new CustomEvent(NOTIF_HISTORY_CHANGE_EVENT, { detail: { items: capped } }));
   } catch {
-    // Ignore storage errors
+    // Ignore storage quota errors
   }
+}
+
+export function getUnreadNotificationCount(): number {
+  return getNotificationHistory().filter((n) => !n.read).length;
+}
+
+export function appendNotificationToHistory(
+  entry: Omit<NotificationHistoryItem, 'id' | 'createdAtMs' | 'createdAtLabel' | 'read'>
+): NotificationHistoryItem {
+  const now = Date.now();
+  const item: NotificationHistoryItem = {
+    ...entry,
+    id: `nh-${now}-${Math.random().toString(36).slice(2, 6)}`,
+    createdAtMs: now,
+    createdAtLabel: new Date(now).toLocaleString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+    }),
+    read: false,
+  };
+  const existing = getNotificationHistory();
+  saveNotificationHistory([item, ...existing]);
+  return item;
+}
+
+export function markNotificationRead(id: string): void {
+  const existing = getNotificationHistory();
+  const next = existing.map((item) => (item.id === id ? { ...item, read: true } : item));
+  saveNotificationHistory(next);
+}
+
+export function markAllNotificationsRead(): void {
+  const existing = getNotificationHistory();
+  const next = existing.map((item) => ({ ...item, read: true }));
+  saveNotificationHistory(next);
+}
+
+export function clearNotificationHistory(): void {
+  saveNotificationHistory([]);
 }
 
 export function playGentleNotificationChime(): void {
@@ -89,7 +236,13 @@ export function playGentleNotificationChime(): void {
 export function dispatchInAppNotificationBanner(
   title: string,
   body: string,
-  source: 'darshandhana' | 'samvad' = 'darshandhana'
+  source: AppSectionKey = 'darshandhana',
+  extra?: {
+    channelLabel?: string;
+    mediaPreview?: string;
+    mediaKind?: 'video' | 'photo' | 'audio' | 'text' | 'poll';
+    url?: string;
+  }
 ): void {
   if (typeof window === 'undefined') return;
   try {
@@ -100,6 +253,10 @@ export function dispatchInAppNotificationBanner(
           title,
           body,
           source,
+          channelLabel: extra?.channelLabel,
+          mediaPreview: extra?.mediaPreview,
+          mediaKind: extra?.mediaKind,
+          url: extra?.url,
         },
       })
     );
@@ -154,8 +311,18 @@ export interface SystemNotificationPayload {
   force?: boolean;
   requireInteraction?: boolean;
   vibrate?: number[];
-  source?: 'darshandhana' | 'samvad';
+  source?: AppSectionKey;
+  actionType?: string;
+  channelLabel?: string;
+  mediaPreview?: string;
+  mediaKind?: 'video' | 'photo' | 'audio' | 'text' | 'poll';
   silentInApp?: boolean;
+}
+
+function defaultDeepLinkForApp(app: AppSectionKey): string {
+  if (app === 'samvad') return '/?tab=samvad';
+  if (app === 'vajrasetu') return '/?tab=vajrasetu';
+  return '/?tab=home';
 }
 
 export async function sendSystemNotification(
@@ -164,15 +331,16 @@ export async function sendSystemNotification(
   if (typeof window === 'undefined') {
     return false;
   }
-  if (!payload.force && !isSystemNotificationPrefEnabled()) {
+  const targetApp: AppSectionKey = payload.source ?? 'darshandhana';
+  if (!payload.force && !isAppNotificationEnabled(targetApp)) {
     return false;
   }
 
-  // Prevent duplicate bursts (e.g., local action + immediate Firestore snapshot echo)
+  // Prevent duplicate bursts (e.g., local action + immediate WS/Firestore echo)
   const dedupeKey = payload.tag || `${payload.title}::${payload.body}`;
   const now = Date.now();
   const prevTs = recentTagTimestamps.get(dedupeKey) ?? 0;
-  if (!payload.force && now - prevTs < 4000) {
+  if (!payload.force && now - prevTs < 3500) {
     return false;
   }
   recentTagTimestamps.set(dedupeKey, now);
@@ -182,14 +350,36 @@ export async function sendSystemNotification(
     }
   }
 
-  // 1. Always fire reliable Mobile-Safe In-App Notification Banner + Gentle Chime!
+  const targetUrl = payload.url || defaultDeepLinkForApp(targetApp);
+  const preview = payload.mediaPreview || payload.image;
+  const safeStoredPreview =
+    preview && !preview.startsWith('blob:') && !preview.startsWith('data:video/')
+      ? preview.slice(0, 600)
+      : undefined;
+
+  // 0. Always store in Android-style Notification History Feed
+  if (!payload.silentInApp) {
+    appendNotificationToHistory({
+      app: targetApp,
+      actionType: payload.actionType || 'activity',
+      title: payload.title,
+      body: payload.body,
+      channelLabel: payload.channelLabel,
+      mediaPreview: safeStoredPreview,
+      mediaKind: payload.mediaKind,
+      url: targetUrl,
+    });
+  }
+
+  // 1. Fire Mobile-Safe In-App Notification Banner + Gentle Chime
   if (!payload.silentInApp) {
     playGentleNotificationChime();
-    dispatchInAppNotificationBanner(
-      payload.title,
-      payload.body,
-      payload.source ?? 'darshandhana'
-    );
+    dispatchInAppNotificationBanner(payload.title, payload.body, targetApp, {
+      channelLabel: payload.channelLabel,
+      mediaPreview: preview,
+      mediaKind: payload.mediaKind,
+      url: targetUrl,
+    });
   }
 
   // 2. Also fire Phone / OS System Notification when browser permission is granted
@@ -197,11 +387,10 @@ export async function sendSystemNotification(
     return true;
   }
 
+  const iconUrl = targetApp === 'vajrasetu' ? vajraSetuLogo : darshanDualAppLogo;
   const safeImage =
-    payload.image &&
-    !payload.image.startsWith('blob:') &&
-    !payload.image.startsWith('data:')
-      ? payload.image
+    preview && !preview.startsWith('blob:') && !preview.startsWith('data:')
+      ? preview
       : undefined;
 
   const notifOptions: NotificationOptions & {
@@ -209,17 +398,23 @@ export async function sendSystemNotification(
     renotify?: boolean;
     image?: string;
     requireInteraction?: boolean;
+    timestamp?: number;
     actions?: Array<{ action: string; title: string }>;
   } = {
     body: payload.body,
-    icon: darshanDualAppLogo,
-    badge: darshanDualAppLogo,
-    tag: payload.tag || 'darshandhana-alert',
+    icon: iconUrl,
+    badge: iconUrl,
+    tag: payload.tag || `darshandhana-${targetApp}-alert`,
     renotify: true,
     requireInteraction: Boolean(payload.requireInteraction),
     vibrate: payload.vibrate ?? [160, 80, 160],
+    timestamp: now,
     silent: false,
-    data: { url: payload.url || '/' },
+    actions: [
+      { action: 'open', title: 'Open / खोलें' },
+      { action: 'dismiss', title: 'Dismiss / हटाएं' },
+    ],
+    data: { url: targetUrl },
   };
 
   if (safeImage) {
@@ -247,8 +442,8 @@ export async function sendSystemNotification(
   try {
     const n = new Notification(payload.title, {
       body: payload.body,
-      icon: darshanDualAppLogo,
-      tag: payload.tag || 'darshandhana-alert',
+      icon: iconUrl,
+      tag: payload.tag || `darshandhana-${targetApp}-alert`,
       requireInteraction: Boolean(payload.requireInteraction),
     });
     n.onclick = () => {

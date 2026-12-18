@@ -1242,7 +1242,7 @@ export function SamvadRoyalCardsGallery({
   );
 
   const primaryLangKey: 'hi' | 'en' =
-    cardLangMode === 'hi' ? 'hi' : cardLangMode === 'en' ? 'en' : lang;
+    cardLangMode === 'hi' ? 'hi' : cardLangMode === 'en' ? 'en' : lang === 'en' ? 'en' : 'hi';
   const secondaryLangKey: 'hi' | 'en' = primaryLangKey === 'hi' ? 'en' : 'hi';
 
   const pickTemplateFields = (
@@ -2365,7 +2365,7 @@ export function SamvadRoyalCardsGallery({
                               return;
                             }
                             const nextPrimary: 'hi' | 'en' =
-                              opt.id === 'hi' ? 'hi' : opt.id === 'en' ? 'en' : lang;
+                              opt.id === 'hi' ? 'hi' : opt.id === 'en' ? 'en' : lang === 'en' ? 'en' : 'hi';
                             const nextSecondary: 'hi' | 'en' = nextPrimary === 'hi' ? 'en' : 'hi';
                             if (nextPrimary !== primaryLangKey) {
                               const custom = customizations[editingTemplate.id];

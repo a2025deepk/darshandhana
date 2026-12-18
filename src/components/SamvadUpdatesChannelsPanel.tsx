@@ -1,21 +1,34 @@
 import {
+  Ban,
+  BarChart3,
   Check,
+  CheckCircle2,
+  Eye,
+  Flame,
+  Forward,
   Heart,
   Image as ImageIcon,
   LogIn,
   Megaphone,
+  MessageCircle,
+  Pin,
   Plus,
+  Search,
   Send,
   ShieldCheck,
-  Sparkles,
   ThumbsUp,
   Trash2,
   Users,
+  Video,
   X,
+  Zap,
 } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import vajraSetuLogo from '../assets/images/vajrasetu_app_logo_1797525305658.jpg';
 import { useAppLanguage } from '../context/LanguageContext';
 import { checkContentSafety } from '../data/initialData';
+import { auth } from '../firebase';
+import { VajraPostComment } from '../types';
 import {
   auditUploadForCopyright,
   COPYRIGHT_REJECT_BANNER,
@@ -25,165 +38,196 @@ import {
 } from '../utils/copyrightGuard';
 import { auditSamvadSafety } from '../utils/safetyGuard';
 
-export interface SamvadUpdateChannel {
+export interface VajraChannel {
   id: string;
+  handle: string;
   nameHi: string;
   nameEn: string;
   descHi: string;
   descEn: string;
+  category: string;
   accentColor: string;
-  baseFollowers: number;
+  ownerUid: string;
+  ownerName: string;
+  subscriberUids: string[];
+  baseSubscribers: number;
   verified: boolean;
+  createdAtMs: number;
 }
 
-export interface SamvadChannelUpdatePost {
+export interface VajraChannelPostPollOption {
+  id: string;
+  label: string;
+  votes: number;
+}
+
+export interface VajraChannelPost {
   id: string;
   channelId: string;
   authorName: string;
+  authorHandle: string;
   authorUid: string;
   textHi: string;
   textEn: string;
-  photoUrl?: string;
-  photoName?: string;
+  mediaType: 'text' | 'photo' | 'video' | 'poll';
+  mediaUrl?: string;
+  originalFileName?: string;
+  fileSizeBytes?: number;
+  pollQuestion?: string;
+  pollOptions?: VajraChannelPostPollOption[];
+  views: number;
+  reactions: { heart: number; like: number; fire: number; bolt: number };
+  comments?: VajraPostComment[];
+  status?: 'pending' | 'approved' | 'rejected';
+  moderationReason?: string;
+  pinned?: boolean;
   createdAtLabel: string;
   createdAtMs: number;
-  likes: number;
-  celebrates: number;
   isDefault?: boolean;
 }
 
-const FOLLOWED_CHANNELS_KEY = 'darshandhana_samvad_followed_channels_v1';
-const CHANNEL_POSTS_KEY = 'darshandhana_samvad_channel_updates_v1';
-const CHANNEL_REACTIONS_KEY = 'darshandhana_samvad_channel_reactions_v1';
+export interface ForwardBroadcastPayload {
+  sourceLabel: string;
+  text: string;
+  mediaType: 'text' | 'photo' | 'video';
+  mediaUrl?: string;
+  originalFileName?: string;
+  fileSizeBytes?: number;
+}
 
-const OFFICIAL_CHANNELS: SamvadUpdateChannel[] = [
+const VAJRA_CHANNELS_CACHE_KEY = 'vajrasetu_channels_cache_v1';
+const VAJRA_CHANNEL_SUBS_KEY = 'vajrasetu_channel_subs_v1';
+
+const FALLBACK_CHANNELS: VajraChannel[] = [
   {
-    id: 'ch-darshandhana-official',
-    nameHi: 'दर्शनधना ऑफिशियल अपडेट्स',
-    nameEn: 'DarshanDhana Official',
-    descHi: 'नए ऐप फीचर्स, सुरक्षा नियम और कम्युनिटी घोषणाएं',
-    descEn: 'New app features, safety guidelines & community announcements',
-    accentColor: '#BE123C',
-    baseFollowers: 1840,
+    id: 'ch-vajrasetu-official',
+    handle: '@VajraSetuOfficial',
+    nameHi: 'वज्रसेतु ऑफिशियल न्यूज़',
+    nameEn: 'VajraSetu Official',
+    descHi: 'बिना किसी शोर-शराबे के तेज़ ब्रॉडकास्ट, नए अपडेट्स और कम्युनिटी घोषणाएं।',
+    descEn: 'Lightning-fast broadcasts, app releases, safety rules & community dispatches.',
+    category: 'Official',
+    accentColor: '#9F1239',
+    ownerUid: 'official_host',
+    ownerName: 'VajraSetu Team',
+    subscriberUids: [],
+    baseSubscribers: 2480,
     verified: true,
+    createdAtMs: Date.now() - 86400000 * 5,
   },
   {
     id: 'ch-festivals-royal-cards',
+    handle: '@RoyalCardsStudio',
     nameHi: 'त्योहार व रॉयल कार्ड्स गैलरी',
     nameEn: 'Festivals & Royal Cards',
-    descHi: 'नववर्ष 2027, शादी, जन्मदिन और त्योहारों के नए कार्ड अपडेट्स',
-    descEn: 'New Year 2027, Shaadi, Birthday & festive royal card drops',
+    descHi: 'नववर्ष 2027, शादी, जन्मदिन और त्योहारों के नए कार्ड अपडेट्स व वीडियो ग्रीटिंग्स।',
+    descEn: 'New Year 2027, Shaadi, Birthday & festive royal card drops and original greetings.',
+    category: 'Festivals',
     accentColor: '#B45309',
-    baseFollowers: 1420,
+    ownerUid: 'official_host',
+    ownerName: 'Royal Cards Studio',
+    subscriberUids: [],
+    baseSubscribers: 1640,
     verified: true,
+    createdAtMs: Date.now() - 86400000 * 4,
   },
   {
     id: 'ch-local-bulletin',
+    handle: '@BharatRozgarPulse',
     nameHi: 'लोकल समाचार व अवसर बुलेटिन',
-    nameEn: 'Local Jobs & Community Bulletin',
-    descHi: 'आस-पास के उपयोगी अवसर, शिक्षा और सकारात्मक समाचार',
-    descEn: 'Helpful local opportunities, education & verified updates',
-    accentColor: '#0F766E',
-    baseFollowers: 1190,
+    nameEn: 'Jobs & Community Bulletin',
+    descHi: 'आस-पास के उपयोगी अवसर, शिक्षा और सकारात्मक समाचार सीधे चैनल पर।',
+    descEn: 'Verified local opportunities, exams, skill alerts & community news.',
+    category: 'Jobs & Alerts',
+    accentColor: '#065F46',
+    ownerUid: 'official_host',
+    ownerName: 'Rozgar Bulletin',
+    subscriberUids: [],
+    baseSubscribers: 1390,
     verified: true,
+    createdAtMs: Date.now() - 86400000 * 3,
   },
   {
     id: 'ch-daily-suvichar',
+    handle: '@SuvicharShakti',
     nameHi: 'प्रातःकालीन सुविचार व प्रेरणा',
     nameEn: 'Daily Suvichar & Motivation',
-    descHi: 'हर सुबह के लिए 100% ओरिजिनल सकारात्मक विचार',
-    descEn: '100% original positive daily thoughts for every morning',
-    accentColor: '#6D28D9',
-    baseFollowers: 960,
+    descHi: 'हर सुबह के लिए 100% ओरिजिनल सकारात्मक विचार और प्रेरणादायक संदेश।',
+    descEn: '100% original uplifting morning thoughts & creative inspiration.',
+    category: 'Inspiration',
+    accentColor: '#5B21B6',
+    ownerUid: 'official_host',
+    ownerName: 'VajraSetu Suvichar',
+    subscriberUids: [],
+    baseSubscribers: 1120,
     verified: true,
+    createdAtMs: Date.now() - 86400000 * 2,
   },
 ];
 
-const DEFAULT_CHANNEL_POSTS: SamvadChannelUpdatePost[] = [
+const FALLBACK_POSTS: VajraChannelPost[] = [
   {
-    id: 'upd-default-1',
-    channelId: 'ch-darshandhana-official',
-    authorName: 'DarshanDhana Team',
+    id: 'vj-post-1',
+    channelId: 'ch-vajrasetu-official',
+    authorName: 'VajraSetu Team',
+    authorHandle: '@VajraSetuOfficial',
     authorUid: 'official_host',
     textHi:
-      'एक ही ऐप में दो ऐप! अब DarshanDhana के साथ DarshanSamvad में सुरक्षित चैट्स, अपडेट्स चैनल्स, 24-घंटे मोमेंट्स और 60 रॉयल कार्ड्स एक साथ उपलब्ध हैं।',
+      'VajraSetu में आपका स्वागत है! यहाँ आप अनलिमिटेड ब्रॉडकास्ट चैनल बना सकते हैं, किसी भी कॉन्टैक्ट को वीडियो/फोटो/वॉइस भेज सकते हैं और एक टैप में पोस्ट फॉरवर्ड कर सकते हैं।',
     textEn:
-      '2 Apps inside 1 App! Alongside DarshanDhana, DarshanSamvad now brings verified Chats, Broadcast Updates Channels, 24-Hr Moments, and 60 Royal Cards in one place.',
+      'Welcome to VajraSetu! Create unlimited Broadcast Channels, share videos, photos & voice notes with saved contacts, organize folders, and forward posts in 1 tap — 100% copyright-free.',
+    mediaType: 'text',
+    views: 1842,
+    reactions: { heart: 142, like: 98, fire: 84, bolt: 116 },
+    pinned: true,
     createdAtLabel: 'Official · Pinned',
-    createdAtMs: Date.now() - 3600 * 1000 * 3,
-    likes: 128,
-    celebrates: 64,
+    createdAtMs: Date.now() - 3600000 * 4,
     isDefault: true,
   },
   {
-    id: 'upd-default-2',
+    id: 'vj-post-2',
     channelId: 'ch-festivals-royal-cards',
     authorName: 'Royal Cards Studio',
+    authorHandle: '@RoyalCardsStudio',
     authorUid: 'official_host',
     textHi:
-      'हैप्पी न्यू ईयर 2027 के 20 नए कलरफुल और शाही कार्ड्स लाइव हो चुके हैं! Royal Cards (60) टैब में जाकर अपनी फोटो व नाम लिखकर सीधे शेयर करें।',
+      'हैप्पी न्यू ईयर 2027 के 20 नए कलरफुल और शाही कार्ड्स लाइव हो चुके हैं! Royal Cards (60) टैब में जाकर अपनी फोटो व नाम लिखकर सीधे चैट में शेयर करें।',
     textEn:
-      '20 brand-new Colorful & Royal Happy New Year 2027 cards are live! Open the Royal Cards (60) tab to add your photo & name, then share directly.',
+      '20 brand-new Royal Happy New Year 2027 cards are live! Customize with your photo & name inside Royal Cards (60) and forward straight to chats.',
+    mediaType: 'text',
+    views: 1290,
+    reactions: { heart: 96, like: 63, fire: 48, bolt: 55 },
     createdAtLabel: 'Today',
-    createdAtMs: Date.now() - 3600 * 1000 * 2,
-    likes: 94,
-    celebrates: 51,
-    isDefault: true,
-  },
-  {
-    id: 'upd-default-3',
-    channelId: 'ch-daily-suvichar',
-    authorName: 'DarshanSuvichar',
-    authorUid: 'official_host',
-    textHi:
-      'सच्ची मेहनत, विनम्रता और अपनों का साथ — यही जीवन की सबसे बड़ी पूँजी है। आपका आज का दिन मंगलमय और सफल हो!',
-    textEn:
-      'Honest effort, humility, and family warmth are life’s greatest treasures. Wishing you a peaceful and successful day ahead!',
-    createdAtLabel: 'Today',
-    createdAtMs: Date.now() - 3600 * 1000,
-    likes: 76,
-    celebrates: 33,
+    createdAtMs: Date.now() - 3600000 * 2,
     isDefault: true,
   },
 ];
 
-function loadFollowedIds(): string[] {
-  if (typeof window === 'undefined') return ['ch-darshandhana-official', 'ch-festivals-royal-cards'];
+async function getRequestAuthHeaders(): Promise<Record<string, string>> {
+  const headers: Record<string, string> = {};
   try {
-    const raw = window.localStorage.getItem(FOLLOWED_CHANNELS_KEY);
-    if (!raw) return ['ch-darshandhana-official', 'ch-festivals-royal-cards'];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+    const token = await auth?.currentUser?.getIdToken?.();
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
   } catch {
-    return ['ch-darshandhana-official', 'ch-festivals-royal-cards'];
+    // ignore
   }
+  if (typeof window !== 'undefined') {
+    try {
+      const raw = window.localStorage.getItem('darshandhana_completed_auth_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw) as { uid?: string };
+        if (parsed?.uid) headers['X-App-Account-Uid'] = parsed.uid;
+      }
+    } catch {
+      // ignore
+    }
+  }
+  return headers;
 }
 
-function loadUserPosts(): SamvadChannelUpdatePost[] {
-  if (typeof window === 'undefined') return [];
-  try {
-    const raw = window.localStorage.getItem(CHANNEL_POSTS_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as SamvadChannelUpdatePost[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-function loadUserReactions(): Record<string, { liked?: boolean; celebrated?: boolean }> {
-  if (typeof window === 'undefined') return {};
-  try {
-    const raw = window.localStorage.getItem(CHANNEL_REACTIONS_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch {
-    return {};
-  }
-}
-
-async function compressUpdatePhoto(file: File): Promise<string> {
+async function compressBroadcastPhoto(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
@@ -191,7 +235,7 @@ async function compressUpdatePhoto(file: File): Promise<string> {
       if (!raw) return reject(new Error('Empty image'));
       const img = new Image();
       img.onload = () => {
-        const maxDim = 900;
+        const maxDim = 960;
         const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
         const w = Math.max(1, Math.round(img.width * scale));
         const h = Math.max(1, Math.round(img.height * scale));
@@ -201,7 +245,7 @@ async function compressUpdatePhoto(file: File): Promise<string> {
         const ctx = canvas.getContext('2d');
         if (!ctx) return resolve(raw);
         ctx.drawImage(img, 0, 0, w, h);
-        resolve(canvas.toDataURL('image/jpeg', 0.82) || raw);
+        resolve(canvas.toDataURL('image/jpeg', 0.84) || raw);
       };
       img.onerror = () => resolve(raw);
       img.src = raw;
@@ -211,106 +255,305 @@ async function compressUpdatePhoto(file: File): Promise<string> {
   });
 }
 
+async function uploadChannelMedia(id: string, blob: Blob, fileName: string): Promise<string> {
+  try {
+    const authHeaders = await getRequestAuthHeaders();
+    const res = await fetch(`/api/samvad/media/${encodeURIComponent(id)}`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        ...authHeaders,
+        'Content-Type': blob.type || 'video/mp4',
+        'X-Original-Filename': encodeURIComponent(fileName || 'vajra-media'),
+      },
+      body: blob,
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { mediaUrl?: string };
+      if (data.mediaUrl) return data.mediaUrl;
+    }
+  } catch {
+    // fallback below
+  }
+  if (blob.size <= 8 * 1024 * 1024) {
+    return new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+      reader.onerror = () => resolve('');
+      reader.readAsDataURL(blob);
+    });
+  }
+  return '';
+}
+
+function getDeviceSubKey(): string {
+  if (typeof window === 'undefined') return 'device-local';
+  const k = 'vajrasetu_device_sub_key_v1';
+  let v = window.localStorage.getItem(k);
+  if (!v) {
+    v = `dev-${Math.random().toString(36).slice(2, 10)}`;
+    window.localStorage.setItem(k, v);
+  }
+  return v;
+}
+
 interface SamvadUpdatesChannelsPanelProps {
   isVerifiedMember: boolean;
   isAdminUser: boolean;
   isBannedUser: boolean;
+  ownerApiToken?: string | null;
   myUid: string;
   myName: string;
   onSignIn: () => void;
   onToast: (msg: string) => void;
+  onForwardPost?: (payload: ForwardBroadcastPayload) => void;
 }
 
 export function SamvadUpdatesChannelsPanel({
   isVerifiedMember,
   isAdminUser,
   isBannedUser,
+  ownerApiToken,
   myUid,
   myName,
   onSignIn,
   onToast,
+  onForwardPost,
 }: SamvadUpdatesChannelsPanelProps) {
   const { lang, t } = useAppLanguage();
-  const [followedIds, setFollowedIds] = useState<string[]>(() => loadFollowedIds());
-  const [userPosts, setUserPosts] = useState<SamvadChannelUpdatePost[]>(() => loadUserPosts());
-  const [reactions, setReactions] = useState<
-    Record<string, { liked?: boolean; celebrated?: boolean }>
-  >(() => loadUserReactions());
+  const [channels, setChannels] = useState<VajraChannel[]>(FALLBACK_CHANNELS);
+  const [posts, setPosts] = useState<VajraChannelPost[]>(FALLBACK_POSTS);
+  const [followedLocal, setFollowedLocal] = useState<string[]>(() => {
+    if (typeof window === 'undefined') return ['ch-vajrasetu-official'];
+    try {
+      const raw = window.localStorage.getItem(VAJRA_CHANNEL_SUBS_KEY);
+      const parsed = raw ? JSON.parse(raw) : ['ch-vajrasetu-official'];
+      return Array.isArray(parsed) ? parsed : ['ch-vajrasetu-official'];
+    } catch {
+      return ['ch-vajrasetu-official'];
+    }
+  });
 
-  const [filterMode, setFilterMode] = useState<'all' | 'following' | string>('all');
+  const [selectedChannelId, setSelectedChannelId] = useState<string>('all');
+  const [filterFollowingOnly, setFilterFollowingOnly] = useState(false);
+  const [searchText, setSearchText] = useState('');
+
+  // Create New Channel modal state
+  const [createOpen, setCreateOpen] = useState(false);
+  const [newChName, setNewChName] = useState('');
+  const [newChHandle, setNewChHandle] = useState('');
+  const [newChCategory, setNewChCategory] = useState('Community');
+  const [newChDesc, setNewChDesc] = useState('');
+  const [newChColor, setNewChColor] = useState('#9F1239');
+  const [createError, setCreateError] = useState('');
+  const [isCreatingCh, setIsCreatingCh] = useState(false);
+
+  // Composer state
   const [composerOpen, setComposerOpen] = useState(false);
-  const [draftChannelId, setDraftChannelId] = useState<string>(OFFICIAL_CHANNELS[0].id);
+  const [draftChannelId, setDraftChannelId] = useState<string>(FALLBACK_CHANNELS[0].id);
   const [draftText, setDraftText] = useState('');
   const [draftPhotoUrl, setDraftPhotoUrl] = useState('');
   const [draftPhotoName, setDraftPhotoName] = useState('');
+  const [draftVideoFile, setDraftVideoFile] = useState<File | null>(null);
+  const [draftVideoPreview, setDraftVideoPreview] = useState('');
+  const [draftVideoName, setDraftVideoName] = useState('');
+  const [draftVideoSize, setDraftVideoSize] = useState(0);
+  const [pollOpen, setPollOpen] = useState(false);
+  const [pollQuestion, setPollQuestion] = useState('');
+  const [pollOpt1, setPollOpt1] = useState('');
+  const [pollOpt2, setPollOpt2] = useState('');
   const [draftError, setDraftError] = useState<{ banner: string; reason: string } | null>(null);
+  const [isPublishing, setIsPublishing] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const videoInputRef = useRef<HTMLInputElement | null>(null);
 
-  const allPosts = useMemo(
-    () => [...userPosts, ...DEFAULT_CHANNEL_POSTS].sort((a, b) => b.createdAtMs - a.createdAtMs),
-    [userPosts]
+  const loadChannels = useCallback(async () => {
+    try {
+      const res = await fetch('/api/samvad/channels', { cache: 'no-store' });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          channels?: VajraChannel[];
+          posts?: VajraChannelPost[];
+        };
+        if (Array.isArray(data.channels) && data.channels.length > 0) {
+          setChannels(data.channels);
+        }
+        if (Array.isArray(data.posts)) {
+          setPosts(data.posts);
+        }
+        try {
+          window.localStorage.setItem(
+            VAJRA_CHANNELS_CACHE_KEY,
+            JSON.stringify({ channels: data.channels || [], posts: data.posts || [] })
+          );
+        } catch {
+          // ignore
+        }
+        return;
+      }
+    } catch {
+      // ignore and fall back to cache
+    }
+    try {
+      const raw = window.localStorage.getItem(VAJRA_CHANNELS_CACHE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { channels?: VajraChannel[]; posts?: VajraChannelPost[] };
+        if (Array.isArray(parsed.channels) && parsed.channels.length > 0) {
+          setChannels(parsed.channels);
+        }
+        if (Array.isArray(parsed.posts) && parsed.posts.length > 0) {
+          setPosts(parsed.posts);
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadChannels();
+  }, [loadChannels]);
+
+  useEffect(() => {
+    if (!channels.some((c) => c.id === draftChannelId) && channels[0]) {
+      setDraftChannelId(channels[0].id);
+    }
+  }, [channels, draftChannelId]);
+
+  const effectiveSubKey = myUid || getDeviceSubKey();
+
+  const isSubscribed = useCallback(
+    (ch: VajraChannel) =>
+      ch.subscriberUids?.includes(effectiveSubKey) || followedLocal.includes(ch.id),
+    [effectiveSubKey, followedLocal]
   );
 
-  const visiblePosts = useMemo(() => {
-    if (filterMode === 'all') return allPosts;
-    if (filterMode === 'following') {
-      return allPosts.filter((p) => followedIds.includes(p.channelId));
+  const toggleSubscribe = async (ch: VajraChannel) => {
+    const currently = isSubscribed(ch);
+    const nextLocal = currently
+      ? followedLocal.filter((id) => id !== ch.id)
+      : [...followedLocal, ch.id];
+    setFollowedLocal(nextLocal);
+    try {
+      window.localStorage.setItem(VAJRA_CHANNEL_SUBS_KEY, JSON.stringify(nextLocal));
+    } catch {
+      // ignore
     }
-    return allPosts.filter((p) => p.channelId === filterMode);
-  }, [allPosts, filterMode, followedIds]);
 
-  const toggleFollow = (channelId: string) => {
-    setFollowedIds((prev) => {
-      const exists = prev.includes(channelId);
-      const next = exists ? prev.filter((id) => id !== channelId) : [...prev, channelId];
-      try {
-        window.localStorage.setItem(FOLLOWED_CHANNELS_KEY, JSON.stringify(next));
-      } catch {
-        // ignore
-      }
-      onToast(
-        exists
-          ? t('चैनल अनफॉलो किया गया।', 'Unfollowed channel.')
-          : t('चैनल फॉलो कर लिया गया! अब इसके नए अपडेट्स दिखेंगे।', 'Channel followed! You will see its latest updates.')
-      );
-      return next;
-    });
+    setChannels((prev) =>
+      prev.map((item) => {
+        if (item.id !== ch.id) return item;
+        const list = item.subscriberUids || [];
+        return {
+          ...item,
+          subscriberUids: currently
+            ? list.filter((u) => u !== effectiveSubKey)
+            : [...list.filter((u) => u !== effectiveSubKey), effectiveSubKey],
+        };
+      })
+    );
+
+    try {
+      const headers = await getRequestAuthHeaders();
+      await fetch(`/api/samvad/channels/${encodeURIComponent(ch.id)}/subscribe`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', ...headers },
+        body: JSON.stringify({ deviceId: getDeviceSubKey() }),
+      });
+    } catch {
+      // local fallback active
+    }
+
+    onToast(
+      currently
+        ? t(`${ch.handle} से अनसब्सक्राइब किया गया।`, `Unsubscribed from ${ch.handle}.`)
+        : t(`${ch.handle} सब्सक्राइब किया गया! अब हर ब्रॉडकास्ट दिखेगा।`, `Subscribed to ${ch.handle}!`)
+    );
   };
 
-  const toggleReaction = (postId: string, kind: 'liked' | 'celebrated') => {
-    setReactions((prev) => {
-      const current = prev[postId] || {};
-      const next = {
-        ...prev,
-        [postId]: { ...current, [kind]: !current[kind] },
+  const handleCreateChannel = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCreateError('');
+    if (!isVerifiedMember) {
+      onSignIn();
+      return;
+    }
+    const cleanName = newChName.trim();
+    const cleanHandle = (newChHandle.trim() || cleanName).replace(/[^a-zA-Z0-9_]/g, '').slice(0, 28);
+    if (cleanName.length < 3 || cleanHandle.length < 3) {
+      setCreateError(t('कम से कम 3 अक्षर का चैनल नाम और हैंडल लिखें।', 'Enter at least 3 characters for Name & @handle.'));
+      return;
+    }
+    const illegal = auditSamvadSafety([cleanName, cleanHandle, newChDesc]);
+    if (!illegal.safe) {
+      setCreateError(illegal.reason);
+      return;
+    }
+    const copyCheck = auditUploadForCopyright({ textParts: [cleanName, cleanHandle, newChDesc] });
+    if (!copyCheck.allowed) {
+      setCreateError(copyCheck.reason);
+      return;
+    }
+
+    setIsCreatingCh(true);
+    try {
+      const headers = await getRequestAuthHeaders();
+      const res = await fetch('/api/samvad/channels', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', ...headers },
+        body: JSON.stringify({
+          name: cleanName,
+          handle: cleanHandle,
+          description: newChDesc.trim(),
+          category: newChCategory,
+          accentColor: newChColor,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        channel?: VajraChannel;
+        error?: string;
+        reason?: string;
       };
-      try {
-        window.localStorage.setItem(CHANNEL_REACTIONS_KEY, JSON.stringify(next));
-      } catch {
-        // ignore
+      if (!res.ok || !data.channel) {
+        setCreateError(data.reason || data.error || t('चैनल नहीं बन पाया।', 'Could not create channel.'));
+        setIsCreatingCh(false);
+        return;
       }
-      return next;
-    });
+      setChannels((prev) => [data.channel!, ...prev]);
+      setDraftChannelId(data.channel.id);
+      setSelectedChannelId(data.channel.id);
+      setNewChName('');
+      setNewChHandle('');
+      setNewChDesc('');
+      setCreateOpen(false);
+      setComposerOpen(true);
+      onToast(t(`नया वज्रसेतु चैनल ${data.channel.handle} तैयार है!`, `Broadcast Channel ${data.channel.handle} created!`));
+    } catch {
+      setCreateError(t('नेटवर्क त्रुटि। कृपया फिर प्रयास करें।', 'Network error creating channel.'));
+    } finally {
+      setIsCreatingCh(false);
+    }
   };
 
   const handlePickPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setDraftError(null);
-
     if (!file.type.startsWith('image/')) {
-      onToast(t('कृपया सही फोटो (JPG/PNG/WebP) चुनें।', 'Please select a valid photo (JPG/PNG/WebP).'));
+      onToast(t('कृपया सही फोटो चुनें।', 'Please select a valid image file.'));
       e.target.value = '';
       return;
     }
-
     const audit = await inspectFileForCopyright(file);
     if (!audit.allowed) {
       recordBlockedCopyrightAttempt({
         source: 'channel_update',
-        channelHandle: 'SamvadUpdatesChannel',
+        channelHandle: 'VajraSetuChannel',
         fileName: file.name,
         snippet: file.name,
         reason: audit.reason,
@@ -320,23 +563,64 @@ export function SamvadUpdatesChannelsPanel({
       e.target.value = '';
       return;
     }
-
     try {
-      const compressed = await compressUpdatePhoto(file);
+      const compressed = await compressBroadcastPhoto(file);
       setDraftPhotoUrl(compressed);
       setDraftPhotoName(file.name);
+      if (draftVideoPreview.startsWith('blob:')) URL.revokeObjectURL(draftVideoPreview);
+      setDraftVideoFile(null);
+      setDraftVideoPreview('');
+      setDraftVideoName('');
+      setDraftVideoSize(0);
     } catch {
       onToast(t('फोटो लोड नहीं हो पाई।', 'Could not load image.'));
     }
     e.target.value = '';
   };
 
-  const handlePublishUpdate = (e: React.FormEvent) => {
+  const handlePickVideo = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setDraftError(null);
+    if (!file.type.startsWith('video/')) {
+      onToast(t('कृपया सही वीडियो फाइल चुनें।', 'Please select a valid video file.'));
+      e.target.value = '';
+      return;
+    }
+    if (file.size > 95 * 1024 * 1024) {
+      onToast(t('95 MB से छोटा वीडियो चुनें।', 'Select a video smaller than 95 MB.'));
+      e.target.value = '';
+      return;
+    }
+    const audit = await inspectFileForCopyright(file);
+    if (!audit.allowed) {
+      recordBlockedCopyrightAttempt({
+        source: 'channel_update',
+        channelHandle: 'VajraSetuChannel',
+        fileName: file.name,
+        snippet: file.name,
+        reason: audit.reason,
+      });
+      setDraftError({ banner: audit.banner, reason: audit.reason });
+      onToast(COPYRIGHT_REJECT_BANNER);
+      e.target.value = '';
+      return;
+    }
+    if (draftVideoPreview.startsWith('blob:')) URL.revokeObjectURL(draftVideoPreview);
+    setDraftVideoFile(file);
+    setDraftVideoPreview(URL.createObjectURL(file));
+    setDraftVideoName(file.name);
+    setDraftVideoSize(file.size);
+    setDraftPhotoUrl('');
+    setDraftPhotoName('');
+    e.target.value = '';
+  };
+
+  const handlePublishPost = async (e: React.FormEvent) => {
     e.preventDefault();
     setDraftError(null);
-
     if (isBannedUser) {
-      onToast(t('आपका अकाउंट प्रतिबंधित है।', 'Your account is suspended from posting.'));
+      onToast(t('आपका अकाउंट प्रतिबंधित है।', 'Account suspended.'));
       return;
     }
     if (!isVerifiedMember) {
@@ -345,459 +629,947 @@ export function SamvadUpdatesChannelsPanel({
     }
 
     const clean = draftText.trim();
-    if (!clean && !draftPhotoUrl) {
+    const isPoll = pollOpen && pollQuestion.trim().length > 0;
+    if (!clean && !draftPhotoUrl && !draftVideoFile && !isPoll) {
       setDraftError({
-        banner: t('अपडेट खाली है', 'Update Is Empty'),
-        reason: t('कृपया अपना ओरिजिनल टेक्स्ट लिखें या फोटो चुनें।', 'Please write an original update or attach an original photo.'),
+        banner: t('ब्रॉडकास्ट खाली है', 'Broadcast Is Empty'),
+        reason: t('कृपया टेक्स्ट, वीडियो, फोटो या पोल जोड़ें।', 'Please add text, video, photo or poll.'),
       });
       return;
     }
 
-    const illegal = auditSamvadSafety([clean, draftPhotoName]);
+    const illegal = auditSamvadSafety([clean, pollQuestion, draftPhotoName, draftVideoName]);
     if (!illegal.safe) {
       setDraftError({ banner: illegal.banner, reason: illegal.reason });
       onToast(illegal.banner);
       return;
     }
-
-    const safety = checkContentSafety(clean);
+    const safety = checkContentSafety(clean || pollQuestion);
     if (!safety.safe) {
       setDraftError({
-        banner: t('सुरक्षा नियम उल्लंघन', 'Safety Policy Violation'),
-        reason: safety.reason || t('असुरक्षित सामग्री की अनुमति नहीं है।', 'Unsafe content is not allowed.'),
+        banner: t('सुरक्षा नियम उल्लंघन', 'Safety Violation'),
+        reason: safety.reason || t('असुरक्षित सामग्री की अनुमति नहीं है।', 'Unsafe content blocked.'),
       });
       return;
     }
-
-    const copyright = auditUploadForCopyright({
-      textParts: [clean],
-      fileName: draftPhotoName || undefined,
+    const copy = auditUploadForCopyright({
+      textParts: [clean, pollQuestion, pollOpt1, pollOpt2],
+      fileName: draftVideoName || draftPhotoName || undefined,
     });
-    if (!copyright.allowed) {
-      recordBlockedCopyrightAttempt({
-        source: 'channel_update',
-        channelHandle: 'SamvadUpdatesChannel',
-        fileName: draftPhotoName || undefined,
-        snippet: clean.slice(0, 90),
-        reason: copyright.reason,
-      });
-      setDraftError({ banner: copyright.banner, reason: copyright.reason });
+    if (!copy.allowed) {
+      setDraftError({ banner: copy.banner, reason: copy.reason });
       onToast(COPYRIGHT_REJECT_BANNER);
       return;
     }
 
-    const now = Date.now();
-    const timeLabel = new Date(now).toLocaleTimeString('en-IN', {
-      hour: '2-digit',
-      minute: '2-digit',
-    });
+    setIsPublishing(true);
+    const postId = `vj-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    let mediaType: VajraChannelPost['mediaType'] = isPoll ? 'poll' : 'text';
+    let mediaUrl = '';
 
-    const newPost: SamvadChannelUpdatePost = {
-      id: `upd-${now}-${Math.random().toString(36).slice(2, 6)}`,
-      channelId: draftChannelId,
-      authorName: myName,
-      authorUid: myUid || 'verified_member',
-      textHi: clean,
-      textEn: clean,
-      photoUrl: draftPhotoUrl || undefined,
-      photoName: draftPhotoName || undefined,
-      createdAtLabel: `${t('आज', 'Today')}, ${timeLabel}`,
-      createdAtMs: now,
-      likes: 1,
-      celebrates: 0,
-    };
-
-    const next = [newPost, ...userPosts];
-    setUserPosts(next);
     try {
-      window.localStorage.setItem(CHANNEL_POSTS_KEY, JSON.stringify(next));
+      if (draftVideoFile) {
+        mediaType = 'video';
+        mediaUrl = await uploadChannelMedia(postId, draftVideoFile, draftVideoName);
+        if (!mediaUrl) {
+          setDraftError({
+            banner: t('वीडियो अपलोड नहीं हो पाया', 'Video Upload Failed'),
+            reason: t('कृपया छोटा वीडियो चुनें या इंटरनेट जांचें।', 'Please try a smaller video clip.'),
+          });
+          setIsPublishing(false);
+          return;
+        }
+      } else if (draftPhotoUrl) {
+        mediaType = 'photo';
+        mediaUrl = draftPhotoUrl;
+      }
+
+      const headers = await getRequestAuthHeaders();
+      const res = await fetch(`/api/samvad/channels/${encodeURIComponent(draftChannelId)}/posts`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', ...headers },
+        body: JSON.stringify({
+          id: postId,
+          text: clean,
+          mediaType,
+          mediaUrl,
+          originalFileName: draftVideoName || draftPhotoName || undefined,
+          fileSizeBytes: draftVideoFile ? draftVideoSize : undefined,
+          pollQuestion: isPoll ? pollQuestion.trim() : undefined,
+          pollOptions: isPoll
+            ? [pollOpt1.trim(), pollOpt2.trim()]
+                .filter(Boolean)
+                .map((label, i) => ({ id: `opt-${i + 1}`, label, votes: 0 }))
+            : undefined,
+        }),
+      });
+
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        post?: VajraChannelPost;
+        error?: string;
+        reason?: string;
+      };
+      if (!res.ok || !data.post) {
+        setDraftError({
+          banner: data.error || t('पब्लिश नहीं हो पाया', 'Publish Failed'),
+          reason: data.reason || t('कृपया थोड़ी देर बाद प्रयास करें।', 'Please try again.'),
+        });
+        setIsPublishing(false);
+        return;
+      }
+
+      setPosts((prev) => [data.post!, ...prev]);
+      setDraftText('');
+      setDraftPhotoUrl('');
+      setDraftPhotoName('');
+      if (draftVideoPreview.startsWith('blob:')) URL.revokeObjectURL(draftVideoPreview);
+      setDraftVideoFile(null);
+      setDraftVideoPreview('');
+      setDraftVideoName('');
+      setDraftVideoSize(0);
+      setPollOpen(false);
+      setPollQuestion('');
+      setPollOpt1('');
+      setPollOpt2('');
+      setComposerOpen(false);
+      onToast(t('वज्रसेतु चैनल ब्रॉडकास्ट लाइव हो गया!', 'VajraSetu Broadcast is now live!'));
     } catch {
-      // ignore
+      onToast(t('ब्रॉडकास्ट पब्लिश करने में त्रुटि।', 'Failed to publish broadcast.'));
+    } finally {
+      setIsPublishing(false);
     }
-    setDraftText('');
-    setDraftPhotoUrl('');
-    setDraftPhotoName('');
-    setComposerOpen(false);
-    onToast(t('आपका नया चैनल अपडेट पब्लिश हो गया!', 'Your broadcast update is now live!'));
   };
 
-  const handleDeletePost = (postId: string) => {
-    const next = userPosts.filter((p) => p.id !== postId);
-    setUserPosts(next);
+  const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
+  const [openCommentsPostId, setOpenCommentsPostId] = useState<string | null>(null);
+
+  const handleReact = async (postId: string, key: 'heart' | 'like' | 'fire' | 'bolt') => {
+    setPosts((prev) =>
+      prev.map((p) =>
+        p.id === postId
+          ? {
+              ...p,
+              reactions: { ...p.reactions, [key]: (p.reactions?.[key] ?? 0) + 1 },
+              views: (p.views ?? 0) + 1,
+            }
+          : p
+      )
+    );
     try {
-      window.localStorage.setItem(CHANNEL_POSTS_KEY, JSON.stringify(next));
+      const headers = await getRequestAuthHeaders();
+      await fetch(`/api/samvad/channels/posts/${encodeURIComponent(postId)}/react`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', ...headers },
+        body: JSON.stringify({ reaction: key }),
+      });
     } catch {
       // ignore
     }
+  };
+
+  const handleAddComment = async (postId: string) => {
+    if (!isVerifiedMember) {
+      onSignIn();
+      return;
+    }
+    const text = (commentDrafts[postId] || '').trim();
+    if (!text) return;
+    try {
+      const headers = await getRequestAuthHeaders();
+      const res = await fetch(`/api/samvad/channels/posts/${encodeURIComponent(postId)}/comment`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', ...headers },
+        body: JSON.stringify({ text }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        post?: VajraChannelPost;
+        comment?: VajraPostComment;
+        error?: string;
+        reason?: string;
+      };
+      if (!res.ok) {
+        onToast(data.reason || data.error || t('कमेंट सेव नहीं हो पाया।', 'Comment failed.'));
+        return;
+      }
+      if (data.post) {
+        setPosts((prev) => prev.map((p) => (p.id === postId ? data.post! : p)));
+      }
+      setCommentDrafts((prev) => ({ ...prev, [postId]: '' }));
+      onToast(t('कमेंट जुड़ गया!', 'Comment added!'));
+    } catch {
+      onToast(t('कमेंट भेजने में त्रुटि।', 'Failed to send comment.'));
+    }
+  };
+
+  const handleModeratePost = async (postId: string, status: 'approved' | 'rejected') => {
+    setPosts((prev) => prev.map((p) => (p.id === postId ? { ...p, status } : p)));
+    try {
+      const headers = await getRequestAuthHeaders();
+      if (ownerApiToken) headers['X-Owner-Token'] = ownerApiToken;
+      const res = await fetch(`/api/samvad/channels/posts/${encodeURIComponent(postId)}/moderate`, {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', ...headers },
+        body: JSON.stringify({ status }),
+      });
+      if (res.ok) {
+        onToast(
+          status === 'approved'
+            ? t('पोस्ट अप्रूव हो गई!', 'Broadcast post approved!')
+            : t('पोस्ट रिजेक्ट की गई!', 'Broadcast post rejected!')
+        );
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleDeletePost = async (postId: string) => {
+    setPosts((prev) => prev.filter((p) => p.id !== postId));
     setConfirmDeleteId(null);
-    onToast(t('अपडेट हटा दिया गया।', 'Update deleted.'));
+    try {
+      const headers = await getRequestAuthHeaders();
+      if (ownerApiToken) headers['X-Owner-Token'] = ownerApiToken;
+      await fetch(`/api/samvad/channels/posts/${encodeURIComponent(postId)}`, {
+        method: 'DELETE',
+        credentials: 'include',
+        headers,
+      });
+    } catch {
+      // ignore
+    }
+    onToast(t('चैनल पोस्ट हटाई गई।', 'Channel post deleted.'));
   };
 
-  const getChannel = (id: string) =>
-    OFFICIAL_CHANNELS.find((c) => c.id === id) || OFFICIAL_CHANNELS[0];
+  const getChannel = (id: string) => channels.find((c) => c.id === id) || channels[0];
+
+  const visiblePosts = useMemo(() => {
+    const q = searchText.trim().toLowerCase();
+    return posts
+      .filter((p) => {
+        if (selectedChannelId !== 'all' && p.channelId !== selectedChannelId) return false;
+        const ch = channels.find((c) => c.id === p.channelId);
+        if (filterFollowingOnly && ch && !isSubscribed(ch)) return false;
+        if (!q) return true;
+        const chName = (lang === 'hi' ? ch?.nameHi : ch?.nameEn) || '';
+        const txt = lang === 'hi' ? p.textHi : p.textEn;
+        return (
+          txt.toLowerCase().includes(q) ||
+          chName.toLowerCase().includes(q) ||
+          (ch?.handle || '').toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => {
+        if (a.pinned && !b.pinned) return -1;
+        if (!a.pinned && b.pinned) return 1;
+        return b.createdAtMs - a.createdAtMs;
+      });
+  }, [posts, selectedChannelId, filterFollowingOnly, searchText, channels, isSubscribed, lang]);
 
   return (
     <div className="space-y-4">
-      {/* Header + Post Update CTA */}
-      <div className="rounded-3xl bg-white border border-[#FECDD3] p-4 sm:p-5 shadow-sm space-y-4">
+      {/* VajraSetu Channels Command Header */}
+      <div className="rounded-3xl bg-gradient-to-br from-[#23030D] via-[#4C0519] to-[#064E3B] text-white p-4 sm:p-6 shadow-md border border-[#D4A13E]/35 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2 text-[#BE123C] text-xs font-extrabold uppercase tracking-wider">
-              <Megaphone className="w-4 h-4 shrink-0" />
-              <span>{t('ब्रॉडकास्ट अपडेट्स व चैनल्स', 'Broadcast Updates & Channels')}</span>
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="w-12 h-12 rounded-2xl overflow-hidden ring-2 ring-[#F5D37A] bg-[#140208] shrink-0 shadow-sm">
+              <img
+                src={vajraSetuLogo}
+                alt="VajraSetu Channels Crest"
+                className="w-full h-full object-cover scale-[1.06]"
+              />
+            </span>
+            <div className="min-w-0">
+              <div className="text-xs font-extrabold text-[#F5D37A] flex items-center gap-1.5">
+                <Megaphone className="w-3.5 h-3.5 shrink-0" />
+                <span>{t('वज्रसेतु ब्रॉडकास्ट चैनल्स (@Handle)', 'VajraSetu Broadcast Channels (@Handle)')}</span>
+              </div>
+              <h3 className="font-display text-base sm:text-xl font-extrabold text-white truncate">
+                {t('अनलिमिटेड चैनल, वीडियो ब्रॉडकास्ट व 1-टैप फॉरवर्ड', 'Unlimited Channels, Video Broadcasts & 1-Tap Forward')}
+              </h3>
             </div>
-            <h3 className="font-display text-base sm:text-lg font-extrabold text-[#4C0519] mt-0.5">
-              {t('चैनल्स फॉलो करें और लेटेस्ट अपडेट्स पाएं', 'Follow Verified Channels & Read Latest Updates')}
-            </h3>
           </div>
 
-          {!isVerifiedMember ? (
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={onSignIn}
-              className="min-h-[44px] px-4 py-2 rounded-xl bg-[#4C0519] hover:bg-[#881337] text-white text-xs font-extrabold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+              onClick={() => {
+                if (!isVerifiedMember) {
+                  onSignIn();
+                  return;
+                }
+                setCreateOpen((v) => !v);
+              }}
+              className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F5D37A] hover:bg-amber-300 text-[#2D0312] text-xs font-extrabold flex items-center gap-1.5 whitespace-nowrap cursor-pointer shadow-sm"
             >
-              <LogIn className="w-4 h-4 shrink-0" />
-              <span>{t('अपडेट पोस्ट करने के लिए Login', 'Login to Post Update')}</span>
+              <Zap className="w-4 h-4 shrink-0" />
+              <span>{t('+ अपना चैनल बनाएं', '+ Create Channel')}</span>
             </button>
-          ) : (
+
             <button
               type="button"
               disabled={isBannedUser}
-              onClick={() => setComposerOpen((v) => !v)}
-              className="min-h-[44px] px-4 py-2 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] disabled:opacity-50 text-white text-xs font-extrabold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+              onClick={() => {
+                if (!isVerifiedMember) {
+                  onSignIn();
+                  return;
+                }
+                setComposerOpen((v) => !v);
+              }}
+              className="min-h-[42px] px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-extrabold flex items-center gap-1.5 whitespace-nowrap cursor-pointer shadow-sm"
             >
               <Plus className="w-4 h-4 shrink-0" />
-              <span>{t('नया अपडेट डालें', 'Post New Update')}</span>
+              <span>{t('ब्रॉडकास्ट डालें', 'New Broadcast')}</span>
             </button>
-          )}
+          </div>
         </div>
 
-        {/* Channel Directory Strip */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-          {OFFICIAL_CHANNELS.map((ch) => {
-            const isFollowing = followedIds.includes(ch.id);
-            const active = filterMode === ch.id;
-            return (
-              <div
-                key={ch.id}
-                className={`rounded-2xl border p-3 flex flex-col justify-between gap-2.5 transition-colors ${
-                  active
-                    ? 'bg-[#FFF1F3] border-[#E11D48]'
-                    : 'bg-[#FFF9FA] border-[#FECDD3] hover:border-[#FDA4AF]'
-                }`}
-              >
-                <button
-                  type="button"
-                  onClick={() => setFilterMode(active ? 'all' : ch.id)}
-                  className="text-left space-y-1 cursor-pointer"
-                >
-                  <div className="flex items-center gap-2">
-                    <span
-                      style={{ backgroundColor: ch.accentColor }}
-                      className="w-8 h-8 rounded-xl text-white flex items-center justify-center shrink-0 shadow-sm"
-                    >
-                      <Megaphone className="w-4 h-4" />
-                    </span>
-                    <div className="min-w-0">
-                      <p className="text-xs font-extrabold text-[#4C0519] truncate flex items-center gap-1">
-                        <span className="truncate">{lang === 'hi' ? ch.nameHi : ch.nameEn}</span>
-                        {ch.verified && (
-                          <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                        )}
-                      </p>
-                      <p className="text-[11px] font-semibold text-[#881337] flex items-center gap-1">
-                        <Users className="w-3 h-3 shrink-0" />
-                        <span>
-                          {(ch.baseFollowers + (isFollowing ? 1 : 0)).toLocaleString('en-IN')}{' '}
-                          {t('फॉलोअर्स', 'followers')}
-                        </span>
-                      </p>
-                    </div>
-                  </div>
-                  <p className="text-[11px] text-[#7A1B35] line-clamp-2 leading-snug">
-                    {lang === 'hi' ? ch.descHi : ch.descEn}
-                  </p>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => toggleFollow(ch.id)}
-                  className={`w-full min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-                    isFollowing
-                      ? 'bg-emerald-50 border border-emerald-300 text-emerald-800 hover:bg-emerald-100'
-                      : 'bg-[#4C0519] hover:bg-[#6E0B26] text-white'
-                  }`}
-                >
-                  {isFollowing ? (
-                    <>
-                      <Check className="w-3.5 h-3.5" />
-                      <span>{t('फॉलो किया हुआ', 'Following')}</span>
-                    </>
-                  ) : (
-                    <>
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>{t('फॉलो करें', 'Follow')}</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Post Original Broadcast Update Composer */}
-        {composerOpen && isVerifiedMember && !isBannedUser && (
-          <form
-            onSubmit={handlePublishUpdate}
-            className="rounded-2xl bg-[#FFF5F7] border border-[#FDA4AF] p-4 space-y-3"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs sm:text-sm font-extrabold text-[#4C0519]">
-                {t('ओरिजिनल चैनल अपडेट पोस्ट करें', 'Publish Original Channel Update')}
-              </span>
-              <button
-                type="button"
-                onClick={() => setComposerOpen(false)}
-                className="w-8 h-8 rounded-lg bg-white text-[#881337] flex items-center justify-center cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="rounded-xl bg-amber-50 border border-amber-300 px-3 py-2 text-[11px] font-bold text-amber-950">
-              {t(
-                ORIGINAL_UPLOAD_WARNING,
-                'Upload only your own Original content — copied or illegal content will be automatically rejected'
-              )}
-            </div>
-
-            <select
-              value={draftChannelId}
-              onChange={(e) => setDraftChannelId(e.target.value)}
-              className="w-full min-h-[44px] px-3 rounded-xl bg-white border border-[#FDA4AF] text-xs font-bold text-[#4C0519]"
-            >
-              {OFFICIAL_CHANNELS.map((ch) => (
-                <option key={ch.id} value={ch.id}>
-                  {lang === 'hi' ? ch.nameHi : ch.nameEn}
-                </option>
-              ))}
-            </select>
-
-            <textarea
-              rows={3}
-              value={draftText}
-              onChange={(e) => setDraftText(e.target.value)}
-              placeholder={t(
-                'अपना ओरिजिनल अपडेट, सूचना या विचार लिखें...',
-                'Write your original community update or announcement...'
-              )}
-              maxLength={400}
-              className="w-full px-3 py-2.5 rounded-xl bg-white border border-[#FDA4AF] text-xs sm:text-sm text-[#4C0519] focus:outline-none focus:border-[#E11D48]"
+        {/* Search + Quick Folder Filters */}
+        <div className="flex flex-col sm:flex-row gap-2.5">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-white/60 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="search"
+              value={searchText}
+              onChange={(e) => setSearchText(e.target.value)}
+              placeholder={t('@चैनल या ब्रॉडकास्ट खोजें...', 'Search @channel handle or broadcasts...')}
+              className="w-full h-10 pl-9 pr-3 rounded-xl bg-white/10 border border-white/20 text-xs sm:text-sm text-white placeholder:text-white/55 focus:outline-none focus:border-[#F5D37A]"
             />
-
-            {draftPhotoUrl && (
-              <div className="relative rounded-2xl overflow-hidden max-h-56 border border-[#FECDD3]">
-                <img src={draftPhotoUrl} alt="Update preview" className="w-full max-h-56 object-cover" />
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDraftPhotoUrl('');
-                    setDraftPhotoName('');
-                  }}
-                  className="absolute top-2 right-2 px-2.5 py-1 rounded-lg bg-black/75 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                  <span>{t('हटाएं', 'Remove')}</span>
-                </button>
-              </div>
-            )}
-
-            {draftError && (
-              <div className="rounded-xl bg-red-600 text-white px-3.5 py-2.5 text-xs space-y-0.5">
-                <p className="font-extrabold">{draftError.banner}</p>
-                <p className="text-red-50">{draftError.reason}</p>
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                onChange={handlePickPhoto}
-                className="hidden"
-              />
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="min-h-[44px] px-3.5 py-2 rounded-xl bg-white hover:bg-[#FFE4E8] border border-[#FDA4AF] text-[#4C0519] text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
-              >
-                <ImageIcon className="w-4 h-4 text-[#BE123C]" />
-                <span>{draftPhotoUrl ? t('फोटो बदलें', 'Change Photo') : t('ओरिजिनल फोटो जोड़ें', 'Attach Photo')}</span>
-              </button>
-
-              <button
-                type="submit"
-                className="min-h-[44px] px-5 py-2 rounded-xl bg-[#4C0519] hover:bg-[#6E0B26] text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
-              >
-                <Send className="w-4 h-4" />
-                <span>{t('अपडेट पब्लिश करें', 'Publish Update')}</span>
-              </button>
-            </div>
-          </form>
-        )}
-
-        {/* Feed Filter Bar */}
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1">
-          <button
-            type="button"
-            onClick={() => setFilterMode('all')}
-            className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-extrabold whitespace-nowrap cursor-pointer ${
-              filterMode === 'all'
-                ? 'bg-[#4C0519] text-white'
-                : 'bg-[#FFF1F3] text-[#881337] hover:bg-[#FFE4E8]'
-            }`}
-          >
-            {t(`सभी अपडेट्स (${allPosts.length})`, `All Updates (${allPosts.length})`)}
-          </button>
-          <button
-            type="button"
-            onClick={() => setFilterMode('following')}
-            className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-extrabold whitespace-nowrap cursor-pointer ${
-              filterMode === 'following'
-                ? 'bg-[#4C0519] text-white'
-                : 'bg-[#FFF1F3] text-[#881337] hover:bg-[#FFE4E8]'
-            }`}
-          >
-            {t(`फॉलो किए गए (${followedIds.length})`, `Following (${followedIds.length})`)}
-          </button>
-          {filterMode !== 'all' && filterMode !== 'following' && (
+          </div>
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
             <button
               type="button"
-              onClick={() => setFilterMode('all')}
-              className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#FFE4E8] text-[#4C0519] text-xs font-bold flex items-center gap-1 whitespace-nowrap cursor-pointer"
+              onClick={() => {
+                setSelectedChannelId('all');
+                setFilterFollowingOnly(false);
+              }}
+              className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-extrabold whitespace-nowrap cursor-pointer ${
+                selectedChannelId === 'all' && !filterFollowingOnly
+                  ? 'bg-[#F5D37A] text-[#2D0312]'
+                  : 'bg-white/10 text-white hover:bg-white/20'
+              }`}
             >
-              <X className="w-3.5 h-3.5" />
-              <span>{t('फ़िल्टर हटाएं', 'Clear Filter')}</span>
+              {t(`सभी (${posts.length})`, `All (${posts.length})`)}
             </button>
-          )}
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedChannelId('all');
+                setFilterFollowingOnly(true);
+              }}
+              className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-extrabold whitespace-nowrap cursor-pointer ${
+                filterFollowingOnly
+                  ? 'bg-emerald-500 text-white'
+                  : 'bg-white/10 text-white hover:bg-white/20'
+              }`}
+            >
+              {t('सब्सक्राइब्ड', 'Subscribed')}
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* Broadcast Updates Posts List */}
+      {/* Create Broadcast Channel Drawer */}
+      {createOpen && isVerifiedMember && (
+        <form
+          onSubmit={(e) => void handleCreateChannel(e)}
+          className="rounded-3xl bg-white border border-[#FDA4AF] p-4 sm:p-5 shadow-sm space-y-3"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h4 className="font-display text-sm sm:text-base font-extrabold text-[#4C0519] flex items-center gap-1.5">
+              <Zap className="w-4 h-4 text-amber-600" />
+              <span>{t('नया वज्रसेतु ब्रॉडकास्ट चैनल बनाएं', 'Launch Your Own VajraSetu Broadcast Channel')}</span>
+            </h4>
+            <button
+              type="button"
+              onClick={() => setCreateOpen(false)}
+              className="w-8 h-8 rounded-lg bg-[#FFE4E8] text-[#881337] flex items-center justify-center cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <input
+              type="text"
+              required
+              value={newChName}
+              onChange={(e) => setNewChName(e.target.value)}
+              placeholder={t('चैनल का नाम * (जैसे: रांची न्यूज़)', 'Channel Name * (e.g. Ranchi News)')}
+              maxLength={60}
+              className="h-11 px-3 rounded-xl bg-[#FFF5F7] border border-[#FDA4AF] text-xs sm:text-sm text-[#4C0519]"
+            />
+            <input
+              type="text"
+              value={newChHandle}
+              onChange={(e) => setNewChHandle(e.target.value)}
+              placeholder={t('@हैंडल (जैसे: RanchiPulse)', '@handle (e.g. RanchiPulse)')}
+              maxLength={28}
+              className="h-11 px-3 rounded-xl bg-[#FFF5F7] border border-[#FDA4AF] text-xs sm:text-sm font-mono-num text-[#4C0519]"
+            />
+            <select
+              value={newChCategory}
+              onChange={(e) => setNewChCategory(e.target.value)}
+              className="h-11 px-3 rounded-xl bg-[#FFF5F7] border border-[#FDA4AF] text-xs sm:text-sm font-bold text-[#4C0519]"
+            >
+              <option value="Community">Community</option>
+              <option value="News">News & Updates</option>
+              <option value="Jobs & Alerts">Jobs & Education</option>
+              <option value="Business">Local Business</option>
+              <option value="Inspiration">Inspiration & Bhakti</option>
+            </select>
+          </div>
+
+          <input
+            type="text"
+            value={newChDesc}
+            onChange={(e) => setNewChDesc(e.target.value)}
+            placeholder={t('चैनल के बारे में लिखें (100% ओरिजिनल)...', 'Channel description (100% original)...')}
+            maxLength={240}
+            className="w-full h-11 px-3 rounded-xl bg-[#FFF5F7] border border-[#FECDD3] text-xs sm:text-sm text-[#4C0519]"
+          />
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-bold text-[#881337]">{t('रंग:', 'Crest:')}</span>
+              {['#9F1239', '#065F46', '#B45309', '#5B21B6', '#1D4ED8'].map((col) => (
+                <button
+                  key={col}
+                  type="button"
+                  onClick={() => setNewChColor(col)}
+                  style={{ backgroundColor: col }}
+                  className={`w-7 h-7 rounded-full cursor-pointer ${
+                    newChColor === col ? 'ring-2 ring-offset-2 ring-[#4C0519]' : 'opacity-80'
+                  }`}
+                />
+              ))}
+            </div>
+
+            <button
+              type="submit"
+              disabled={isCreatingCh}
+              className="min-h-[44px] px-5 py-2 rounded-xl bg-[#4C0519] hover:bg-[#881337] disabled:opacity-50 text-white text-xs font-extrabold cursor-pointer"
+            >
+              {isCreatingCh
+                ? t('बनाया जा रहा है...', 'Creating...')
+                : t('चैनल लॉन्च करें', 'Launch Channel')}
+            </button>
+          </div>
+
+          {createError && (
+            <div className="rounded-xl bg-red-600 text-white px-3 py-2 text-xs font-bold">
+              {createError}
+            </div>
+          )}
+        </form>
+      )}
+
+      {/* Channel Directory Horizontal Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        {channels.map((ch) => {
+          const subscribed = isSubscribed(ch);
+          const active = selectedChannelId === ch.id;
+          const subCount =
+            ch.baseSubscribers +
+            (ch.subscriberUids?.length || 0) +
+            (followedLocal.includes(ch.id) && !ch.subscriberUids?.includes(effectiveSubKey) ? 1 : 0);
+
+          return (
+            <div
+              key={ch.id}
+              className={`rounded-2xl border p-3.5 flex flex-col justify-between gap-2.5 transition-colors bg-white ${
+                active ? 'border-[#E11D48] ring-2 ring-[#FFE4E8]' : 'border-[#FECDD3]'
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setFilterFollowingOnly(false);
+                  setSelectedChannelId(active ? 'all' : ch.id);
+                }}
+                className="text-left space-y-1.5 cursor-pointer"
+              >
+                <div className="flex items-center gap-2.5">
+                  <span
+                    style={{ backgroundColor: ch.accentColor }}
+                    className="w-10 h-10 rounded-full text-white flex items-center justify-center shrink-0 font-display text-sm font-black shadow-xs"
+                  >
+                    {(lang === 'hi' ? ch.nameHi : ch.nameEn).slice(0, 2).toUpperCase()}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-xs font-extrabold text-[#4C0519] truncate flex items-center gap-1">
+                      <span className="truncate">{lang === 'hi' ? ch.nameHi : ch.nameEn}</span>
+                      {ch.verified && <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />}
+                    </p>
+                    <p className="text-[11px] font-mono-num text-[#881337] truncate">
+                      {ch.handle} · {subCount.toLocaleString('en-IN')} {t('सदस्य', 'subs')}
+                    </p>
+                  </div>
+                </div>
+                <p className="text-[11px] text-[#6B122B] line-clamp-2 leading-snug">
+                  {lang === 'hi' ? ch.descHi : ch.descEn}
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void toggleSubscribe(ch)}
+                className={`w-full min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                  subscribed
+                    ? 'bg-emerald-50 border border-emerald-300 text-emerald-800 hover:bg-emerald-100'
+                    : 'bg-[#4C0519] hover:bg-[#6E0B26] text-white'
+                }`}
+              >
+                {subscribed ? (
+                  <>
+                    <Check className="w-3.5 h-3.5" />
+                    <span>{t('सब्सक्राइब्ड', 'Subscribed')}</span>
+                  </>
+                ) : (
+                  <>
+                    <Users className="w-3.5 h-3.5" />
+                    <span>{t('सब्सक्राइब करें', 'Subscribe')}</span>
+                  </>
+                )}
+              </button>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Broadcast Composer (Supports Video, Photo, Text & Poll) */}
+      {composerOpen && isVerifiedMember && !isBannedUser && (
+        <form
+          onSubmit={(e) => void handlePublishPost(e)}
+          className="rounded-3xl bg-white border border-[#FDA4AF] p-4 sm:p-5 shadow-sm space-y-3"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs sm:text-sm font-extrabold text-[#4C0519]">
+              {t('नया चैनल ब्रॉडकास्ट पब्लिश करें (वीडियो / फोटो / टेक्स्ट / पोल)', 'Publish Channel Broadcast (Video / Photo / Text / Poll)')}
+            </span>
+            <button
+              type="button"
+              onClick={() => setComposerOpen(false)}
+              className="w-8 h-8 rounded-lg bg-[#FFE4E8] text-[#881337] flex items-center justify-center cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="rounded-xl bg-amber-50 border border-amber-300 px-3 py-2 text-[11px] font-bold text-amber-950">
+            {t(ORIGINAL_UPLOAD_WARNING, 'Upload only your own original content — copied/illegal posts are blocked automatically.')}
+          </div>
+
+          <select
+            value={draftChannelId}
+            onChange={(e) => setDraftChannelId(e.target.value)}
+            className="w-full min-h-[44px] px-3 rounded-xl bg-[#FFF5F7] border border-[#FDA4AF] text-xs font-bold text-[#4C0519]"
+          >
+            {channels.map((ch) => (
+              <option key={ch.id} value={ch.id}>
+                {lang === 'hi' ? ch.nameHi : ch.nameEn} ({ch.handle})
+              </option>
+            ))}
+          </select>
+
+          <textarea
+            rows={3}
+            value={draftText}
+            onChange={(e) => setDraftText(e.target.value)}
+            placeholder={t(
+              'अपने चैनल के सब्सक्राइबर्स के लिए अपडेट लिखें...',
+              'Write a broadcast message for your channel subscribers...'
+            )}
+            maxLength={1200}
+            className="w-full px-3 py-2.5 rounded-xl bg-[#FFF5F7] border border-[#FDA4AF] text-xs sm:text-sm text-[#4C0519] focus:outline-none focus:border-[#E11D48]"
+          />
+
+          {pollOpen && (
+            <div className="rounded-2xl bg-[#FFF5F7] border border-[#FECDD3] p-3 space-y-2">
+              <input
+                type="text"
+                value={pollQuestion}
+                onChange={(e) => setPollQuestion(e.target.value)}
+                placeholder={t('पोल का सवाल...', 'Poll question...')}
+                className="w-full h-10 px-3 rounded-xl bg-white border border-[#FDA4AF] text-xs text-[#4C0519]"
+              />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  value={pollOpt1}
+                  onChange={(e) => setPollOpt1(e.target.value)}
+                  placeholder={t('विकल्प 1', 'Option 1')}
+                  className="h-10 px-3 rounded-xl bg-white border border-[#FECDD3] text-xs text-[#4C0519]"
+                />
+                <input
+                  type="text"
+                  value={pollOpt2}
+                  onChange={(e) => setPollOpt2(e.target.value)}
+                  placeholder={t('विकल्प 2', 'Option 2')}
+                  className="h-10 px-3 rounded-xl bg-white border border-[#FECDD3] text-xs text-[#4C0519]"
+                />
+              </div>
+            </div>
+          )}
+
+          {draftVideoPreview && (
+            <div className="relative rounded-2xl overflow-hidden max-w-sm border border-emerald-300 bg-black">
+              <video src={draftVideoPreview} controls playsInline className="w-full max-h-48 object-contain" />
+              <button
+                type="button"
+                onClick={() => {
+                  if (draftVideoPreview.startsWith('blob:')) URL.revokeObjectURL(draftVideoPreview);
+                  setDraftVideoFile(null);
+                  setDraftVideoPreview('');
+                  setDraftVideoName('');
+                  setDraftVideoSize(0);
+                }}
+                className="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/75 text-white flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
+          {draftPhotoUrl && (
+            <div className="relative rounded-2xl overflow-hidden max-w-sm border border-[#FECDD3]">
+              <img src={draftPhotoUrl} alt="Preview" className="w-full max-h-52 object-cover" />
+              <button
+                type="button"
+                onClick={() => {
+                  setDraftPhotoUrl('');
+                  setDraftPhotoName('');
+                }}
+                className="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/75 text-white flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
+          {draftError && (
+            <div className="rounded-xl bg-red-600 text-white px-3.5 py-2.5 text-xs space-y-0.5">
+              <p className="font-extrabold">{draftError.banner}</p>
+              <p className="text-red-50">{draftError.reason}</p>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <input ref={videoInputRef} type="file" accept="video/*" onChange={(e) => void handlePickVideo(e)} className="hidden" />
+              <input ref={fileInputRef} type="file" accept="image/*" onChange={(e) => void handlePickPhoto(e)} className="hidden" />
+
+              <button
+                type="button"
+                onClick={() => videoInputRef.current?.click()}
+                className="min-h-[42px] px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-emerald-900 text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Video className="w-4 h-4 text-emerald-700" />
+                <span>{t('वीडियो जोड़ें', 'Video')}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="min-h-[42px] px-3 py-1.5 rounded-xl bg-[#FFF5F7] hover:bg-[#FFE4E8] border border-[#FDA4AF] text-[#4C0519] text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+              >
+                <ImageIcon className="w-4 h-4 text-[#BE123C]" />
+                <span>{t('फोटो जोड़ें', 'Photo')}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setPollOpen((v) => !v)}
+                className={`min-h-[42px] px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer ${
+                  pollOpen
+                    ? 'bg-[#4C0519] text-white'
+                    : 'bg-[#FFF5F7] border border-[#FDA4AF] text-[#4C0519]'
+                }`}
+              >
+                <BarChart3 className="w-4 h-4" />
+                <span>{t('पोल', 'Poll')}</span>
+              </button>
+            </div>
+
+            <button
+              type="submit"
+              disabled={isPublishing}
+              className="min-h-[44px] px-5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+            >
+              <Send className="w-4 h-4" />
+              <span>{isPublishing ? t('भेज रहे हैं...', 'Publishing...') : t('ब्रॉडकास्ट भेजें', 'Publish Broadcast')}</span>
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Broadcast Feed */}
       {visiblePosts.length === 0 ? (
         <div className="rounded-3xl bg-[#FFF5F7] border border-[#FECDD3] p-6 text-center text-xs font-bold text-[#881337]">
-          {t('अभी इस फ़िल्टर में कोई अपडेट नहीं है।', 'No updates in this filter yet.')}
+          {t('अभी इस चैनल फ़िल्टर में कोई ब्रॉडकास्ट नहीं है।', 'No broadcasts in this filter yet.')}
         </div>
       ) : (
         <div className="space-y-3">
           {visiblePosts.map((post) => {
             const ch = getChannel(post.channelId);
-            const r = reactions[post.id] || {};
             const canDelete =
               !post.isDefault &&
               (isAdminUser || (isVerifiedMember && myUid && post.authorUid === myUid));
+            const txt = lang === 'hi' ? post.textHi : post.textEn;
 
             return (
               <article
                 key={post.id}
-                className="rounded-3xl bg-white border border-[#FECDD3] p-4 shadow-sm space-y-3"
+                className="rounded-3xl bg-white border border-[#FECDD3] p-4 sm:p-5 shadow-sm space-y-3"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <span
-                      style={{ backgroundColor: ch.accentColor }}
-                      className="w-9 h-9 rounded-xl text-white flex items-center justify-center shrink-0"
+                      style={{ backgroundColor: ch?.accentColor || '#9F1239' }}
+                      className="w-10 h-10 rounded-full text-white flex items-center justify-center shrink-0 font-display text-xs font-black"
                     >
-                      <Megaphone className="w-4 h-4" />
+                      {((lang === 'hi' ? ch?.nameHi : ch?.nameEn) || 'VS').slice(0, 2).toUpperCase()}
                     </span>
                     <div className="min-w-0">
                       <p className="text-xs sm:text-sm font-extrabold text-[#4C0519] truncate flex items-center gap-1">
-                        <span className="truncate">{lang === 'hi' ? ch.nameHi : ch.nameEn}</span>
-                        <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span className="truncate">{lang === 'hi' ? ch?.nameHi : ch?.nameEn}</span>
+                        {ch?.verified && <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />}
+                        {post.pinned && <Pin className="w-3.5 h-3.5 text-amber-600 shrink-0" />}
                       </p>
-                      <p className="text-[11px] text-[#881337]">
-                        {post.authorName} · {post.createdAtLabel}
+                      <p className="text-[11px] text-[#881337] font-mono-num">
+                        {ch?.handle || post.authorHandle} · {post.createdAtLabel}
                       </p>
                     </div>
                   </div>
 
-                  {canDelete &&
-                    (confirmDeleteId === post.id ? (
-                      <div className="inline-flex items-center gap-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {isAdminUser && !post.isDefault && (
+                      <>
                         <button
                           type="button"
-                          onClick={() => handleDeletePost(post.id)}
-                          className="min-h-[34px] px-2.5 py-1 rounded-lg bg-red-600 text-white text-[11px] font-extrabold cursor-pointer"
+                          onClick={() => void handleModeratePost(post.id, 'approved')}
+                          className="min-h-[32px] px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold flex items-center gap-1 cursor-pointer"
                         >
-                          {t('हाँ, हटाएं', 'Delete')}
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>{t('अप्रूव', 'Approve')}</span>
                         </button>
                         <button
                           type="button"
-                          onClick={() => setConfirmDeleteId(null)}
-                          className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#FFE4E8] text-[#4C0519] text-[11px] font-bold cursor-pointer"
+                          onClick={() => void handleModeratePost(post.id, 'rejected')}
+                          className="min-h-[32px] px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-extrabold flex items-center gap-1 cursor-pointer"
                         >
-                          {t('रद्द', 'Cancel')}
+                          <Ban className="w-3.5 h-3.5" />
+                          <span>{t('रिजेक्ट', 'Reject')}</span>
                         </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteId(post.id)}
-                        aria-label={t('अपडेट हटाएं', 'Delete update')}
-                        className="min-w-[36px] min-h-[36px] rounded-xl bg-red-50 hover:bg-red-100 text-red-700 flex items-center justify-center cursor-pointer"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    ))}
+                      </>
+                    )}
+                    {canDelete &&
+                      (confirmDeleteId === post.id ? (
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => void handleDeletePost(post.id)}
+                            className="min-h-[34px] px-2.5 py-1 rounded-lg bg-red-600 text-white text-[11px] font-extrabold cursor-pointer"
+                          >
+                            {t('हाँ, हटाएं', 'Delete')}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#FFE4E8] text-[#4C0519] text-[11px] font-bold cursor-pointer"
+                          >
+                            {t('रद्द', 'Cancel')}
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(post.id)}
+                          className="min-w-[36px] min-h-[34px] px-2.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 text-[11px] font-extrabold flex items-center justify-center gap-1 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>{t('डिलीट', 'Delete')}</span>
+                        </button>
+                      ))}
+                  </div>
                 </div>
 
-                {post.photoUrl && (
-                  <div className="rounded-2xl overflow-hidden border border-[#FECDD3]">
-                    <img
-                      src={post.photoUrl}
-                      alt={post.authorName}
-                      className="w-full max-h-80 object-cover"
+                {post.mediaType === 'video' && post.mediaUrl && (
+                  <div className="rounded-2xl overflow-hidden bg-black border border-black/15">
+                    <video
+                      src={post.mediaUrl}
+                      controls
+                      playsInline
+                      preload="metadata"
+                      className="w-full max-h-80 object-contain bg-black"
                     />
                   </div>
                 )}
 
-                <p className="text-xs sm:text-sm text-[#4C0519] leading-relaxed whitespace-pre-line">
-                  {lang === 'hi' ? post.textHi : post.textEn}
-                </p>
+                {post.mediaType === 'photo' && post.mediaUrl && (
+                  <div className="rounded-2xl overflow-hidden border border-[#FECDD3]">
+                    <img src={post.mediaUrl} alt={post.authorName} className="w-full max-h-80 object-cover" />
+                  </div>
+                )}
 
-                <div className="flex items-center gap-2 pt-1 border-t border-[#FFE4E8]">
-                  <button
-                    type="button"
-                    onClick={() => toggleReaction(post.id, 'liked')}
-                    className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition-colors cursor-pointer ${
-                      r.liked
-                        ? 'bg-[#E11D48] text-white'
-                        : 'bg-[#FFF1F3] hover:bg-[#FFE4E8] text-[#BE123C]'
-                    }`}
-                  >
-                    <Heart className={`w-3.5 h-3.5 ${r.liked ? 'fill-current' : ''}`} />
-                    <span>{post.likes + (r.liked ? 1 : 0)}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => toggleReaction(post.id, 'celebrated')}
-                    className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition-colors cursor-pointer ${
-                      r.celebrated
-                        ? 'bg-amber-600 text-white'
-                        : 'bg-amber-50 hover:bg-amber-100 text-amber-900'
-                    }`}
-                  >
-                    {r.celebrated ? (
-                      <Sparkles className="w-3.5 h-3.5" />
+                {(post.textHi || post.textEn) && (
+                  <div className="space-y-1">
+                    {lang === 'dual' && post.textHi && post.textEn && post.textHi.trim() !== post.textEn.trim() ? (
+                      <>
+                        <p className="text-xs sm:text-sm text-[#4C0519] leading-relaxed whitespace-pre-line font-semibold">
+                          {post.textHi}
+                        </p>
+                        <p className="text-xs text-[#881337] leading-relaxed whitespace-pre-line">
+                          {post.textEn}
+                        </p>
+                      </>
                     ) : (
-                      <ThumbsUp className="w-3.5 h-3.5" />
+                      <p className="text-xs sm:text-sm text-[#4C0519] leading-relaxed whitespace-pre-line">
+                        {txt}
+                      </p>
                     )}
-                    <span>{post.celebrates + (r.celebrated ? 1 : 0)}</span>
-                  </button>
+                  </div>
+                )}
+
+                {post.mediaType === 'poll' && post.pollOptions && post.pollOptions.length > 0 && (
+                  <div className="rounded-2xl bg-[#FFF5F7] border border-[#FECDD3] p-3 space-y-1.5">
+                    {post.pollOptions.map((opt) => (
+                      <div
+                        key={opt.id}
+                        className="px-3 py-2 rounded-xl bg-white border border-[#FECDD3] text-xs font-bold text-[#4C0519]"
+                      >
+                        {opt.label}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#FFE4E8]">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(
+                      [
+                        { key: 'heart', icon: Heart, count: post.reactions?.heart ?? 0 },
+                        { key: 'like', icon: ThumbsUp, count: post.reactions?.like ?? 0 },
+                        { key: 'fire', icon: Flame, count: post.reactions?.fire ?? 0 },
+                        { key: 'bolt', icon: Zap, count: post.reactions?.bolt ?? 0 },
+                      ] as const
+                    ).map((item) => {
+                      const Icon = item.icon;
+                      return (
+                        <button
+                          key={item.key}
+                          type="button"
+                          onClick={() => void handleReact(post.id, item.key)}
+                          className="min-h-[34px] px-2.5 py-1 rounded-xl bg-[#FFF5F7] hover:bg-[#FFE4E8] border border-[#FECDD3] text-xs font-extrabold text-[#4C0519] flex items-center gap-1 cursor-pointer font-mono-num"
+                        >
+                          <Icon className="w-3.5 h-3.5 text-[#BE123C]" />
+                          <span>{item.count}</span>
+                        </button>
+                      );
+                    })}
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setOpenCommentsPostId((cur) => (cur === post.id ? null : post.id))
+                      }
+                      className="min-h-[34px] px-2.5 py-1 rounded-xl bg-[#FFF5F7] hover:bg-[#FFE4E8] border border-[#FECDD3] text-xs font-extrabold text-[#4C0519] flex items-center gap-1 cursor-pointer"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5 text-[#065F46]" />
+                      <span className="font-mono-num">{post.comments?.length ?? 0}</span>
+                      <span>{t('कमेंट', 'Comment')}</span>
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-2 ml-auto">
+                    <span className="inline-flex items-center gap-1 text-[11px] font-mono-num font-bold text-[#881337]">
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>{(post.views ?? 0).toLocaleString('en-IN')}</span>
+                    </span>
+
+                    {onForwardPost && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onForwardPost({
+                            sourceLabel: ch?.handle || post.authorHandle,
+                            text: txt,
+                            mediaType: post.mediaType === 'video' ? 'video' : post.mediaType === 'photo' ? 'photo' : 'text',
+                            mediaUrl: post.mediaUrl,
+                            originalFileName: post.originalFileName,
+                            fileSizeBytes: post.fileSizeBytes,
+                          })
+                        }
+                        className="min-h-[34px] px-3 py-1 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-emerald-900 text-xs font-extrabold flex items-center gap-1 cursor-pointer"
+                      >
+                        <Forward className="w-3.5 h-3.5" />
+                        <span>{t('फॉरवर्ड', 'Forward')}</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
+
+                {/* Inline Comments & Replies Drawer for VajraSetu Post */}
+                {(openCommentsPostId === post.id || (post.comments && post.comments.length > 0)) && (
+                  <div className="rounded-2xl bg-[#FFF5F7] border border-[#FECDD3] p-3 space-y-2.5">
+                    {post.comments && post.comments.length > 0 && (
+                      <div className="space-y-1.5 max-h-44 overflow-y-auto">
+                        {post.comments.map((cm) => (
+                          <div
+                            key={cm.id}
+                            className="rounded-xl bg-white border border-[#FECDD3] px-3 py-2 text-xs"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-extrabold text-[#4C0519]">
+                                {cm.authorName}{' '}
+                                <span className="font-mono text-[10px] text-[#9F1239]">
+                                  {cm.authorHandle}
+                                </span>
+                              </span>
+                              <span className="text-[10px] text-[#881337]">{cm.createdAtLabel}</span>
+                            </div>
+                            <p className="mt-0.5 text-[#4C0519]">{cm.text}</p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        maxLength={300}
+                        value={commentDrafts[post.id] || ''}
+                        onChange={(e) =>
+                          setCommentDrafts((prev) => ({ ...prev, [post.id]: e.target.value }))
+                        }
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            void handleAddComment(post.id);
+                          }
+                        }}
+                        placeholder={t(
+                          'अपना ओरिजिनल कमेंट लिखें (Hindi + English)...',
+                          'Write your original comment...'
+                        )}
+                        className="flex-1 h-9 px-3 rounded-xl bg-white border border-[#FDA4AF] text-xs text-[#4C0519] focus:outline-none focus:ring-2 focus:ring-[#E11D48]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void handleAddComment(post.id)}
+                        className="h-9 px-3 rounded-xl bg-[#4C0519] hover:bg-[#881337] text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                        <span>{t('भेजें', 'Send')}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
               </article>
             );
           })}

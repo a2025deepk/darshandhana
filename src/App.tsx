@@ -1,18 +1,22 @@
 import { onAuthStateChanged, User } from 'firebase/auth';
-import { ArrowLeft, BellRing, Lock, LogIn, Power, ShieldCheck, Sparkles, X } from 'lucide-react';
+import { ArrowLeft, BellRing, Film, Lock, LogIn, Megaphone, Power, ShieldCheck, Sparkles, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import darshanDualAppLogo from './assets/images/darshan_dual_app_logo_1797351566415.jpg';
 import { AppAccountSidebar } from './components/AppAccountSidebar';
 import { AppAdvantageHeader, AdvantageActionTarget } from './components/AppAdvantageHeader';
+import { AppGuideNoticeView } from './components/AppGuideNoticeView';
 import { CommentsDrawer } from './components/CommentsDrawer';
 import { CreateView } from './components/CreateView';
 import { DarshanSamvadView } from './components/DarshanSamvadView';
+import { ForwardBroadcastPayload } from './components/SamvadUpdatesChannelsPanel';
+import { VajraSetuView } from './components/VajraSetuView';
 import { FloatingMiniPlayer } from './components/FloatingMiniPlayer';
 import { FreeSoundLibraryModal } from './components/FreeSoundLibraryModal';
 import { HomeFeed } from './components/HomeFeed';
 import { youtubeSectionItemToVideoItem } from './components/HomeYouTubeHub';
 import { NavigationChrome } from './components/NavigationChrome';
 import { NewsView } from './components/NewsView';
+import { NotificationCenterView } from './components/NotificationCenterView';
 import {
   KidsLockState,
   KidsSubSection,
@@ -113,18 +117,27 @@ import {
   isLegacyCopyrightedVideoId,
 } from './utils/copyrightGuard';
 import {
+  clearNotificationHistory,
+  getNotificationHistory,
+  getPerAppNotifPrefs,
   getSystemNotificationPermission,
   IN_APP_NOTIF_BANNER_EVENT,
   InAppBannerAlert,
   isSystemNotificationPrefEnabled,
+  markAllNotificationsRead,
+  markNotificationRead,
+  NOTIF_HISTORY_CHANGE_EVENT,
   registerNotificationServiceWorker,
   requestSystemNotificationPermission,
   sendSystemNotification,
+  setPerAppNotifPref,
   setSystemNotificationPrefEnabled,
   SystemNotifPermission,
   UNIFIED_NOTIF_CHANGE_EVENT,
 } from './services/pushNotifications';
 import {
+  AppActivityEvent,
+  AppSectionKey,
   AppSettings,
   ClaimedOffer,
   CommentItem,
@@ -133,9 +146,12 @@ import {
   LocalAd,
   ModerationStatus,
   NewsArticle,
+  NotificationHistoryItem,
+  PerAppNotifPrefs,
   SamvadSectionId,
   ShopAdItem,
   TabId,
+  VajraSectionId,
   VideoItem,
   WeatherState,
   YouTubeSectionId,
@@ -266,6 +282,19 @@ function isCodeGeneratedVideoId(id: string): boolean {
   return LEGACY_CODE_VIDEO_RE.test(id);
 }
 
+const TELEMETRY_SESSION_KEY = 'darshandhana_telemetry_session_v1';
+function getOrCreateTelemetrySessionId(): string {
+  try {
+    const existing = window.sessionStorage.getItem(TELEMETRY_SESSION_KEY);
+    if (existing && existing.length >= 8) return existing;
+    const fresh = `sess-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    window.sessionStorage.setItem(TELEMETRY_SESSION_KEY, fresh);
+    return fresh;
+  } catch {
+    return `sess-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  }
+}
+
 interface NavSnapshot {
   tab: TabId;
   watchingVideoId: string | null;
@@ -278,8 +307,21 @@ export default function App() {
     try {
       const params = new URLSearchParams(window.location.search);
       const tabParam = params.get('tab');
-      if (tabParam === 'samvad') {
-        return 'samvad';
+      if (
+        tabParam === 'samvad' ||
+        tabParam === 'vajrasetu' ||
+        tabParam === 'notifications' ||
+        tabParam === 'guide' ||
+        tabParam === 'shorts' ||
+        tabParam === 'songs' ||
+        tabParam === 'news' ||
+        tabParam === 'kids' ||
+        tabParam === 'wallpapers' ||
+        tabParam === 'create' ||
+        tabParam === 'shop' ||
+        tabParam === 'profile'
+      ) {
+        return tabParam;
       }
     } catch {
       // Ignore URL parse error
@@ -292,10 +334,14 @@ export default function App() {
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [samvadSection, setSamvadSection] = useState<SamvadSectionId>('chats');
+  const [vajraSection, setVajraSection] = useState<VajraSectionId>('channels');
+  const [pendingVajraForward, setPendingVajraForward] =
+    useState<ForwardBroadcastPayload | null>(null);
   const [accountSidebarOpen, setAccountSidebarOpen] = useState(false);
   const [liveBannerAlert, setLiveBannerAlert] = useState<InAppBannerAlert | null>(null);
   const [isSteppingBack, setIsSteppingBack] = useState(false);
   const stepBackTimerRef = useRef<number | null>(null);
+  const telemetrySessionIdRef = useRef<string>(getOrCreateTelemetrySessionId());
 
   // Instant Zoom-In App Launch Intro with DarshanDhana Logo & Name
   const [splashPhase, setSplashPhase] = useState<'zooming' | 'fading' | 'done'>('zooming');
@@ -472,6 +518,16 @@ export default function App() {
   const [notifEnabled, setNotifEnabled] = useState<boolean>(() =>
     isSystemNotificationPrefEnabled()
   );
+  const [perAppNotifs, setPerAppNotifs] = useState<PerAppNotifPrefs>(() =>
+    getPerAppNotifPrefs()
+  );
+  const [notifHistory, setNotifHistory] = useState<NotificationHistoryItem[]>(() =>
+    getNotificationHistory()
+  );
+  const unreadNotifCount = useMemo(
+    () => notifHistory.filter((item) => !item.read).length,
+    [notifHistory]
+  );
   const knownCloudVideoIdsRef = useRef<Set<string>>(new Set());
   const cloudVideosHydratedRef = useRef<boolean>(false);
   const knownCommentIdsRef = useRef<Set<string>>(new Set());
@@ -485,6 +541,7 @@ export default function App() {
   const [ownerUnlockError, setOwnerUnlockError] = useState<string | null>(null);
   // Always LOCKED on every link/page open — unlocks ONLY via 5 taps on Logo + Owner Lock PIN
   const [ownerPanelUnlocked, setOwnerPanelUnlocked] = useState<boolean>(false);
+  const [ownerApiToken, setOwnerApiToken] = useState<string | null>(null);
   const [ownerLockPin, setOwnerLockPin] = useState<string>(() => {
     try {
       const saved = window.localStorage.getItem('darshandhana_owner_pin_v1');
@@ -842,7 +899,7 @@ export default function App() {
     [showToast]
   );
 
-  // Unified Live Notification Banner + State Sync Listener (works 100% on Mobile & Desktop across both apps!)
+  // Unified Live Notification Banner + State Sync Listener (works 100% on Mobile & Desktop across all 3 apps!)
   useEffect(() => {
     let dismissTimer: number | null = null;
     const onBanner = (ev: Event) => {
@@ -852,19 +909,29 @@ export default function App() {
       if (dismissTimer) window.clearTimeout(dismissTimer);
       dismissTimer = window.setTimeout(() => {
         setLiveBannerAlert((curr) => (curr?.id === detail.id ? null : curr));
-      }, 4200);
+      }, 5200);
     };
     const onPrefChange = (ev: Event) => {
-      const detail = (ev as CustomEvent<{ enabled?: boolean }>).detail;
+      const detail = (ev as CustomEvent<{ enabled?: boolean; prefs?: PerAppNotifPrefs }>).detail;
       if (typeof detail?.enabled === 'boolean') {
         setNotifEnabled(detail.enabled);
       }
+      if (detail?.prefs) {
+        setPerAppNotifs(detail.prefs);
+      } else {
+        setPerAppNotifs(getPerAppNotifPrefs());
+      }
+    };
+    const onHistoryChange = () => {
+      setNotifHistory(getNotificationHistory());
     };
     window.addEventListener(IN_APP_NOTIF_BANNER_EVENT, onBanner);
     window.addEventListener(UNIFIED_NOTIF_CHANGE_EVENT, onPrefChange);
+    window.addEventListener(NOTIF_HISTORY_CHANGE_EVENT, onHistoryChange);
     return () => {
       window.removeEventListener(IN_APP_NOTIF_BANNER_EVENT, onBanner);
       window.removeEventListener(UNIFIED_NOTIF_CHANGE_EVENT, onPrefChange);
+      window.removeEventListener(NOTIF_HISTORY_CHANGE_EVENT, onHistoryChange);
       if (dismissTimer) window.clearTimeout(dismissTimer);
     };
   }, []);
@@ -873,9 +940,9 @@ export default function App() {
     const next = !notifEnabled;
     setSystemNotificationPrefEnabled(next);
     setNotifEnabled(next);
+    setPerAppNotifs(getPerAppNotifPrefs());
 
     if (next) {
-      // Opportunistically request OS-level phone permission without blocking mobile in-app alerts!
       const current = getSystemNotificationPermission();
       if (current === 'default') {
         try {
@@ -888,23 +955,50 @@ export default function App() {
         setNotifPermission(current);
       }
       void sendSystemNotification({
-        title: 'DarshanDhana & Samvad Alerts ON',
-        body: 'Dono apps ke naye messages, updates aur moments ab mobile par milenge!',
+        title: '1 · 2 · 3 All App Alerts ON',
+        body: 'DarshanDhana, Samvad aur VajraSetu ke naye videos, messages aur channel updates ab live milenge!',
         tag: 'dd-unified-notif-on',
+        source: activeTab === 'vajrasetu' ? 'vajrasetu' : activeTab === 'samvad' ? 'samvad' : 'darshandhana',
+        channelLabel: '@royal_super_app',
         force: true,
       });
     } else {
-      showToast('Dono apps ke Notifications OFF kar diye gaye hain.');
+      showToast('Sabhi 3 apps ke Notifications OFF kar diye gaye hain.');
     }
-  }, [notifEnabled, showToast]);
+  }, [notifEnabled, activeTab, showToast]);
+
+  const handleToggleAppNotification = useCallback(
+    (key: 'darshandhana' | 'samvad' | 'vajrasetu') => {
+      const current = perAppNotifs[key];
+      const updated = setPerAppNotifPref(key, !current);
+      setPerAppNotifs(updated);
+      setNotifEnabled(updated.master);
+      const label =
+        key === 'vajrasetu'
+          ? '3 · VajraSetu'
+          : key === 'samvad'
+            ? '2 · DarshanSamvad'
+            : '1 · DarshanDhana';
+      showToast(`${label} Notifications ${!current ? 'ON' : 'OFF'}`);
+    },
+    [perAppNotifs, showToast]
+  );
 
   const handleSendTestNotification = useCallback(() => {
+    const sourceApp: AppSectionKey =
+      activeTab === 'vajrasetu' ? 'vajrasetu' : activeTab === 'samvad' ? 'samvad' : 'darshandhana';
     void sendSystemNotification({
-      title: 'DarshanDhana · Samvad Test Alert',
-      body: 'Badhai ho! Dono apps ka mobile notification bilkul sahi kaam kar raha hai.',
+      title:
+        sourceApp === 'vajrasetu'
+          ? '3 · VajraSetu Broadcast Alert'
+          : sourceApp === 'samvad'
+            ? '2 · DarshanSamvad Chat Alert'
+            : '1 · DarshanDhana Video Alert',
+      body: 'Badhai ho! Teeno apps ka live activity & channel notification bilkul sahi kaam kar raha hai.',
       tag: `dd-test-${Date.now()}`,
       force: true,
-      source: activeTab === 'samvad' ? 'samvad' : 'darshandhana',
+      source: sourceApp,
+      channelLabel: sourceApp === 'vajrasetu' ? '@vajrasetu_official' : '@darshandhana_official',
     });
   }, [activeTab]);
 
@@ -997,12 +1091,204 @@ export default function App() {
     return null;
   }, [authUser, completedAuth]);
 
+  const loginDateTimeLabel = useMemo(() => {
+    const ms = completedAuth?.completedAtMs;
+    if (!ms) return '';
+    try {
+      return new Date(ms).toLocaleString('en-IN', {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      });
+    } catch {
+      return new Date(ms).toLocaleString();
+    }
+  }, [completedAuth?.completedAtMs]);
+
   // If Owner locks while on the owner tab, immediately return to public Home
   useEffect(() => {
     if (activeTab === 'owner' && !isOwnerAuthenticated) {
       setActiveTab('home');
     }
   }, [activeTab, isOwnerAuthenticated]);
+
+  const currentAppKey: AppSectionKey =
+    activeTab === 'vajrasetu'
+      ? 'vajrasetu'
+      : activeTab === 'samvad'
+        ? 'samvad'
+        : 'darshandhana';
+
+  // Live Multi-App Telemetry Heartbeat (tracks entry, email ID, active duration, section 1/2/3 & leave)
+  useEffect(() => {
+    const sessionId = telemetrySessionIdRef.current;
+    const sendHeartbeat = async () => {
+      try {
+        let fbToken: string | undefined;
+        try {
+          fbToken = await auth?.currentUser?.getIdToken?.();
+        } catch {
+          // optional
+        }
+        await fetch('/api/telemetry/heartbeat', {
+          method: 'POST',
+          credentials: 'include',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(fbToken ? { Authorization: `Bearer ${fbToken}` } : {}),
+          },
+          body: JSON.stringify({
+            sessionId,
+            currentApp: currentAppKey,
+            currentTab: activeTab,
+            name: effectiveAuthUser?.displayName || completedAuth?.name || 'Visitor',
+            email: effectiveAuthUser?.email || completedAuth?.email || '',
+          }),
+        });
+      } catch {
+        // ignore network hiccup
+      }
+    };
+
+    void sendHeartbeat();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void sendHeartbeat();
+      }
+    }, 20000);
+
+    const handleLeave = () => {
+      try {
+        if (navigator.sendBeacon) {
+          navigator.sendBeacon(
+            `/api/telemetry/leave?sessionId=${encodeURIComponent(sessionId)}`,
+            new Blob([JSON.stringify({ sessionId })], { type: 'application/json' })
+          );
+        }
+      } catch {
+        // ignore
+      }
+    };
+
+    window.addEventListener('pagehide', handleLeave);
+    window.addEventListener('beforeunload', handleLeave);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('pagehide', handleLeave);
+      window.removeEventListener('beforeunload', handleLeave);
+    };
+  }, [
+    currentAppKey,
+    activeTab,
+    effectiveAuthUser?.uid,
+    effectiveAuthUser?.email,
+    effectiveAuthUser?.displayName,
+    completedAuth?.name,
+    completedAuth?.email,
+  ]);
+
+  // Real-Time WebSocket Activity Listener across 1 · DarshanDhana, 2 · Samvad, 3 · VajraSetu
+  useEffect(() => {
+    let ws: WebSocket | null = null;
+    let reconnectTimer: number | null = null;
+    let closed = false;
+
+    const connectWs = () => {
+      if (closed) return;
+      try {
+        const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        ws = new WebSocket(`${proto}//${window.location.host}/ws/samvad-chat`);
+        ws.onmessage = (ev) => {
+          try {
+            const msg = JSON.parse(String(ev.data)) as {
+              type?: string;
+              activity?: AppActivityEvent;
+            };
+            if (msg.type === 'activity' && msg.activity) {
+              const act = msg.activity;
+              const isEntryEvent =
+                act.actionType === 'entered_app' || act.actionType === 'switched_app';
+              if (isEntryEvent) {
+                // Entry notifications show to Owner only (to avoid public banner spam)
+                if (!(isOwnerAuthenticated || isOwnerVerified)) return;
+                if (act.uid === effectiveAuthUser?.uid) return;
+              }
+              const locallyDispatchedOwnActions = new Set([
+                'uploaded_video',
+                'liked_video',
+                'subscribed_creator',
+                'commented_video',
+                'moderated_video',
+                'deleted_video',
+              ]);
+              if (
+                act.uid &&
+                act.uid === effectiveAuthUser?.uid &&
+                locallyDispatchedOwnActions.has(act.actionType)
+              ) {
+                return;
+              }
+
+              const mapActionType = (
+                raw: string
+              ): NotificationHistoryItem['actionType'] => {
+                if (raw.includes('liked')) return 'like';
+                if (raw.includes('subscribed')) return 'subscribe';
+                if (raw.includes('comment')) return 'comment';
+                if (raw.includes('uploaded_video')) return 'upload';
+                if (raw.includes('moderated')) {
+                  return /reject/i.test(act.summary) ? 'reject' : 'approve';
+                }
+                if (raw.includes('deleted')) return 'delete';
+                if (raw.includes('signup') || raw.includes('login')) return 'auth';
+                if (raw.includes('published_vajra') || raw.includes('created_vajra')) return 'broadcast';
+                if (raw.includes('samvad')) return 'message';
+                return 'system';
+              };
+
+              const appTitle =
+                act.app === 'vajrasetu'
+                  ? '3 · VajraSetu'
+                  : act.app === 'samvad'
+                    ? '2 · DarshanSamvad'
+                    : '1 · DarshanDhana';
+              const channelBadge = act.channelHandle || act.channelName || act.channelId;
+              void sendSystemNotification({
+                title: `${appTitle} · ${act.userName || 'Member'}`,
+                body: act.summary,
+                tag: `ws-act-${act.id}`,
+                source: act.app,
+                actionType: mapActionType(act.actionType),
+                channelLabel: channelBadge,
+                mediaPreview: act.mediaUrl,
+                mediaKind: act.mediaType,
+                url: act.app === 'vajrasetu' ? '/?tab=vajrasetu' : act.app === 'samvad' ? '/?tab=samvad' : '/',
+              });
+            }
+          } catch {
+            // ignore malformed frame
+          }
+        };
+        ws.onclose = () => {
+          if (!closed) {
+            reconnectTimer = window.setTimeout(connectWs, 4500);
+          }
+        };
+      } catch {
+        // ignore offline WS
+      }
+    };
+
+    connectWs();
+    return () => {
+      closed = true;
+      if (reconnectTimer) window.clearTimeout(reconnectTimer);
+      try {
+        ws?.close();
+      } catch {
+        // ignore
+      }
+    };
+  }, [isOwnerAuthenticated, isOwnerVerified, effectiveAuthUser?.uid]);
 
   // 1. Auth Readiness, Server Session Recovery & Firestore Reachability Gate
   useEffect(() => {
@@ -1857,8 +2143,41 @@ export default function App() {
       if (authUser && cloudVideoIdSet.has(videoId)) {
         void updateVideoLikeInCloud(videoId, wasLiked ? -1 : 1);
       }
+      if (!wasLiked) {
+        const target = videos.find((v) => v.id === videoId);
+        const actorName = effectiveAuthUser?.displayName || 'Member';
+        void sendSystemNotification({
+          title: `❤️ लाइक · Video Liked (${target?.channelName || 'Creator'})`,
+          body: `${actorName} liked: ${target?.title || 'Copyright-Free Video'}`,
+          tag: `like-${videoId}`,
+          source: 'darshandhana',
+          actionType: 'like',
+          channelLabel: target?.handle || '@darshandhana',
+          mediaPreview: target?.thumbnail,
+          mediaKind: 'photo',
+          image: target?.thumbnail,
+          url: '/?tab=home',
+        });
+        void fetch('/api/telemetry/event', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            app: 'darshandhana',
+            uid: effectiveAuthUser?.uid || 'member',
+            userName: actorName,
+            userEmail: effectiveAuthUser?.email || '',
+            actionType: 'liked_video',
+            summary: `लाइक किया · Liked "${target?.title || videoId}"`,
+            channelHandle: target?.handle,
+            channelName: target?.channelName,
+            mediaUrl: target?.thumbnail,
+            mediaType: 'image',
+          }),
+        }).catch(() => {});
+      }
     },
-    [likedIds, authUser, cloudVideoIdSet]
+    [likedIds, authUser, cloudVideoIdSet, videos, effectiveAuthUser]
   );
 
   const handleToggleSubscribe = useCallback(
@@ -1877,28 +2196,43 @@ export default function App() {
       });
 
       if (willSubscribe) {
-        const sendSubAlert = () =>
-          void sendSystemNotification({
-            title: `🔔 Subscribed · ${handle}`,
-            body: `Ab ${handle} ke naye videos aur comments ke message phone screen par dikhenge!`,
-            tag: `sub-${handle}`,
-            url: '/',
-          });
+        const actorName = effectiveAuthUser?.displayName || 'Member';
+        void sendSystemNotification({
+          title: `🔔 सब्सक्राइब · Subscribed ${handle}`,
+          body: `अब ${handle} के नए वीडियो व अलर्ट्स तुरंत मिलेंगे · Live creator updates enabled.`,
+          tag: `sub-${handle}`,
+          source: 'darshandhana',
+          actionType: 'subscribe',
+          channelLabel: handle,
+          url: '/?tab=home',
+        });
+
+        void fetch('/api/telemetry/event', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            app: 'darshandhana',
+            uid: effectiveAuthUser?.uid || 'member',
+            userName: actorName,
+            userEmail: effectiveAuthUser?.email || '',
+            actionType: 'subscribed_creator',
+            summary: `चैनल सब्सक्राइब · Subscribed to ${handle}`,
+            channelHandle: handle,
+          }),
+        }).catch(() => {});
 
         if (getSystemNotificationPermission() === 'default') {
           void requestSystemNotificationPermission().then(({ permission }) => {
             setNotifPermission(permission);
             if (permission === 'granted') {
               setNotifEnabled(true);
-              sendSubAlert();
             }
           });
-        } else if (getSystemNotificationPermission() === 'granted') {
-          sendSubAlert();
         }
       }
     },
-    [subscribedHandles, showToast]
+    [subscribedHandles, effectiveAuthUser, showToast]
   );
 
   const handleToggleSave = useCallback(
@@ -1923,12 +2257,12 @@ export default function App() {
       const activeUserChannel = userChannels.find((c) => c.id === activeChannelId);
       const authorName =
         customName?.trim() ||
-        authUser?.displayName?.trim() ||
+        effectiveAuthUser?.displayName?.trim() ||
         activeUserChannel?.name ||
         'DarshanDhana User';
       const authorEmail =
         customEmail?.trim() ||
-        authUser?.email?.trim() ||
+        effectiveAuthUser?.email?.trim() ||
         activeUserChannel?.email?.trim() ||
         '';
       const authorHandle =
@@ -1946,11 +2280,35 @@ export default function App() {
       knownCommentIdsRef.current.add(newComment.id);
       const targetVideo = videos.find((v) => v.id === videoId);
       void sendSystemNotification({
-        title: `💬 ${authorName} commented`,
+        title: `💬 नया कमेंट · ${authorName} commented`,
         body: targetVideo ? `"${text}" · ${targetVideo.title}` : text,
         tag: `comment-${newComment.id}`,
-        url: '/',
+        source: 'darshandhana',
+        actionType: 'comment',
+        channelLabel: targetVideo?.handle || authorHandle,
+        mediaPreview: targetVideo?.thumbnail,
+        mediaKind: 'photo',
+        image: targetVideo?.thumbnail,
+        url: '/?tab=home',
       });
+
+      void fetch('/api/telemetry/event', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          app: 'darshandhana',
+          uid: effectiveAuthUser?.uid || 'member',
+          userName: authorName,
+          userEmail: authorEmail,
+          actionType: 'commented_video',
+          summary: `कमेंट · Commented on "${targetVideo?.title || videoId}": "${text.slice(0, 70)}"`,
+          channelHandle: targetVideo?.handle,
+          channelName: targetVideo?.channelName,
+          mediaUrl: targetVideo?.thumbnail,
+          mediaType: 'image',
+        }),
+      }).catch(() => {});
 
       if (authUser && cloudVideoIdSet.has(videoId)) {
         void addCommentToCloud(authUser.uid, videoId, newComment)
@@ -1971,7 +2329,7 @@ export default function App() {
         showToast('Comment posted');
       }
     },
-    [authUser, userChannels, activeChannelId, cloudVideoIdSet, videos, showToast]
+    [authUser, effectiveAuthUser, userChannels, activeChannelId, cloudVideoIdSet, videos, showToast]
   );
 
   const handleCoinEarned = useCallback(
@@ -2034,14 +2392,39 @@ export default function App() {
       window.setTimeout(() => window.scrollTo(0, 0), 80);
 
       knownCloudVideoIdsRef.current.add(enriched.id);
+      void sendSystemNotification({
+        title: isPendingApproval
+          ? `⏳ वीडियो समीक्षा में · Pending Approval (${enriched.channelName})`
+          : `🎬 नया वीडियो · New Video (${enriched.channelName})`,
+        body: enriched.title,
+        tag: `video-${enriched.id}`,
+        source: 'darshandhana',
+        actionType: 'upload',
+        channelLabel: enriched.handle,
+        mediaPreview: enriched.thumbnail,
+        mediaKind: 'photo',
+        image: enriched.thumbnail,
+        url: '/?tab=home',
+      });
+      void fetch('/api/telemetry/event', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          app: 'darshandhana',
+          uid: effectiveAuthUser?.uid || 'creator',
+          userName: effectiveAuthUser?.displayName || enriched.channelName,
+          userEmail: effectiveAuthUser?.email || '',
+          actionType: 'uploaded_video',
+          summary: `नया वीडियो अपलोड · Uploaded "${enriched.title}" (${enriched.handle})`,
+          channelHandle: enriched.handle,
+          channelName: enriched.channelName,
+          mediaUrl: enriched.thumbnail,
+          mediaType: 'image',
+        }),
+      }).catch(() => {});
+
       if (!isPendingApproval) {
-        void sendSystemNotification({
-          title: `🎬 New Video · ${enriched.channelName}`,
-          body: enriched.title,
-          tag: `video-${enriched.id}`,
-          image: enriched.thumbnail,
-          url: '/',
-        });
         showToast('Original Video upload ho gaya — Home par live dikh gaya!');
       } else {
         showToast(
@@ -2054,7 +2437,11 @@ export default function App() {
 
       // 3. Upload Phone Gallery video to free built-in app server (/uploads/...) & sync metadata to Firestore
       void (async () => {
-        const savedOnServer = await saveVideoPermanentlyToServer(enriched, mediaBlob ?? null);
+        const savedOnServer = await saveVideoPermanentlyToServer(
+          enriched,
+          mediaBlob ?? null,
+          effectiveAuthUser?.email || null
+        );
         if (savedOnServer) {
           setServerVideos((prev) => [
             savedOnServer,
@@ -2089,7 +2476,7 @@ export default function App() {
         }
       })();
     },
-    [authUser, setUiVisible, showToast]
+    [authUser, effectiveAuthUser?.email, setUiVisible, showToast]
   );
 
   const handlePolicyViolation = useCallback(
@@ -2117,6 +2504,23 @@ export default function App() {
       setActiveChannelId(channel.id);
       setViewingChannelHandle(null);
 
+      void fetch('/api/telemetry/event', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          app: 'darshandhana',
+          uid: effectiveAuthUser?.uid || 'creator',
+          userName: effectiveAuthUser?.displayName || channel.name,
+          userEmail: effectiveAuthUser?.email || channel.email || '',
+          actionType: 'created_channel',
+          summary: `Created Creator Channel "${channel.name}" (${channel.handle})`,
+          channelId: channel.id,
+          channelName: channel.name,
+          channelHandle: channel.handle,
+        }),
+      }).catch(() => {});
+
       if (authUser) {
         void createChannelInCloud(authUser.uid, enriched)
           .then(() => showToast(`Channel "${channel.name}" saved to Firebase!`))
@@ -2125,11 +2529,12 @@ export default function App() {
         showToast(`Separate channel "${channel.name}" created! Sign in to sync.`);
       }
     },
-    [authUser, showToast]
+    [authUser, effectiveAuthUser, showToast]
   );
 
   const handleModerateVideo = useCallback(
     (videoId: string, status: ModerationStatus, reason?: string) => {
+      const target = videos.find((v) => v.id === videoId);
       setLocalVideos((prev) =>
         prev.map((v) =>
           v.id === videoId
@@ -2147,6 +2552,39 @@ export default function App() {
       if (isOwnerAuthenticated && cloudVideoIdSet.has(videoId)) {
         void moderateVideoInCloud(videoId, status, reason).catch(() => {});
       }
+      void sendSystemNotification({
+        title:
+          status === 'approved'
+            ? `✅ वीडियो स्वीकृत · Video Approved`
+            : status === 'warning'
+              ? `⚠️ नीति चेतावनी · Policy Warning`
+              : `🚫 वीडियो अस्वीकृत · Video Rejected`,
+        body: `${target?.title || videoId} (${target?.handle || '@creator'})`,
+        tag: `mod-vid-${videoId}-${status}`,
+        source: 'darshandhana',
+        actionType: status === 'approved' ? 'approve' : 'reject',
+        channelLabel: target?.handle,
+        mediaPreview: target?.thumbnail,
+        mediaKind: 'photo',
+        url: '/?tab=home',
+      });
+      void fetch('/api/telemetry/event', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          app: 'darshandhana',
+          uid: effectiveAuthUser?.uid || 'owner',
+          userName: effectiveAuthUser?.displayName || 'Owner',
+          userEmail: effectiveAuthUser?.email || '',
+          actionType: 'moderated_video',
+          summary: `${status.toUpperCase()} वीडियो · ${target?.title || videoId}`,
+          channelHandle: target?.handle,
+          mediaUrl: target?.thumbnail,
+          mediaType: 'image',
+        }),
+      }).catch(() => {});
+
       showToast(
         status === 'approved'
           ? 'Video approved & live'
@@ -2155,7 +2593,7 @@ export default function App() {
             : `Video rejected & removed (${reason ?? 'Policy'})`
       );
     },
-    [watchingVideoId, isOwnerAuthenticated, cloudVideoIdSet, showToast]
+    [videos, watchingVideoId, isOwnerAuthenticated, cloudVideoIdSet, effectiveAuthUser, showToast]
   );
 
   const handleTogglePinVideo = useCallback(
@@ -2174,6 +2612,7 @@ export default function App() {
 
   const handleDeleteVideo = useCallback(
     (videoId: string) => {
+      const target = videos.find((v) => v.id === videoId);
       setLocalVideos((prev) => prev.filter((v) => v.id !== videoId));
       setServerVideos((prev) => prev.filter((v) => v.id !== videoId));
       setCloudVideos((prev) => prev.filter((v) => v.id !== videoId));
@@ -2185,9 +2624,32 @@ export default function App() {
       if (cloudVideoIdSet.has(videoId)) {
         void deleteVideoInCloud(videoId).catch(() => {});
       }
+      void sendSystemNotification({
+        title: `🗑️ वीडियो हटाया गया · Video Deleted`,
+        body: `${target?.title || videoId} (${target?.handle || '@creator'})`,
+        tag: `del-vid-${videoId}`,
+        source: 'darshandhana',
+        actionType: 'delete',
+        channelLabel: target?.handle,
+        url: '/?tab=home',
+      });
+      void fetch('/api/telemetry/event', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          app: 'darshandhana',
+          uid: effectiveAuthUser?.uid || 'owner',
+          userName: effectiveAuthUser?.displayName || 'Owner',
+          userEmail: effectiveAuthUser?.email || '',
+          actionType: 'deleted_video',
+          summary: `डिलीट किया · Deleted video "${target?.title || videoId}"`,
+          channelHandle: target?.handle,
+        }),
+      }).catch(() => {});
       showToast('Video delete ho gaya');
     },
-    [latestPublishedId, watchingVideoId, cloudVideoIdSet, showToast]
+    [videos, latestPublishedId, watchingVideoId, cloudVideoIdSet, effectiveAuthUser, showToast]
   );
 
   const handleWarnChannel = useCallback(
@@ -2329,6 +2791,7 @@ export default function App() {
     watchingVideoId !== null ||
     viewingChannelHandle !== null ||
     (activeTab === 'samvad' && samvadSection !== 'chats') ||
+    (activeTab === 'vajrasetu' && vajraSection !== 'channels') ||
     activeTab !== 'home' ||
     selectedCategory !== 'All' ||
     searchQuery.trim().length > 0;
@@ -2357,10 +2820,16 @@ export default function App() {
         return;
       }
 
-      // 2. Inside Samvad sub-category -> gently step back to Samvad Chats first
+      // 2. Inside Samvad or VajraSetu sub-category -> gently step back to root section first
       if (activeTab === 'samvad' && samvadSection !== 'chats') {
         triggerGentleBackTransition(() => {
           setSamvadSection('chats');
+        });
+        return;
+      }
+      if (activeTab === 'vajrasetu' && vajraSection !== 'channels') {
+        triggerGentleBackTransition(() => {
+          setVajraSection('channels');
         });
         return;
       }
@@ -2383,6 +2852,7 @@ export default function App() {
         triggerGentleBackTransition(() => {
           if (activeTab === 'owner' && safeTab !== 'owner' && ownerPanelUnlocked) {
             setOwnerPanelUnlocked(false);
+            setOwnerApiToken(null);
           }
           setActiveTab(safeTab);
           setWatchingVideoId(prev.watchingVideoId);
@@ -2402,6 +2872,7 @@ export default function App() {
         triggerGentleBackTransition(() => {
           if (activeTab === 'owner' && ownerPanelUnlocked) {
             setOwnerPanelUnlocked(false);
+            setOwnerApiToken(null);
           }
           setWatchingVideoId(null);
           setViewingChannelHandle(null);
@@ -2437,6 +2908,7 @@ export default function App() {
       commentVideoId,
       weatherModalOpen,
       samvadSection,
+      vajraSection,
       searchQuery,
       isOwnerAuthenticated,
       activeTab,
@@ -2534,6 +3006,7 @@ export default function App() {
       }
       if (tab !== 'owner' && ownerPanelUnlocked) {
         setOwnerPanelUnlocked(false);
+        setOwnerApiToken(null);
       }
       setActiveTab(tab);
       setWatchingVideoId(null);
@@ -2550,6 +3023,16 @@ export default function App() {
     ]
   );
 
+  const handleForwardBroadcastToSamvad = useCallback(
+    (payload: ForwardBroadcastPayload) => {
+      setPendingVajraForward(payload);
+      setSamvadSection('chats');
+      handleSelectTab('samvad');
+      showToast('Broadcast Samvad me forward karne ke liye Chat/Circle chunein');
+    },
+    [handleSelectTab, showToast]
+  );
+
   const handleUpdateAppSettings = useCallback(
     (next: AppSettings) => {
       if (!isOwnerAuthenticated) return;
@@ -2563,6 +3046,33 @@ export default function App() {
     },
     [isOwnerAuthenticated, isFirebaseOwner, authUser, firestoreOnline, appSettings.appEnabled, showToast]
   );
+
+  const syncOwnerServerSession = useCallback(async (email: string, pin: string) => {
+    try {
+      let fbToken: string | undefined;
+      try {
+        fbToken = await auth?.currentUser?.getIdToken?.();
+      } catch {
+        // optional
+      }
+      const res = await fetch('/api/owner/session', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(fbToken ? { Authorization: `Bearer ${fbToken}` } : {}),
+        },
+        body: JSON.stringify({ email, pin }),
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as { token?: string };
+      if (data.token) {
+        setOwnerApiToken(data.token);
+      }
+    } catch {
+      // ignore offline
+    }
+  }, []);
 
   const handleUpdateOwnerPin = useCallback(
     (newPin: string) => {
@@ -2578,9 +3088,18 @@ export default function App() {
       } catch {
         // Ignore storage errors
       }
+      void fetch('/api/owner/pin', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(ownerApiToken ? { 'X-Owner-Token': ownerApiToken } : {}),
+        },
+        body: JSON.stringify({ pin: clean }),
+      }).catch(() => {});
       showToast('Owner Lock PIN updated successfully!');
     },
-    [isOwnerAuthenticated, showToast]
+    [isOwnerAuthenticated, ownerApiToken, showToast]
   );
 
   const handleOpenSecretOwnerAccess = useCallback(() => {
@@ -2615,10 +3134,15 @@ export default function App() {
         setOwnerUnlockError('Sirf registered Owner Gmail ID ya Owner Google Sign-In se unlock hoga.');
         return;
       }
-      if (ownerPinInput.trim() !== ownerLockPin) {
+      const enteredPin = ownerPinInput.trim();
+      if (enteredPin !== ownerLockPin) {
         setOwnerUnlockError('Galat Owner Lock PIN! Dobara try karein.');
         return;
       }
+      void syncOwnerServerSession(
+        isFirebaseOwner ? OWNER_EMAIL : ownerEmailInput.trim(),
+        enteredPin
+      );
       setOwnerPanelUnlocked(true);
       setOwnerUnlockOpen(false);
       setOwnerUnlockError(null);
@@ -2627,13 +3151,14 @@ export default function App() {
       setActiveTab('owner');
       setWatchingVideoId(null);
       window.scrollTo({ top: 0, behavior: 'smooth' });
-      showToast('Owner Panel Unlocked!');
+      showToast('3-Panel Owner Command Unlocked!');
     },
-    [isFirebaseOwner, ownerEmailInput, ownerPinInput, ownerLockPin, showToast]
+    [isFirebaseOwner, ownerEmailInput, ownerPinInput, ownerLockPin, syncOwnerServerSession, showToast]
   );
 
   const handleLockOwnerMode = useCallback(() => {
     setOwnerPanelUnlocked(false);
+    setOwnerApiToken(null);
     setActiveTab('home');
     showToast('Owner Panel Locked');
   }, [showToast]);
@@ -2748,7 +3273,7 @@ export default function App() {
               Darshan<span className="text-[#FB7185]">Dhana</span>
             </h1>
             <p className="text-xs sm:text-sm font-extrabold tracking-wide text-amber-200">
-              2-in-1 App · DarshanDhana &amp; DarshanSamvad
+              Royal 3-in-1 App · DarshanDhana · Samvad · VajraSetu
             </p>
           </div>
         </div>
@@ -2886,39 +3411,91 @@ export default function App() {
         onGoHome={() => handleSelectTab('home')}
         onOpenSamvad={() => handleSelectTab('samvad')}
         isSamvadActive={activeTab === 'samvad'}
+        onOpenVajraSetu={() => handleSelectTab('vajrasetu')}
+        isVajraActive={activeTab === 'vajrasetu'}
         notifPermission={notifPermission}
         notifEnabled={notifEnabled}
+        unreadNotifCount={unreadNotifCount}
         onToggleNotifications={handleToggleNotifications}
+        onOpenNotifications={() => handleSelectTab('notifications')}
+        onOpenGuide={() => handleSelectTab('guide')}
       />
 
-      {/* Unified Mobile-Safe Live Notification Banner (works across DarshanDhana & DarshanSamvad) */}
+      {/* Unified Mobile-Safe Rich Notification Banner (shows Channel ID & Video/Image Preview across all 3 apps) */}
       {liveBannerAlert && (
         <div
           role="status"
           aria-live="polite"
           className="fixed top-[68px] left-3 right-3 z-[9970] flex justify-center pointer-events-none"
         >
-          <div className="pointer-events-auto w-full max-w-md rounded-2xl bg-[#1C040B]/95 border border-amber-400/50 text-white shadow-2xl px-3.5 py-2.5 flex items-start gap-2.5 backdrop-blur-md">
+          <div
+            onClick={() => {
+              setLiveBannerAlert(null);
+              handleSelectTab(
+                liveBannerAlert.source === 'vajrasetu'
+                  ? 'vajrasetu'
+                  : liveBannerAlert.source === 'samvad'
+                    ? 'samvad'
+                    : 'notifications'
+              );
+            }}
+            className={`pointer-events-auto cursor-pointer w-full max-w-md rounded-2xl text-white shadow-2xl px-3.5 py-2.5 flex items-start gap-2.5 backdrop-blur-md border ${
+              liveBannerAlert.source === 'vajrasetu'
+                ? 'bg-[#120D05]/95 border-amber-400/70'
+                : liveBannerAlert.source === 'samvad'
+                  ? 'bg-[#032119]/95 border-emerald-400/60'
+                  : 'bg-[#1C040B]/95 border-amber-400/50'
+            }`}
+          >
             <span
               className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
-                liveBannerAlert.source === 'samvad'
-                  ? 'bg-emerald-600 text-white'
-                  : 'bg-[#E11D48] text-white'
+                liveBannerAlert.source === 'vajrasetu'
+                  ? 'bg-gradient-to-br from-amber-500 to-rose-600 text-white'
+                  : liveBannerAlert.source === 'samvad'
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-[#E11D48] text-white'
               }`}
             >
-              <BellRing className="w-4 h-4" />
+              {liveBannerAlert.source === 'vajrasetu' ? (
+                <Megaphone className="w-4 h-4" />
+              ) : (
+                <BellRing className="w-4 h-4" />
+              )}
             </span>
             <div className="min-w-0 flex-1">
-              <div className="font-display text-xs font-extrabold text-amber-200 truncate">
-                {liveBannerAlert.title}
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <div className="font-display text-xs font-extrabold text-amber-200 truncate">
+                  {liveBannerAlert.title}
+                </div>
+                {liveBannerAlert.channelLabel && (
+                  <span className="px-1.5 py-0.5 rounded-md bg-white/15 text-[9px] font-mono font-bold text-amber-100">
+                    {liveBannerAlert.channelLabel}
+                  </span>
+                )}
               </div>
               <p className="text-[11px] text-white/90 leading-snug line-clamp-2 mt-0.5">
                 {liveBannerAlert.body}
               </p>
             </div>
+            {liveBannerAlert.mediaPreview &&
+              (/\.(mp4|webm|mov)(\?|$)/i.test(liveBannerAlert.mediaPreview) ? (
+                <span className="w-11 h-11 rounded-lg bg-white/10 border border-amber-400/40 flex flex-col items-center justify-center shrink-0 text-[9px] font-bold text-amber-200">
+                  <Film className="w-4 h-4 mb-0.5" />
+                  <span>Video</span>
+                </span>
+              ) : (
+                <img
+                  src={liveBannerAlert.mediaPreview}
+                  alt="Activity preview"
+                  className="w-11 h-11 rounded-lg object-cover border border-white/25 shrink-0"
+                />
+              ))}
             <button
               type="button"
-              onClick={() => setLiveBannerAlert(null)}
+              onClick={(e) => {
+                e.stopPropagation();
+                setLiveBannerAlert(null);
+              }}
               aria-label="Dismiss notification"
               className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center shrink-0 cursor-pointer"
             >
@@ -2934,12 +3511,20 @@ export default function App() {
         uiVisible={uiVisible}
         navDockOpen={navDockOpen}
         isOwnerAuthenticated={isOwnerAuthenticated}
+        unreadNotifCount={unreadNotifCount}
         samvadSection={samvadSection}
+        vajraSection={vajraSection}
         onSelectTab={handleSelectTab}
         onSelectSamvadSection={(sec) => {
           setSamvadSection(sec);
           if (activeTab !== 'samvad') {
             handleSelectTab('samvad');
+          }
+        }}
+        onSelectVajraSection={(sec) => {
+          setVajraSection(sec);
+          if (activeTab !== 'vajrasetu') {
+            handleSelectTab('vajrasetu');
           }
         }}
         onToggleNavDock={handleToggleNavDock}
@@ -3066,6 +3651,9 @@ export default function App() {
             onShare={setShareVideo}
             onAdAction={handleAdAction}
             onCoinEarned={handleCoinEarned}
+            isOwnerAuthenticated={isOwnerAuthenticated}
+            onModerateVideo={handleModerateVideo}
+            onDeleteVideo={handleDeleteVideo}
           />
         ) : activeTab === 'home' ? (
           <HomeFeed
@@ -3143,6 +3731,8 @@ export default function App() {
             onOpenChannel={handleOpenChannel}
             onOpenGiveaway={() => handleSelectTab('shop')}
             onDeleteVideo={handleDeleteVideo}
+            isOwnerAuthenticated={isOwnerAuthenticated}
+            onModerateVideo={handleModerateVideo}
             shopAds={mergedShopAds}
             onOpenShopSection={() => handleSelectTab('shop')}
             discoverNews={homeDiscoverNews}
@@ -3196,11 +3786,66 @@ export default function App() {
           <DarshanSamvadView
             authUser={effectiveAuthUser}
             isOwnerAuthenticated={isOwnerVerified}
+            ownerApiToken={ownerApiToken}
             onSignIn={handleSignIn}
             onSwitchToDarshanDhana={() => handleSelectTab('home')}
+            onSwitchToVajraSetu={() => handleSelectTab('vajrasetu')}
+            externalForwardPayload={pendingVajraForward}
+            onClearExternalForward={() => setPendingVajraForward(null)}
             activeSection={samvadSection}
             onSectionChange={setSamvadSection}
             onToast={showToast}
+          />
+        ) : activeTab === 'vajrasetu' ? (
+          <VajraSetuView
+            authUser={effectiveAuthUser}
+            isOwnerAuthenticated={isOwnerVerified}
+            ownerApiToken={ownerApiToken}
+            activeSection={vajraSection}
+            onSectionChange={setVajraSection}
+            onSignIn={handleSignIn}
+            onSwitchToDarshanDhana={() => handleSelectTab('home')}
+            onSwitchToSamvad={() => handleSelectTab('samvad')}
+            onForwardBroadcastToSamvad={handleForwardBroadcastToSamvad}
+            onToast={showToast}
+          />
+        ) : activeTab === 'notifications' ? (
+          <NotificationCenterView
+            history={notifHistory}
+            prefs={perAppNotifs}
+            sysPermission={notifPermission}
+            onTogglePref={(key) => {
+              if (key === 'master') {
+                void handleToggleNotifications();
+              } else {
+                handleToggleAppNotification(key);
+              }
+            }}
+            onEnableSystemAlerts={() => {
+              void requestSystemNotificationPermission().then(({ permission }) => {
+                setNotifPermission(permission);
+                if (permission === 'granted') {
+                  setSystemNotificationPrefEnabled(true);
+                  setNotifEnabled(true);
+                }
+              });
+            }}
+            onMarkRead={(id) => markNotificationRead(id)}
+            onMarkAllRead={() => markAllNotificationsRead()}
+            onClearAll={() => clearNotificationHistory()}
+            onNavigateTab={(tab) => handleSelectTab(tab)}
+            onTriggerTestNotification={handleSendTestNotification}
+          />
+        ) : activeTab === 'guide' ? (
+          <AppGuideNoticeView
+            activeUserName={effectiveAuthUser?.displayName || 'Guest Member'}
+            activeUserEmail={effectiveAuthUser?.email || 'Not signed in'}
+            activeUserRole={isOwnerVerified ? 'owner' : 'public'}
+            loginDateTimeLabel={
+              loginDateTimeLabel ||
+              new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
+            }
+            onNavigateTab={(tab) => handleSelectTab(tab)}
           />
         ) : activeTab === 'wallpapers' ? (
           <WallpapersView externalSearchQuery={searchQuery} onToast={showToast} />
@@ -3252,6 +3897,7 @@ export default function App() {
             giveawayHistory={giveawayHistory}
             appSettings={appSettings}
             isOwnerAuthenticated={isOwnerAuthenticated}
+            ownerApiToken={ownerApiToken}
             onSignIn={handleSignIn}
             onLockOwnerMode={handleLockOwnerMode}
             onUpdateOwnerPin={handleUpdateOwnerPin}
@@ -3405,22 +4051,30 @@ export default function App() {
       {/* Share Modal */}
       <ShareModal video={shareVideo} onClose={() => setShareVideo(null)} />
 
-      {/* Unified Account, Profile ID, Dual Language & Notifications Sidebar Drawer */}
+      {/* Unified Account, Profile ID, Dual Language & Per-App Notifications Sidebar Drawer */}
       <AppAccountSidebar
         open={accountSidebarOpen}
         onClose={() => setAccountSidebarOpen(false)}
         authUser={effectiveAuthUser}
         activeHandle={userChannels.find((c) => c.id === activeChannelId)?.handle}
+        loginDateTimeLabel={loginDateTimeLabel}
+        unreadNotifCount={unreadNotifCount}
         isSamvadActive={activeTab === 'samvad'}
+        isVajraActive={activeTab === 'vajrasetu'}
         notifEnabled={notifEnabled}
+        perAppNotifs={perAppNotifs}
         notifPermission={notifPermission}
         onSignIn={handleSignIn}
         onSignOut={() => void handleSignOut()}
         onOpenProfile={() => handleSelectTab('profile')}
+        onOpenNotifications={() => handleSelectTab('notifications')}
+        onOpenGuide={() => handleSelectTab('guide')}
         onToggleNotifications={() => void handleToggleNotifications()}
+        onToggleAppNotification={handleToggleAppNotification}
         onSendTestNotification={handleSendTestNotification}
         onGoHome={() => handleSelectTab('home')}
         onOpenSamvad={() => handleSelectTab('samvad')}
+        onOpenVajraSetu={() => handleSelectTab('vajrasetu')}
         onToast={showToast}
       />
 

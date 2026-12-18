@@ -1,8 +1,8 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useState } from 'react';
 
-export type AppLanguage = 'hi' | 'en';
+export type AppLanguage = 'dual' | 'hi' | 'en';
 
-const LANG_STORAGE_KEY = 'darshandhana_app_language_v1';
+const LANG_STORAGE_KEY = 'darshandhana_app_language_v2';
 
 interface LanguageContextValue {
   lang: AppLanguage;
@@ -12,22 +12,22 @@ interface LanguageContextValue {
 }
 
 const LanguageContext = createContext<LanguageContextValue>({
-  lang: 'hi',
+  lang: 'dual',
   setLang: () => {},
   toggleLang: () => {},
-  t: (hiText) => hiText,
+  t: (hiText, enText) => (hiText === enText ? hiText : `${hiText} · ${enText}`),
 });
 
 export function LanguageProvider({ children }: { children: ReactNode }) {
   const [lang, setLangState] = useState<AppLanguage>(() => {
-    if (typeof window === 'undefined') return 'hi';
+    if (typeof window === 'undefined') return 'dual';
     try {
       const saved = window.localStorage.getItem(LANG_STORAGE_KEY);
-      if (saved === 'en' || saved === 'hi') return saved;
+      if (saved === 'dual' || saved === 'en' || saved === 'hi') return saved;
     } catch {
       // ignore storage access errors
     }
-    return 'hi';
+    return 'dual';
   });
 
   useEffect(() => {
@@ -37,7 +37,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
       // ignore
     }
     if (typeof document !== 'undefined') {
-      document.documentElement.lang = lang === 'hi' ? 'hi' : 'en';
+      document.documentElement.lang = lang === 'en' ? 'en' : 'hi';
     }
   }, [lang]);
 
@@ -46,11 +46,17 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const toggleLang = useCallback(() => {
-    setLangState((prev) => (prev === 'hi' ? 'en' : 'hi'));
+    setLangState((prev) => (prev === 'dual' ? 'hi' : prev === 'hi' ? 'en' : 'dual'));
   }, []);
 
   const t = useCallback(
-    (hiText: string, enText: string) => (lang === 'hi' ? hiText : enText),
+    (hiText: string, enText: string) => {
+      if (lang === 'hi') return hiText;
+      if (lang === 'en') return enText;
+      if (!hiText) return enText;
+      if (!enText || hiText.trim() === enText.trim()) return hiText;
+      return `${hiText} · ${enText}`;
+    },
     [lang]
   );
 

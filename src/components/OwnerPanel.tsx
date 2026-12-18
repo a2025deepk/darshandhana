@@ -7,9 +7,11 @@ import {
   IndianRupee,
   Lock,
   LogIn,
+  Megaphone,
   MessageCircleHeart,
   Palette,
   Pin,
+  PlaySquare,
   Power,
   RotateCcw,
   Search,
@@ -19,7 +21,7 @@ import {
   Trophy,
   Users,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   DEFAULT_APP_SETTINGS,
   FESTIVAL_THEMES,
@@ -28,8 +30,12 @@ import {
   calculateChannelMonetization,
   formatCompactCount,
 } from '../data/initialData';
+import { auth } from '../firebase';
 import {
+  AppActivityEvent,
+  AppSectionKey,
   AppSettings,
+  AppTelemetrySession,
   CreatorChannel,
   GiveawayRecord,
   ModerationStatus,
@@ -37,6 +43,8 @@ import {
 } from '../types';
 import { AdminChannelUpdatesModerationCard } from './ChannelUpdatesSection';
 import { AdminSamvadModerationCard } from './DarshanSamvadView';
+import { OwnerTelemetrySection } from './OwnerTelemetrySection';
+import { VajraChannel, VajraChannelPost } from './SamvadUpdatesChannelsPanel';
 
 interface OwnerPanelProps {
   videos: VideoItem[];
@@ -44,6 +52,7 @@ interface OwnerPanelProps {
   giveawayHistory: GiveawayRecord[];
   appSettings: AppSettings;
   isOwnerAuthenticated: boolean;
+  ownerApiToken?: string | null;
   onSignIn: () => void;
   onLockOwnerMode?: () => void;
   onUpdateOwnerPin?: (pin: string) => void;
@@ -75,6 +84,7 @@ export function OwnerPanel({
   giveawayHistory,
   appSettings,
   isOwnerAuthenticated,
+  ownerApiToken,
   onSignIn,
   onLockOwnerMode,
   onUpdateOwnerPin,
@@ -87,13 +97,139 @@ export function OwnerPanel({
   onDeclareMonthlyGiveaway,
   onToast,
 }: OwnerPanelProps) {
+  const [activeAppPanel, setActiveAppPanel] = useState<AppSectionKey>('darshandhana');
   const [statusFilter, setStatusFilter] = useState<'all' | ModerationStatus>('all');
   const [search, setSearch] = useState('');
   const [rejectReason, setRejectReason] = useState(REJECT_REASONS[0]);
   const [activeSubTab, setActiveSubTab] = useState<
-    'all' | 'samvad' | 'updates' | 'videos' | 'creators' | 'giveaway' | 'controls'
+    'all' | 'telemetry' | 'updates' | 'videos' | 'creators' | 'giveaway' | 'controls'
   >('all');
   const [newPinInput, setNewPinInput] = useState('');
+
+  const [telemetrySessions, setTelemetrySessions] = useState<AppTelemetrySession[]>([]);
+  const [telemetryActivities, setTelemetryActivities] = useState<AppActivityEvent[]>([]);
+  const [vajraChannels, setVajraChannels] = useState<VajraChannel[]>([]);
+  const [vajraPosts, setVajraPosts] = useState<VajraChannelPost[]>([]);
+  const [telemetryLoading, setTelemetryLoading] = useState(false);
+  const [telemetryError, setTelemetryError] = useState<string | null>(null);
+
+  const loadTelemetry = useCallback(async () => {
+    setTelemetryLoading(true);
+    setTelemetryError(null);
+    try {
+      const headers: Record<string, string> = {};
+      try {
+        const fbToken = await auth?.currentUser?.getIdToken?.();
+        if (fbToken) headers.Authorization = `Bearer ${fbToken}`;
+      } catch {
+        // ignore
+      }
+      if (ownerApiToken) {
+        headers['X-Owner-Token'] = ownerApiToken;
+      }
+      const res = await fetch('/api/owner/telemetry', {
+        credentials: 'include',
+        headers,
+        cache: 'no-store',
+      });
+      if (!res.ok) {
+        const errData = (await res.json().catch(() => ({}))) as { error?: string };
+        setTelemetryError(
+          errData.error || 'Owner telemetry session verify karein (Owner Google Sign-In ya Lock PIN).'
+        );
+        return;
+      }
+      const data = (await res.json()) as {
+        sessions?: AppTelemetrySession[];
+        activities?: AppActivityEvent[];
+        vajraChannels?: VajraChannel[];
+        vajraPosts?: VajraChannelPost[];
+      };
+      if (Array.isArray(data.sessions)) setTelemetrySessions(data.sessions);
+      if (Array.isArray(data.activities)) setTelemetryActivities(data.activities);
+      if (Array.isArray(data.vajraChannels)) setVajraChannels(data.vajraChannels);
+      if (Array.isArray(data.vajraPosts)) setVajraPosts(data.vajraPosts);
+    } catch {
+      setTelemetryError('Live telemetry fetch nahi ho paya.');
+    } finally {
+      setTelemetryLoading(false);
+    }
+  }, [ownerApiToken]);
+
+  useEffect(() => {
+    if (!isOwnerAuthenticated) return;
+    void loadTelemetry();
+    const timer = window.setInterval(() => {
+      void loadTelemetry();
+    }, 15000);
+    return () => window.clearInterval(timer);
+  }, [isOwnerAuthenticated, loadTelemetry]);
+
+  const handleModerateVajraPost = useCallback(
+    async (postId: string, status: 'approved' | 'rejected') => {
+      try {
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        try {
+          const fbToken = await auth?.currentUser?.getIdToken?.();
+          if (fbToken) headers['X-Firebase-Auth'] = fbToken;
+        } catch {
+          // ignore
+        }
+        if (ownerApiToken) headers['X-Owner-Token'] = ownerApiToken;
+        const res = await fetch(
+          `/api/samvad/channels/posts/${encodeURIComponent(postId)}/moderate`,
+          {
+            method: 'PATCH',
+            credentials: 'include',
+            headers,
+            body: JSON.stringify({ status }),
+          }
+        );
+        if (res.ok) {
+          onToast?.(
+            status === 'approved'
+              ? 'VajraSetu broadcast approved!'
+              : 'VajraSetu broadcast rejected!'
+          );
+          void loadTelemetry();
+        } else {
+          onToast?.('Moderation failed — Owner verification required');
+        }
+      } catch {
+        onToast?.('Moderation failed');
+      }
+    },
+    [ownerApiToken, loadTelemetry, onToast]
+  );
+
+  const handleDeleteVajraPost = useCallback(
+    async (postId: string) => {
+      try {
+        const headers: Record<string, string> = {};
+        try {
+          const fbToken = await auth?.currentUser?.getIdToken?.();
+          if (fbToken) headers.Authorization = `Bearer ${fbToken}`;
+        } catch {
+          // ignore
+        }
+        if (ownerApiToken) headers['X-Owner-Token'] = ownerApiToken;
+        const res = await fetch(`/api/samvad/channels/posts/${encodeURIComponent(postId)}`, {
+          method: 'DELETE',
+          credentials: 'include',
+          headers,
+        });
+        if (res.ok) {
+          onToast?.('VajraSetu channel post deleted');
+          void loadTelemetry();
+        } else {
+          onToast?.('Delete failed — Owner verification required');
+        }
+      } catch {
+        onToast?.('Delete failed');
+      }
+    },
+    [ownerApiToken, loadTelemetry, onToast]
+  );
 
   const pendingVideosCount = videos.filter((v) => v.moderationStatus === 'pending').length;
   const liveCount = videos.filter((v) => v.moderationStatus === 'approved').length;
@@ -201,118 +337,195 @@ export function OwnerPanel({
         </div>
       </div>
 
-      {/* Sub-navigation Filter Buttons: 'Sabhi' shows everything together on 1 screen! */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 p-1.5 rounded-2xl bg-[#FFE4E8] border border-[#FECDD3]">
-          <button
-            type="button"
-            onClick={() => setActiveSubTab('all')}
-            className={`col-span-2 sm:col-span-1 px-3 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-              activeSubTab === 'all'
-                ? 'bg-[#4C0519] text-white shadow-sm'
-                : 'bg-white/80 text-[#4C0519] hover:bg-[#FECDD3]/60'
-            }`}
-          >
-            <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-            <span>Sabhi Controls (All)</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveSubTab('samvad')}
-            className={`px-3 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-              activeSubTab === 'samvad'
-                ? 'bg-[#E11D48] text-white shadow-sm'
-                : 'bg-white/85 text-[#BE123C] border border-[#FDA4AF] hover:bg-[#FECDD3]/60'
-            }`}
-          >
-            <MessageCircleHeart className="w-3.5 h-3.5 shrink-0" />
-            <span>Samvad Control</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveSubTab('updates')}
-            className={`px-3 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-              activeSubTab === 'updates'
-                ? 'bg-[#E11D48] text-white shadow-sm'
-                : 'bg-white/70 text-[#881337] hover:bg-[#FECDD3]/60'
-            }`}
-          >
-            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-            <span>Channel Updates Approval</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveSubTab('controls')}
-            className={`px-3 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-              activeSubTab === 'controls'
-                ? 'bg-[#E11D48] text-white shadow-sm'
-                : 'bg-white/70 text-[#881337] hover:bg-[#FECDD3]/60'
-            }`}
-          >
-            <Palette className="w-3.5 h-3.5 shrink-0" />
-            <span>Theme / Festival / ON-OFF</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveSubTab('videos')}
-            className={`px-3 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-              activeSubTab === 'videos'
-                ? 'bg-[#E11D48] text-white shadow-sm'
-                : 'bg-white/70 text-[#881337] hover:bg-[#FECDD3]/60'
-            }`}
-          >
-            <Trash2 className="w-3.5 h-3.5 shrink-0" />
-            <span>Video Control ({videos.length})</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveSubTab('creators')}
-            className={`px-3 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-              activeSubTab === 'creators'
-                ? 'bg-[#E11D48] text-white shadow-sm'
-                : 'bg-white/70 text-[#881337] hover:bg-[#FECDD3]/60'
-            }`}
-          >
-            <Users className="w-3.5 h-3.5 shrink-0" />
-            <span>Creators / Block ({channels.length})</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveSubTab('giveaway')}
-            className={`col-span-2 sm:col-span-1 px-3 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-              activeSubTab === 'giveaway'
-                ? 'bg-[#E11D48] text-white shadow-sm'
-                : 'bg-white/70 text-[#881337] hover:bg-[#FECDD3]/60'
-            }`}
-          >
-            <Trophy className="w-3.5 h-3.5 shrink-0" />
-            <span>Monthly Giveaway</span>
-          </button>
-        </div>
-
-        {(activeSubTab === 'all' || activeSubTab === 'videos' || activeSubTab === 'creators') && (
-          <div className="relative flex-1 max-w-xs">
+      {/* 3 SEPARATE SECTION-WISE OWNER PANELS SWITCHER (1 · DarshanDhana | 2 · Samvad | 3 · VajraSetu) */}
+      <section className="rounded-3xl bg-[#160208] border border-[#D4A13E]/40 p-3 sm:p-4 text-white shadow-md space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+          <div>
+            <div className="text-[11px] font-bold text-[#F5D37A]">
+              Teeno Apps ka Alag-Alag Section-Wise Control &amp; Activity Panel
+            </div>
+            <div className="text-xs text-rose-100/90">
+              Har app me kaun entry kiya, uski Email ID, Entry time, Active duration aur kya publish kiya sab alag panel me dekhein
+            </div>
+          </div>
+          <div className="relative w-full sm:w-64">
             <Search className="w-4 h-4 text-[#9F1239] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search videos or creators..."
-              className="w-full h-10 pl-9 pr-3 rounded-xl bg-white border border-[#FDA4AF] text-xs text-[#4C0519]"
+              placeholder="Search email, user, channel ID..."
+              className="w-full h-9 pl-9 pr-3 rounded-xl bg-white border border-[#FDA4AF] text-xs text-[#4C0519]"
             />
           </div>
-        )}
-      </div>
+        </div>
 
-      {/* Sub-Tab Samvad: Full DarshanSamvad Admin Control (All Posts, Approve/Reject, Delete, Reports, Bans) */}
-      {(activeSubTab === 'all' || activeSubTab === 'samvad') && (
-        <AdminSamvadModerationCard onSignIn={onSignIn} onToast={onToast} />
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveAppPanel('darshandhana')}
+            className={`p-3 rounded-2xl border text-left transition-all cursor-pointer flex items-center justify-between gap-2 ${
+              activeAppPanel === 'darshandhana'
+                ? 'bg-[#E11D48] text-white border-white/60 shadow-md'
+                : 'bg-white/10 text-rose-100 border-white/15 hover:bg-white/15'
+            }`}
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <PlaySquare className="w-5 h-5 shrink-0" />
+              <div className="min-w-0">
+                <div className="font-display text-xs sm:text-sm font-extrabold truncate">
+                  Panel 1 · DarshanDhana
+                </div>
+                <div className="text-[10px] opacity-90 truncate">
+                  Videos · Shorts · Shop · Theme
+                </div>
+              </div>
+            </div>
+            <span className="font-mono tabular-nums text-xs font-extrabold px-2 py-0.5 rounded-lg bg-black/25">
+              {telemetrySessions.filter((s) => s.appsVisited?.includes('darshandhana')).length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveAppPanel('samvad')}
+            className={`p-3 rounded-2xl border text-left transition-all cursor-pointer flex items-center justify-between gap-2 ${
+              activeAppPanel === 'samvad'
+                ? 'bg-emerald-700 text-white border-emerald-300 shadow-md'
+                : 'bg-white/10 text-emerald-100 border-white/15 hover:bg-white/15'
+            }`}
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <MessageCircleHeart className="w-5 h-5 shrink-0" />
+              <div className="min-w-0">
+                <div className="font-display text-xs sm:text-sm font-extrabold truncate">
+                  Panel 2 · DarshanSamvad
+                </div>
+                <div className="text-[10px] opacity-90 truncate">
+                  Chats · Contacts · Moments · Safety
+                </div>
+              </div>
+            </div>
+            <span className="font-mono tabular-nums text-xs font-extrabold px-2 py-0.5 rounded-lg bg-black/25">
+              {telemetrySessions.filter((s) => s.appsVisited?.includes('samvad')).length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveAppPanel('vajrasetu')}
+            className={`p-3 rounded-2xl border text-left transition-all cursor-pointer flex items-center justify-between gap-2 ${
+              activeAppPanel === 'vajrasetu'
+                ? 'bg-[#F5D37A] text-[#160208] border-amber-200 shadow-md'
+                : 'bg-white/10 text-[#F5D37A] border-[#D4A13E]/30 hover:bg-white/15'
+            }`}
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Megaphone className="w-5 h-5 shrink-0" />
+              <div className="min-w-0">
+                <div className="font-display text-xs sm:text-sm font-extrabold truncate">
+                  Panel 3 · VajraSetu
+                </div>
+                <div className="text-[10px] opacity-90 truncate">
+                  @Channels · Video Broadcasts · Vault
+                </div>
+              </div>
+            </div>
+            <span className="font-mono tabular-nums text-xs font-extrabold px-2 py-0.5 rounded-lg bg-black/20">
+              {telemetrySessions.filter((s) => s.appsVisited?.includes('vajrasetu')).length}
+            </span>
+          </button>
+        </div>
+      </section>
+
+      {/* ==================== PANEL 2: DARSHAN SAMVAD SECTION PANEL ==================== */}
+      {activeAppPanel === 'samvad' && (
+        <div className="space-y-4">
+          <OwnerTelemetrySection
+            appKey="samvad"
+            appLabel="2 · DarshanSamvad"
+            sessions={telemetrySessions}
+            activities={telemetryActivities}
+            loading={telemetryLoading}
+            errorMsg={telemetryError}
+            searchQuery={search}
+            onRefresh={() => void loadTelemetry()}
+          />
+          <AdminSamvadModerationCard onSignIn={onSignIn} onToast={onToast} />
+        </div>
       )}
 
-      {/* Sub-Tab 00: Channel Updates Auto Copyright & Admin Approval Queue */}
-      {(activeSubTab === 'all' || activeSubTab === 'updates') && (
-        <AdminChannelUpdatesModerationCard onToast={onToast} />
+      {/* ==================== PANEL 3: VAJRASETU SECTION PANEL ==================== */}
+      {activeAppPanel === 'vajrasetu' && (
+        <div className="space-y-4">
+          <OwnerTelemetrySection
+            appKey="vajrasetu"
+            appLabel="3 · VajraSetu"
+            sessions={telemetrySessions}
+            activities={telemetryActivities}
+            loading={telemetryLoading}
+            errorMsg={telemetryError}
+            searchQuery={search}
+            vajraChannels={vajraChannels}
+            vajraPosts={vajraPosts}
+            onRefresh={() => void loadTelemetry()}
+            onDeleteVajraPost={(id) => void handleDeleteVajraPost(id)}
+            onModerateVajraPost={(id, st) => void handleModerateVajraPost(id, st)}
+          />
+        </div>
       )}
+
+      {/* ==================== PANEL 1: DARSHANDHANA SECTION PANEL ==================== */}
+      {activeAppPanel === 'darshandhana' && (
+        <>
+          <div className="flex flex-wrap items-center gap-1.5 p-1.5 rounded-2xl bg-[#FFE4E8] border border-[#FECDD3]">
+            {(
+              [
+                { id: 'all', label: 'Sabhi (All Controls)', icon: ShieldCheck },
+                { id: 'telemetry', label: 'Live Users & Emails', icon: Users },
+                { id: 'updates', label: 'Channel Updates Approval', icon: CheckCircle2 },
+                { id: 'controls', label: 'Theme / Festival / ON-OFF', icon: Palette },
+                { id: 'videos', label: `Video Control (${videos.length})`, icon: Trash2 },
+                { id: 'creators', label: `Creators / Block (${channels.length})`, icon: Users },
+                { id: 'giveaway', label: 'Monthly Giveaway', icon: Trophy },
+              ] as const
+            ).map((btn) => {
+              const Icon = btn.icon;
+              const isSelected = activeSubTab === btn.id;
+              return (
+                <button
+                  key={btn.id}
+                  type="button"
+                  onClick={() => setActiveSubTab(btn.id)}
+                  className={`px-3 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                    isSelected
+                      ? 'bg-[#4C0519] text-white shadow-sm'
+                      : 'bg-white/80 text-[#881337] hover:bg-[#FECDD3]/60'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span>{btn.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {(activeSubTab === 'all' || activeSubTab === 'telemetry') && (
+            <OwnerTelemetrySection
+              appKey="darshandhana"
+              appLabel="1 · DarshanDhana"
+              sessions={telemetrySessions}
+              activities={telemetryActivities}
+              loading={telemetryLoading}
+              errorMsg={telemetryError}
+              searchQuery={search}
+              onRefresh={() => void loadTelemetry()}
+            />
+          )}
+
+          {(activeSubTab === 'all' || activeSubTab === 'updates') && (
+            <AdminChannelUpdatesModerationCard onToast={onToast} />
+          )}
 
       {/* Sub-Tab 0: Owner App ON/OFF Switch, Hindu Festival Mode & Custom Theme Colours */}
       {(activeSubTab === 'all' || activeSubTab === 'controls') && (
@@ -996,6 +1209,8 @@ export function OwnerPanel({
             </div>
           )}
         </div>
+      )}
+        </>
       )}
     </div>
   );

@@ -23,7 +23,7 @@ export type AdvantageActionTarget =
   | { type: 'kids'; sub: KidsSubSection }
   | {
       type: 'tab';
-      tab: 'samvad' | 'news' | 'shop' | 'songs' | 'wallpapers' | 'shorts';
+      tab: 'samvad' | 'vajrasetu' | 'news' | 'shop' | 'songs' | 'wallpapers' | 'shorts';
     }
   | { type: 'category'; category: string };
 
@@ -43,22 +43,42 @@ const ADVANTAGE_SLIDES: AdvantageSlide[] = [
   {
     id: 'darshan-samvad',
     tag: {
-      hi: 'दर्शनसंवाद · 100% ओरिजिनल और सुरक्षित चैट',
-      en: 'DarshanSamvad · 100% Original & Safe Chat',
+      hi: 'ऐप 2 · दर्शनसंवाद · कॉन्टैक्ट्स, वीडियो चैट व मोमेंट्स',
+      en: 'App 2 · DarshanSamvad · Contacts, Video Chat & Moments',
     },
     headline: {
-      hi: 'बिना फोन नंबर लीक किए सेफ चैट, सीक्रेट रूम्स और 24-घंटे मोमेंट्स!',
-      en: 'Phone-Number-Free Safe Chat, Secret Rooms & 24-Hr Moments!',
+      hi: '2 · DarshanSamvad: कॉन्टैक्ट सेव, वीडियो/फ़ोटो चैट व 60 रॉयल कार्ड्स!',
+      en: '2 · DarshanSamvad: Saved Contacts, Video Chats, Moments & 60 Royal Cards!',
     },
     advantageText: {
-      hi: 'वॉइस नोट्स, लाइव पोल, ऑटो-डिलीट टाइमर, हिंदी/English स्विच और 6-अंकों का प्राइवेट रूम — ऑटो कॉपीराइट सुरक्षा के साथ!',
-      en: 'Voice notes, live polls, auto-delete timer, Hindi/English switch & 6-digit private rooms — with Auto Copyright protection!',
+      hi: 'अपने मोबाइल कॉन्टैक्ट्स सेव करें, 1-on-1 वीडियो/वॉइस/पोल चैट करें, 24-घंटे मोमेंट्स व लॉक्ड चैट पाएं — 100% कॉपीराइट-फ्री!',
+      en: 'Save real contacts, exchange video, photo, voice & poll chats, 24-hr Moments & PIN-locked rooms — 100% copyright-free!',
     },
-    ctaLabel: { hi: 'दर्शनसंवाद खोलें', en: 'Open DarshanSamvad' },
-    gradientClass: 'from-[#BE123C] via-[#E11D48] to-[#D97706]',
-    accentBg: 'bg-amber-300 text-[#4C0519]',
+    ctaLabel: { hi: '2 · संवाद खोलें', en: 'Open 2 · Samvad' },
+    gradientClass: 'from-[#064E3B] via-[#047857] to-[#0D9488]',
+    accentBg: 'bg-amber-300 text-[#064E3B]',
     icon: MessageCircleHeart,
     action: { type: 'tab', tab: 'samvad' },
+  },
+  {
+    id: 'vajrasetu-broadcast',
+    tag: {
+      hi: 'ऐप 3 · वज्रसेतु (VajraSetu) · भारत का शाही ब्रॉडकास्ट नेटवर्क',
+      en: 'App 3 · VajraSetu · Royal Broadcast Channels & Cloud Vault',
+    },
+    headline: {
+      hi: '3 · VajraSetu: @handle चैनल, वीडियो ब्रॉडकास्ट व 1-टैप फॉरवर्ड!',
+      en: '3 · VajraSetu: @handle Channels, Video Broadcasts & 1-Tap Forward!',
+    },
+    advantageText: {
+      hi: 'टेलीग्राम से भी शानदार और अनोखा भारतीय नेटवर्क — अपने @handle चैनल बनाएं, वीडियो/पोल डालें और संवाद में फॉरवर्ड करें।',
+      en: 'Distinct Royal Indian broadcast messenger — launch @handle channels, publish video/photo/polls & forward straight to Samvad.',
+    },
+    ctaLabel: { hi: '3 · वज्रसेतु खोलें', en: 'Open 3 · VajraSetu' },
+    gradientClass: 'from-[#160208] via-[#4C0519] to-[#92400E]',
+    accentBg: 'bg-[#F5D37A] text-[#160208]',
+    icon: Tv,
+    action: { type: 'tab', tab: 'vajrasetu' },
   },
   {
     id: 'kids-cartoon-lock',
@@ -174,12 +194,22 @@ const MARQUEE_FEATURES: MarqueeFeatureItem[] = [
   {
     id: 'm-samvad',
     label: {
-      hi: 'दर्शनसंवाद (बिना फोन नंबर सुरक्षित चैट, सीक्रेट रूम और 24-घंटे मोमेंट्स)',
-      en: 'DarshanSamvad (Phone-Free Safe Chat, Secret Rooms & 24-Hr Moments)',
+      hi: '2 · दर्शनसंवाद (कॉन्टैक्ट सेव, वीडियो/फ़ोटो चैट व 60 कार्ड्स)',
+      en: '2 · DarshanSamvad (Saved Contacts, Video Chats & 60 Cards)',
     },
-    colorClass: 'bg-[#BE123C] text-white',
+    colorClass: 'bg-emerald-700 text-white',
     icon: MessageCircleHeart,
     action: { type: 'tab', tab: 'samvad' },
+  },
+  {
+    id: 'm-vajra',
+    label: {
+      hi: '3 · वज्रसेतु (@handle ब्रॉडकास्ट चैनल्स, मीडिया व क्लाउड वॉल्ट)',
+      en: '3 · VajraSetu (@handle Broadcast Channels, Vault & Cloud)',
+    },
+    colorClass: 'bg-[#4C0519] text-[#F5D37A] border border-[#D4A13E]/50',
+    icon: Tv,
+    action: { type: 'tab', tab: 'vajrasetu' },
   },
   {
     id: 'm-cartoon',
