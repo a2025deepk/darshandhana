@@ -667,6 +667,7 @@ export function SamvadUpdatesChannelsPanel({
       let data: {
         ok?: boolean;
         channel?: VajraChannel;
+        welcomePost?: VajraChannelPost;
         error?: string;
         reason?: string;
       } = {};
@@ -701,18 +702,23 @@ export function SamvadUpdatesChannelsPanel({
         return;
       }
       const createdChannel = data.channel;
-      setChannels((prev) => {
-        const nextList = [createdChannel, ...prev.filter((c) => c.id !== createdChannel.id)];
-        try {
-          window.localStorage.setItem(
-            VAJRA_CHANNELS_CACHE_KEY,
-            JSON.stringify({ channels: nextList, posts })
-          );
-        } catch {
-          // ignore
-        }
-        return nextList;
-      });
+      const welcomePost = data.welcomePost;
+      const nextChannels = [createdChannel, ...channels.filter((c) => c.id !== createdChannel.id)];
+      const nextPosts = welcomePost
+        ? [welcomePost, ...posts.filter((p) => p.id !== welcomePost.id)]
+        : posts;
+      setChannels(nextChannels);
+      if (welcomePost) {
+        setPosts(nextPosts);
+      }
+      try {
+        window.localStorage.setItem(
+          VAJRA_CHANNELS_CACHE_KEY,
+          JSON.stringify({ channels: nextChannels, posts: nextPosts })
+        );
+      } catch {
+        // ignore
+      }
       setDraftChannelId(createdChannel.id);
       setSelectedChannelId(createdChannel.id);
       onFocusedChannelChange?.(createdChannel.id);
@@ -927,7 +933,16 @@ export function SamvadUpdatesChannelsPanel({
         return;
       }
 
-      setPosts((prev) => [data.post!, ...prev]);
+      const nextPosts = [data.post!, ...posts.filter((p) => p.id !== data.post!.id)];
+      setPosts(nextPosts);
+      try {
+        window.localStorage.setItem(
+          VAJRA_CHANNELS_CACHE_KEY,
+          JSON.stringify({ channels, posts: nextPosts })
+        );
+      } catch {
+        // ignore
+      }
       setDraftText('');
       setDraftPhotoUrl('');
       setDraftPhotoName('');
@@ -1725,8 +1740,64 @@ export function SamvadUpdatesChannelsPanel({
 
       {/* Broadcast Feed */}
       {visiblePosts.length === 0 ? (
-        <div className={`rounded-3xl border p-6 text-center text-xs font-bold ${darkMode ? 'bg-[#172230] border-white/10 text-slate-300' : 'bg-[#FFF5F7] border-[#FECDD3] text-[#881337]'}`}>
-          {t('अभी इस चैनल फ़िल्टर में कोई ब्रॉडकास्ट नहीं है।', 'No broadcasts in this filter yet.')}
+        <div
+          className={`rounded-3xl border p-6 text-center space-y-3 ${
+            darkMode
+              ? 'bg-[#172230] border-white/10 text-slate-200'
+              : 'bg-[#FFF5F7] border-[#FECDD3] text-[#4C0519]'
+          }`}
+        >
+          <Megaphone className="w-7 h-7 mx-auto text-sky-400" />
+          <div className="space-y-1">
+            <p className="text-sm font-extrabold">
+              {t('अभी इस चैनल में कोई ब्रॉडकास्ट नहीं है', 'No broadcasts yet')}
+            </p>
+            <p className={`text-xs ${darkMode ? 'text-slate-400' : 'text-[#881337]'}`}>
+              {t(
+                'नीचे बटन दबाकर अपना पहला वीडियो, फोटो, पोल या टेक्स्ट ब्रॉडकास्ट भेजें।',
+                'Tap below to publish the first Video, Photo, Poll or Text broadcast in this channel.'
+              )}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            {!isBannedUser && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (!isVerifiedMember) {
+                    onSignIn();
+                    return;
+                  }
+                  if (selectedChannelId !== 'all') {
+                    setDraftChannelId(selectedChannelId);
+                  }
+                  setComposerOpen(true);
+                }}
+                className="min-h-[40px] px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-sm"
+              >
+                <Plus className="w-4 h-4" />
+                <span>{t('पहला ब्रॉडकास्ट भेजें', 'Publish First Broadcast')}</span>
+              </button>
+            )}
+            {(selectedChannelId !== 'all' || selectedCategoryFilter !== 'all' || effectiveFollowing) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedChannelId('all');
+                  setSelectedCategoryFilter('all');
+                  setFilterFollowingOnly(false);
+                  onFocusedChannelChange?.('all');
+                }}
+                className={`min-h-[40px] px-4 py-2 rounded-xl text-xs font-extrabold cursor-pointer ${
+                  darkMode
+                    ? 'bg-white/10 hover:bg-white/15 text-white'
+                    : 'bg-white border border-[#FDA4AF] text-[#881337]'
+                }`}
+              >
+                {t('सभी ब्रॉडकास्ट देखें', 'Show All Broadcasts')}
+              </button>
+            )}
+          </div>
         </div>
       ) : (
         <div className="space-y-3">

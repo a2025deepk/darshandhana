@@ -179,8 +179,9 @@ export default async function handler(req: ServerlessReq, res: ServerlessRes): P
       return;
     }
 
+    const createdAtMs = Date.now();
     const channel: ChannelRecord = {
-      id: `ch-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      id: `ch-${createdAtMs}-${Math.random().toString(36).slice(2, 6)}`,
       handle,
       nameHi: name,
       nameEn: name,
@@ -193,12 +194,31 @@ export default async function handler(req: ServerlessReq, res: ServerlessRes): P
       subscriberUids: [ownerUid],
       baseSubscribers: 1,
       verified: false,
-      createdAtMs: Date.now(),
+      createdAtMs,
+    };
+
+    const welcomePost = {
+      id: `vj-welcome-${createdAtMs}-${Math.random().toString(36).slice(2, 6)}`,
+      channelId: channel.id,
+      authorName: 'Member',
+      authorHandle: handle,
+      authorUid: ownerUid,
+      textHi: `🎉 "${name}" (${handle}) में आपका स्वागत है! कैटेगरी: ${category} · ${channel.descHi}`,
+      textEn: `🎉 Welcome to "${name}" (${handle})! Category: ${category} · ${channel.descEn}`,
+      mediaType: 'text',
+      views: 1,
+      reactions: { heart: 1, like: 1, fire: 0, bolt: 0 },
+      comments: [],
+      status: 'approved',
+      pinned: true,
+      createdAtLabel: 'Just now · Welcome',
+      createdAtMs,
     };
 
     store.channels = [channel, ...store.channels].slice(0, 300);
+    store.posts = [welcomePost, ...store.posts].slice(0, 500);
     writeStore(store);
-    sendJson(res, 201, { ok: true, channel });
+    sendJson(res, 201, { ok: true, channel, welcomePost });
     return;
   }
 

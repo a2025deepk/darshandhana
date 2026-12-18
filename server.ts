@@ -2921,8 +2921,9 @@ async function startServer() {
         return;
       }
 
+      const createdAtMs = Date.now();
       const channel: StoredVajraChannel = {
-        id: `ch-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        id: `ch-${createdAtMs}-${Math.random().toString(36).slice(2, 6)}`,
         handle,
         nameHi: name,
         nameEn: name,
@@ -2935,9 +2936,27 @@ async function startServer() {
         subscriberUids: [verified.uid],
         baseSubscribers: 1,
         verified: verified.isAdmin,
-        createdAtMs: Date.now(),
+        createdAtMs,
+      };
+      const welcomePost: StoredVajraChannelPost = {
+        id: `vj-welcome-${createdAtMs}-${Math.random().toString(36).slice(2, 6)}`,
+        channelId: channel.id,
+        authorName: verified.name,
+        authorHandle: handle,
+        authorUid: verified.uid,
+        textHi: `🎉 "${name}" (${handle}) में आपका स्वागत है! कैटेगरी: ${category} · ${channel.descHi}`,
+        textEn: `🎉 Welcome to "${name}" (${handle})! Category: ${category} · ${channel.descEn}`,
+        mediaType: 'text',
+        views: 1,
+        reactions: { heart: 1, like: 1, fire: 0, bolt: 0 },
+        comments: [],
+        status: 'approved',
+        pinned: true,
+        createdAtLabel: 'Just now · Welcome',
+        createdAtMs,
       };
       data.channels = [channel, ...data.channels].slice(0, 300);
+      data.posts = [welcomePost, ...data.posts].slice(0, 500);
       writeVajraChannelsState(data);
       broadcastSamvadEvent({ type: 'sync', circleId: channel.id });
       const act = recordTelemetryActivity({
@@ -2952,7 +2971,7 @@ async function startServer() {
         channelHandle: channel.handle,
       });
       broadcastSamvadEvent({ type: 'activity', activity: sanitizeActivityForPublicWs(act) });
-      res.status(201).json({ ok: true, channel });
+      res.status(201).json({ ok: true, channel, welcomePost });
     } catch (err) {
       console.error('Create Vajra channel failed:', err);
       res.status(500).json({ error: 'Channel create nahi ho paya.' });
