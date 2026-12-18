@@ -33,7 +33,7 @@ interface NotificationCenterViewProps {
   onMarkRead: (id: string) => void;
   onMarkAllRead: () => void;
   onClearAll: () => void;
-  onNavigateTab: (tab: TabId) => void;
+  onNavigateTab: (tab: TabId, url?: string) => void;
   onTriggerTestNotification: () => void;
 }
 
@@ -173,7 +173,7 @@ export const NotificationCenterView: React.FC<NotificationCenterViewProps> = ({
               className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-3 py-2 text-[11px] font-black text-amber-100 hover:bg-white/20 border border-white/15"
             >
               <Sparkles className="h-3.5 w-3.5 text-amber-300" />
-              {t('टेस्ट अलर्ट भेजें', 'Test Drop Alert')}
+              {t('टेस्ट नोटिफिकेशन भेजें', 'Send Test Notification')}
             </button>
           </div>
         </div>
@@ -307,7 +307,7 @@ export const NotificationCenterView: React.FC<NotificationCenterViewProps> = ({
                   key={item.id}
                   onClick={() => {
                     onMarkRead(item.id);
-                    onNavigateTab(targetTab);
+                    onNavigateTab(targetTab, item.url);
                   }}
                   className={`group relative flex cursor-pointer items-center gap-3 rounded-2xl border px-3.5 py-3 transition-all ${
                     item.read

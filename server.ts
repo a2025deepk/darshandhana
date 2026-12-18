@@ -27,9 +27,12 @@ const CHANNEL_UPDATES_JSON_PATH = path.resolve(DATA_DIR, 'channel-updates.json')
 const SAMVAD_JSON_PATH = path.resolve(DATA_DIR, 'samvad-hub.json');
 const SAMVAD_CONTACTS_JSON_PATH = path.resolve(DATA_DIR, 'samvad-contacts.json');
 const VAJRA_CHANNELS_JSON_PATH = path.resolve(DATA_DIR, 'vajra-channels.json');
+const FCM_SUBSCRIPTIONS_JSON_PATH = path.resolve(DATA_DIR, 'fcm-subscriptions.json');
 const APP_ACCOUNTS_JSON_PATH = path.resolve(DATA_DIR, 'app-accounts.json');
 const APP_TELEMETRY_JSON_PATH = path.resolve(DATA_DIR, 'app-telemetry.json');
 const OWNER_CONFIG_JSON_PATH = path.resolve(DATA_DIR, 'owner-config.json');
+
+const FCM_TOPIC_BVM_FANTASY = 'bvm_fantasy_all';
 
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 
@@ -1324,6 +1327,22 @@ function createDefaultVajraChannelsState(): StoredVajraChannelsState {
         verified: true,
         createdAtMs: now - 86400000 * 2,
       },
+      {
+        id: 'ch-bvm-fantasy',
+        handle: '@bvmfantasy',
+        nameHi: 'BVM Fantasy · स्पोर्ट्स ब्रॉडकास्ट',
+        nameEn: 'BVM Fantasy',
+        descHi: 'क्रिकेट फैंटेसी अपडेट्स, पिच विश्लेषण और लाइव मैच ब्रॉडकास्ट सीधे तीनों ऐप्स पर।',
+        descEn: 'Fantasy cricket updates, pitch reports & live match broadcasts across all 3 apps.',
+        category: 'Sports',
+        accentColor: '#0284C7',
+        ownerUid: 'official_host',
+        ownerName: 'BVM Fantasy Desk',
+        subscriberUids: [],
+        baseSubscribers: 540,
+        verified: true,
+        createdAtMs: now - 86400000,
+      },
     ],
     posts: [
       {
@@ -1392,16 +1411,218 @@ function readVajraChannelsState(): StoredVajraChannelsState {
     const raw = fs.readFileSync(VAJRA_CHANNELS_JSON_PATH, 'utf8');
     const parsed = JSON.parse(raw) as Partial<StoredVajraChannelsState>;
     const defaults = createDefaultVajraChannelsState();
+    const channels =
+      Array.isArray(parsed.channels) && parsed.channels.length > 0
+        ? [...parsed.channels]
+        : [...defaults.channels];
+    const hasBvm = channels.some((c) => isBvmFantasyChannel(c));
+    if (!hasBvm) {
+      const bvmDefault = defaults.channels.find((c) => c.id === 'ch-bvm-fantasy');
+      if (bvmDefault) channels.push(bvmDefault);
+    }
     return {
-      channels:
-        Array.isArray(parsed.channels) && parsed.channels.length > 0
-          ? parsed.channels
-          : defaults.channels,
+      channels,
       posts: Array.isArray(parsed.posts) ? parsed.posts : defaults.posts,
     };
   } catch {
     return createDefaultVajraChannelsState();
   }
+}
+
+interface StoredFcmSubscription {
+  clientId: string;
+  uid?: string;
+  fcmToken?: string;
+  topic: string;
+  enabled: boolean;
+  activeApp: AppSectionKey;
+  updatedAtMs: number;
+}
+
+interface FcmTopicPushPayload {
+  id: string;
+  topic: string;
+  title: string;
+  body: string;
+  url: string;
+  channelId: string;
+  channelHandle: string;
+  postId: string;
+  mediaType?: 'text' | 'photo' | 'video' | 'poll';
+  mediaUrl?: string;
+  isTest?: boolean;
+  mutedClientIds: string[];
+  mutedUids: string[];
+  createdAtMs: number;
+}
+
+function isBvmFantasyChannel(ch?: Partial<StoredVajraChannel> | null): boolean {
+  if (!ch) return false;
+  const handle = String(ch.handle || '').trim().toLowerCase();
+  const nameEn = String(ch.nameEn || '').trim().toLowerCase();
+  const nameHi = String(ch.nameHi || '').trim().toLowerCase();
+  return (
+    handle === '@bvmfantasy' ||
+    handle === 'bvmfantasy' ||
+    /bvm\s*fantasy/i.test(nameEn) ||
+    /bvm\s*fantasy/i.test(nameHi)
+  );
+}
+
+function extractFirstLineForNotification(
+  rawText: string | undefined,
+  fallback = 'New broadcast published in BVM Fantasy! Tap to view.'
+): string {
+  const cleaned = String(rawText || '').trim();
+  if (!cleaned) return fallback;
+  const firstNonEmpty = cleaned
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find((line) => line.length > 0);
+  return (firstNonEmpty || fallback).slice(0, 180);
+}
+
+function readFcmSubscriptions(): StoredFcmSubscription[] {
+  try {
+    if (!fs.existsSync(FCM_SUBSCRIPTIONS_JSON_PATH)) return [];
+    const raw = fs.readFileSync(FCM_SUBSCRIPTIONS_JSON_PATH, 'utf8');
+    const parsed = JSON.parse(raw) as StoredFcmSubscription[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeFcmSubscriptions(subs: StoredFcmSubscription[]): void {
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    const tmpPath = `${FCM_SUBSCRIPTIONS_JSON_PATH}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(subs.slice(0, 5000), null, 2), 'utf8');
+    fs.renameSync(tmpPath, FCM_SUBSCRIPTIONS_JSON_PATH);
+  } catch {
+    // ignore disk errors
+  }
+}
+
+let cachedFcmOAuthToken: { token: string; expiresAtMs: number; projectId: string } | null = null;
+
+async function getFcmServiceAccountAccess(): Promise<{
+  token: string;
+  projectId: string;
+} | null> {
+  const rawJson = String(process.env.FIREBASE_SERVICE_ACCOUNT_JSON || '').trim();
+  if (!rawJson) return null;
+  if (cachedFcmOAuthToken && cachedFcmOAuthToken.expiresAtMs > Date.now() + 60_000) {
+    return {
+      token: cachedFcmOAuthToken.token,
+      projectId: cachedFcmOAuthToken.projectId,
+    };
+  }
+  try {
+    const parsed = JSON.parse(rawJson) as {
+      client_email?: string;
+      private_key?: string;
+      project_id?: string;
+      token_uri?: string;
+    };
+    const clientEmail = String(parsed.client_email || '').trim();
+    const privateKey = String(parsed.private_key || '').replace(/\\n/g, '\n').trim();
+    const projectId = String(parsed.project_id || FIREBASE_PROJECT_ID).trim();
+    if (!clientEmail || !privateKey) return null;
+
+    const nowSec = Math.floor(Date.now() / 1000);
+    const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url');
+    const claim = Buffer.from(
+      JSON.stringify({
+        iss: clientEmail,
+        scope: 'https://www.googleapis.com/auth/firebase.messaging',
+        aud: parsed.token_uri || 'https://oauth2.googleapis.com/token',
+        iat: nowSec,
+        exp: nowSec + 3600,
+      })
+    ).toString('base64url');
+    const unsigned = `${header}.${claim}`;
+    const signature = crypto
+      .createSign('RSA-SHA256')
+      .update(unsigned)
+      .sign(privateKey, 'base64url');
+    const jwt = `${unsigned}.${signature}`;
+
+    const tokenResp = await fetch(parsed.token_uri || 'https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+        assertion: jwt,
+      }).toString(),
+    });
+    if (!tokenResp.ok) return null;
+    const tokenData = (await tokenResp.json()) as { access_token?: string; expires_in?: number };
+    if (!tokenData.access_token) return null;
+    cachedFcmOAuthToken = {
+      token: tokenData.access_token,
+      projectId,
+      expiresAtMs: Date.now() + (Number(tokenData.expires_in) || 3500) * 1000,
+    };
+    return { token: cachedFcmOAuthToken.token, projectId };
+  } catch {
+    return null;
+  }
+}
+
+async function syncTokenWithFcmTopic(params: {
+  fcmToken: string;
+  topic: string;
+  enabled: boolean;
+}): Promise<boolean> {
+  const token = params.fcmToken.trim();
+  if (!token) return false;
+  const endpoint = params.enabled
+    ? 'https://iid.googleapis.com/iid/v1:batchAdd'
+    : 'https://iid.googleapis.com/iid/v1:batchRemove';
+  const topicPath = `/topics/${params.topic}`;
+
+  const oauth = await getFcmServiceAccountAccess();
+  if (oauth) {
+    try {
+      const resp = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${oauth.token}`,
+          access_token_auth: 'true',
+        },
+        body: JSON.stringify({
+          to: topicPath,
+          registration_tokens: [token],
+        }),
+      });
+      return resp.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  const legacyKey = String(process.env.FCM_SERVER_KEY || '').trim();
+  if (legacyKey) {
+    try {
+      const resp = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `key=${legacyKey}`,
+        },
+        body: JSON.stringify({
+          to: topicPath,
+          registration_tokens: [token],
+        }),
+      });
+      return resp.ok;
+    } catch {
+      return false;
+    }
+  }
+  return false;
 }
 
 function writeVajraChannelsState(state: StoredVajraChannelsState): void {
@@ -1521,10 +1742,11 @@ async function startServer() {
   });
 
   const broadcastSamvadEvent = (payload: {
-    type: 'sync' | 'message' | 'activity';
+    type: 'sync' | 'message' | 'activity' | 'fcm_topic_push';
     circleId?: string;
     message?: StoredSamvadMessage;
     activity?: StoredTelemetryActivity;
+    fcmPush?: FcmTopicPushPayload;
   }) => {
     const serialized = JSON.stringify(payload);
     samvadClients.forEach((client) => {
@@ -1536,6 +1758,147 @@ async function startServer() {
         }
       }
     });
+  };
+
+  const sendUnifiedBvmFantasyPush = async (input: {
+    channelId: string;
+    channelHandle: string;
+    postId: string;
+    firstLine: string;
+    mediaType?: 'text' | 'photo' | 'video' | 'poll';
+    mediaUrl?: string;
+    isTest?: boolean;
+  }) => {
+    const now = Date.now();
+    const deepLinkUrl = `/?tab=vajrasetu&channelId=${encodeURIComponent(
+      input.channelId
+    )}&postId=${encodeURIComponent(input.postId)}`;
+    const subs = readFcmSubscriptions();
+    const mutedClientIds = subs.filter((s) => !s.enabled).map((s) => s.clientId);
+    const mutedUids = subs
+      .filter((s) => !s.enabled && s.uid)
+      .map((s) => String(s.uid));
+    const activeTokenCount = subs.filter((s) => s.enabled && s.fcmToken).length;
+
+    const pushPayload: FcmTopicPushPayload = {
+      id: `fcm-${now}-${Math.random().toString(36).slice(2, 6)}`,
+      topic: FCM_TOPIC_BVM_FANTASY,
+      title: 'BVM Fantasy',
+      body: input.firstLine,
+      url: deepLinkUrl,
+      channelId: input.channelId,
+      channelHandle: input.channelHandle || '@bvmfantasy',
+      postId: input.postId,
+      mediaType: input.mediaType,
+      mediaUrl:
+        input.mediaUrl && !String(input.mediaUrl).startsWith('blob:')
+          ? String(input.mediaUrl).slice(0, 1200)
+          : undefined,
+      isTest: Boolean(input.isTest),
+      mutedClientIds,
+      mutedUids,
+      createdAtMs: now,
+    };
+
+    let fcmTransport: 'http_v1' | 'legacy' | 'realtime_topic' = 'realtime_topic';
+    let fcmMessageId: string | undefined;
+
+    const oauth = await getFcmServiceAccountAccess();
+    if (oauth) {
+      try {
+        const resp = await fetch(
+          `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(oauth.projectId)}/messages:send`,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${oauth.token}`,
+            },
+            body: JSON.stringify({
+              message: {
+                topic: FCM_TOPIC_BVM_FANTASY,
+                notification: {
+                  title: 'BVM Fantasy',
+                  body: input.firstLine,
+                },
+                data: {
+                  topic: FCM_TOPIC_BVM_FANTASY,
+                  title: 'BVM Fantasy',
+                  body: input.firstLine,
+                  url: deepLinkUrl,
+                  channelId: input.channelId,
+                  channelHandle: input.channelHandle || '@bvmfantasy',
+                  postId: input.postId,
+                  isTest: input.isTest ? 'true' : 'false',
+                },
+                webpush: {
+                  fcm_options: {
+                    link: deepLinkUrl,
+                  },
+                },
+              },
+            }),
+          }
+        );
+        if (resp.ok) {
+          const out = (await resp.json().catch(() => ({}))) as { name?: string };
+          fcmTransport = 'http_v1';
+          fcmMessageId = out.name;
+        }
+      } catch {
+        // Realtime WebSocket topic relay below still delivers immediately
+      }
+    } else if (process.env.FCM_SERVER_KEY) {
+      try {
+        const resp = await fetch('https://fcm.googleapis.com/fcm/send', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `key=${String(process.env.FCM_SERVER_KEY).trim()}`,
+          },
+          body: JSON.stringify({
+            to: `/topics/${FCM_TOPIC_BVM_FANTASY}`,
+            notification: {
+              title: 'BVM Fantasy',
+              body: input.firstLine,
+              click_action: deepLinkUrl,
+            },
+            data: {
+              topic: FCM_TOPIC_BVM_FANTASY,
+              title: 'BVM Fantasy',
+              body: input.firstLine,
+              url: deepLinkUrl,
+              channelId: input.channelId,
+              postId: input.postId,
+              isTest: input.isTest ? 'true' : 'false',
+            },
+          }),
+        });
+        if (resp.ok) {
+          fcmTransport = 'legacy';
+        }
+      } catch {
+        // Realtime WebSocket topic relay below still delivers immediately
+      }
+    }
+
+    broadcastSamvadEvent({
+      type: 'fcm_topic_push',
+      fcmPush: pushPayload,
+    });
+
+    return {
+      topic: FCM_TOPIC_BVM_FANTASY,
+      title: 'BVM Fantasy',
+      body: input.firstLine,
+      url: deepLinkUrl,
+      channelId: input.channelId,
+      postId: input.postId,
+      transport: fcmTransport,
+      fcmMessageId,
+      activeTokenCount,
+      mutedCount: mutedClientIds.length,
+    };
   };
 
   app.use(express.json({ limit: '15mb' }));
@@ -3021,7 +3384,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/samvad/channels/:id/posts', async (req: Request, res: Response) => {
+  const publishChannelPostHandler = async (req: Request, res: Response) => {
     try {
       const verified = await verifySamvadRequestUser(req);
       if (!verified) {
@@ -3034,9 +3397,38 @@ async function startServer() {
         return;
       }
 
-      const safeChannelId = sanitizeId(String(req.params.id || ''));
+      const safeChannelId = sanitizeId(String(req.params.id || req.body?.channelId || ''));
       const data = readVajraChannelsState();
-      const channel = data.channels.find((c) => c.id === safeChannelId);
+      let channel = data.channels.find((c) => c.id === safeChannelId);
+      const meta = (req.body?.channelMeta || {}) as Partial<StoredVajraChannel>;
+      if (!channel && safeChannelId && meta.nameEn) {
+        const cleanHandle = String(meta.handle || meta.nameEn)
+          .trim()
+          .replace(/^@+/, '')
+          .replace(/[^a-zA-Z0-9_]/g, '')
+          .slice(0, 28);
+        if (cleanHandle.length >= 3) {
+          channel = {
+            id: safeChannelId,
+            handle: `@${cleanHandle}`,
+            nameHi: String(meta.nameHi || meta.nameEn).trim().slice(0, 60),
+            nameEn: String(meta.nameEn).trim().slice(0, 60),
+            descHi: String(meta.descHi || 'VajraSetu Broadcast Channel · 100% Original').slice(0, 240),
+            descEn: String(meta.descEn || 'VajraSetu Broadcast Channel · 100% Original').slice(0, 240),
+            category: String(meta.category || 'Community').slice(0, 48),
+            accentColor: /^#[0-9A-Fa-f]{6}$/.test(String(meta.accentColor || ''))
+              ? String(meta.accentColor)
+              : '#9F1239',
+            ownerUid: verified.uid,
+            ownerName: verified.name,
+            subscriberUids: [verified.uid],
+            baseSubscribers: 1,
+            verified: verified.isAdmin,
+            createdAtMs: Date.now(),
+          };
+          data.channels = [channel, ...data.channels].slice(0, 300);
+        }
+      }
       if (!channel) {
         res.status(404).json({ error: 'Channel not found' });
         return;
@@ -3138,11 +3530,123 @@ async function startServer() {
         mediaUrl: post.mediaUrl,
         mediaType: post.mediaType,
       });
-      broadcastSamvadEvent({ type: 'activity', activity: sanitizeActivityForPublicWs(act) });
-      res.json({ ok: true, post });
+
+      let fcmPush: Awaited<ReturnType<typeof sendUnifiedBvmFantasyPush>> | undefined;
+      if (isBvmFantasyChannel(channel)) {
+        const firstLine = extractFirstLineForNotification(
+          post.textEn || post.textHi || post.pollQuestion,
+          post.mediaType === 'video'
+            ? 'Naya video broadcast aaya hai — dekhne ke liye tap karein.'
+            : post.mediaType === 'photo'
+              ? 'Naya photo broadcast aaya hai — dekhne ke liye tap karein.'
+              : 'New broadcast published in BVM Fantasy!'
+        );
+        fcmPush = await sendUnifiedBvmFantasyPush({
+          channelId: channel.id,
+          channelHandle: channel.handle,
+          postId: post.id,
+          firstLine,
+          mediaType: post.mediaType,
+          mediaUrl: post.mediaUrl,
+        });
+      } else {
+        broadcastSamvadEvent({ type: 'activity', activity: sanitizeActivityForPublicWs(act) });
+      }
+      res.json({ ok: true, post, fcmPush });
     } catch (err) {
       console.error('Publish Vajra channel post failed:', err);
       res.status(500).json({ error: 'Channel post publish nahi ho paya.' });
+    }
+  };
+
+  app.post('/api/channels/:id/posts', publishChannelPostHandler);
+  app.post('/api/samvad/channels/:id/posts', publishChannelPostHandler);
+
+  // Unified Firebase Cloud Messaging (FCM) Topic Registration & Test Endpoints (Topic: bvm_fantasy_all)
+  app.post('/api/fcm/register', async (req: Request, res: Response) => {
+    try {
+      const clientId = sanitizeId(String(req.body?.clientId || ''));
+      if (!clientId || clientId.length < 3) {
+        res.status(400).json({ error: 'Valid clientId is required.' });
+        return;
+      }
+      const fcmToken =
+        typeof req.body?.fcmToken === 'string' ? req.body.fcmToken.trim().slice(0, 512) : undefined;
+      const enabled = req.body?.enabled !== false;
+      const activeApp = normalizeAppSectionKey(req.body?.activeApp);
+      const viewer = await verifySamvadRequestUser(req);
+
+      const subs = readFcmSubscriptions();
+      const idx = subs.findIndex((s) => s.clientId === clientId);
+      const prev = idx >= 0 ? subs[idx] : undefined;
+      const resolvedToken = fcmToken || prev?.fcmToken;
+      const record: StoredFcmSubscription = {
+        clientId,
+        uid: viewer?.uid || prev?.uid,
+        fcmToken: resolvedToken,
+        topic: FCM_TOPIC_BVM_FANTASY,
+        enabled,
+        activeApp,
+        updatedAtMs: Date.now(),
+      };
+      if (idx >= 0) {
+        subs[idx] = record;
+      } else {
+        subs.unshift(record);
+      }
+      writeFcmSubscriptions(subs);
+
+      let syncedToFcm = false;
+      if (resolvedToken) {
+        syncedToFcm = await syncTokenWithFcmTopic({
+          fcmToken: resolvedToken,
+          topic: FCM_TOPIC_BVM_FANTASY,
+          enabled,
+        });
+      }
+
+      res.json({
+        ok: true,
+        topic: FCM_TOPIC_BVM_FANTASY,
+        enabled,
+        syncedToFcm,
+        activeSubscriberCount: subs.filter((s) => s.enabled).length,
+      });
+    } catch {
+      res.status(500).json({ error: 'FCM subscription update failed.' });
+    }
+  });
+
+  app.post('/api/fcm/test', async (req: Request, res: Response) => {
+    try {
+      const vajraData = readVajraChannelsState();
+      const requestedChId = sanitizeId(String(req.body?.channelId || ''));
+      const bvmChannel =
+        vajraData.channels.find((c) => c.id === requestedChId && isBvmFantasyChannel(c)) ||
+        vajraData.channels.find((c) => isBvmFantasyChannel(c)) ||
+        vajraData.channels[0];
+      const latestPost = vajraData.posts.find((p) => p.channelId === bvmChannel?.id);
+
+      const customBody = extractFirstLineForNotification(
+        typeof req.body?.body === 'string' ? req.body.body : '',
+        latestPost
+          ? extractFirstLineForNotification(latestPost.textEn || latestPost.textHi)
+          : 'Aaj ka BVM Fantasy Test Broadcast live hai! Tap karke seedha post kholein.'
+      );
+
+      const pushResult = await sendUnifiedBvmFantasyPush({
+        channelId: bvmChannel?.id || 'ch-bvm-fantasy',
+        channelHandle: bvmChannel?.handle || '@bvmfantasy',
+        postId: latestPost?.id || 'vj-bvm-test',
+        firstLine: customBody,
+        mediaType: latestPost?.mediaType || 'text',
+        mediaUrl: latestPost?.mediaUrl,
+        isTest: true,
+      });
+
+      res.json({ ok: true, push: pushResult });
+    } catch {
+      res.status(500).json({ error: 'Failed to send test FCM notification.' });
     }
   });
 

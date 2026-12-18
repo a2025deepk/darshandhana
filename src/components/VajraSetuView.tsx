@@ -1,5 +1,6 @@
 import {
   ArrowLeft,
+  BellRing,
   BookmarkCheck,
   Camera,
   Check,
@@ -88,6 +89,8 @@ interface VajraSetuViewProps {
   ownerApiToken?: string | null;
   activeSection: VajraSectionId;
   onSectionChange: (sec: VajraSectionId) => void;
+  deepLinkTarget?: { channelId: string; postId?: string; nonce: number } | null;
+  onSendTestNotification?: () => void;
   onSignIn: () => void;
   onSignOut?: () => void;
   onSwitchToDarshanDhana: () => void;
@@ -105,6 +108,8 @@ export function VajraSetuView({
   ownerApiToken,
   activeSection,
   onSectionChange,
+  deepLinkTarget,
+  onSendTestNotification,
   onSignIn,
   onSignOut,
   onSwitchToDarshanDhana,
@@ -221,6 +226,14 @@ export function VajraSetuView({
     void fetchChannels();
     void fetchContacts();
   }, [fetchChannels, fetchContacts]);
+
+  useEffect(() => {
+    if (deepLinkTarget?.channelId) {
+      onSectionChange('channels');
+      setActiveChannelThreadId(deepLinkTarget.channelId);
+      void fetchChannels();
+    }
+  }, [deepLinkTarget?.channelId, deepLinkTarget?.postId, deepLinkTarget?.nonce, onSectionChange, fetchChannels]);
 
   const handleUpdateSettings = (next: VajraSettingsPrefs) => {
     setSettings(next);
@@ -612,7 +625,18 @@ export function VajraSetuView({
                   <span>{t(`लाइव ब्रॉडकास्ट फ़ीड (${posts.length})`, `Open All Broadcasts Feed (${posts.length})`)}</span>
                 </button>
 
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {onSendTestNotification && (
+                    <button
+                      type="button"
+                      onClick={onSendTestNotification}
+                      className="min-h-[36px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <BellRing className="w-3.5 h-3.5" />
+                      <span>{t('टेस्ट नोटिफिकेशन भेजें', 'Send Test Notification')}</span>
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     onClick={() => {
@@ -838,7 +862,17 @@ export function VajraSetuView({
                   )}
                 </div>
 
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {onSendTestNotification && (
+                    <button
+                      type="button"
+                      onClick={onSendTestNotification}
+                      className="min-h-[36px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <BellRing className="w-3.5 h-3.5" />
+                      <span>{t('टेस्ट नोटिफिकेशन भेजें', 'Send Test Notification')}</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -882,7 +916,10 @@ export function VajraSetuView({
                 hideBannerHeader={true}
                 hideChannelDirectoryStrip={Boolean(activeThreadChannel)}
                 focusedChannelId={activeChannelThreadId}
+                focusedPostId={deepLinkTarget?.postId || null}
+                focusedPostNonce={deepLinkTarget?.nonce || 0}
                 onFocusedChannelChange={(id) => setActiveChannelThreadId(id)}
+                onSendTestNotification={onSendTestNotification}
                 externalSearchText={searchQuery}
                 externalFollowingOnly={folderFilter === 'subscribed'}
                 triggerCreateNonce={triggerCreateNonce}

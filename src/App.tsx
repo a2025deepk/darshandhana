@@ -124,6 +124,7 @@ import {
   getSystemNotificationPermission,
   IN_APP_NOTIF_BANNER_EVENT,
   InAppBannerAlert,
+  isAppNotificationEnabled,
   isSystemNotificationPrefEnabled,
   markAllNotificationsRead,
   markNotificationRead,
@@ -136,6 +137,11 @@ import {
   SystemNotifPermission,
   UNIFIED_NOTIF_CHANGE_EVENT,
 } from './services/pushNotifications';
+import {
+  getOrCreateFcmClientId,
+  syncFcmSubscription,
+  triggerBvmFantasyTestPush,
+} from './services/fcmClient';
 import {
   AppActivityEvent,
   AppSectionKey,
@@ -336,6 +342,23 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [samvadSection, setSamvadSection] = useState<SamvadSectionId>('chats');
   const [vajraSection, setVajraSection] = useState<VajraSectionId>('channels');
+  const [vajraDeepLinkTarget, setVajraDeepLinkTarget] = useState<{
+    channelId: string;
+    postId?: string;
+    nonce: number;
+  } | null>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const ch = params.get('channelId')?.trim();
+      const post = params.get('postId')?.trim();
+      if (ch) {
+        return { channelId: ch, postId: post || undefined, nonce: 1 };
+      }
+    } catch {
+      // ignore
+    }
+    return null;
+  });
   const [pendingVajraForward, setPendingVajraForward] =
     useState<ForwardBroadcastPayload | null>(null);
   const [accountSidebarOpen, setAccountSidebarOpen] = useState(false);
@@ -941,7 +964,8 @@ export default function App() {
     const next = !notifEnabled;
     setSystemNotificationPrefEnabled(next);
     setNotifEnabled(next);
-    setPerAppNotifs(getPerAppNotifPrefs());
+    const updatedPrefs = getPerAppNotifPrefs();
+    setPerAppNotifs(updatedPrefs);
 
     if (next) {
       const current = getSystemNotificationPermission();
@@ -955,16 +979,24 @@ export default function App() {
       } else {
         setNotifPermission(current);
       }
+      void syncFcmSubscription({
+        enabled: true,
+        activeApp: activeTab === 'vajrasetu' ? 'vajrasetu' : activeTab === 'samvad' ? 'samvad' : 'darshandhana',
+      });
       void sendSystemNotification({
         title: '1 · 2 · 3 All App Alerts ON',
-        body: 'DarshanDhana, Samvad aur VajraSetu ke naye videos, messages aur channel updates ab live milenge!',
+        body: 'DarshanDhana, Samvad aur VajraSetu ke naye videos, messages aur BVM Fantasy FCM updates ab live milenge!',
         tag: 'dd-unified-notif-on',
         source: activeTab === 'vajrasetu' ? 'vajrasetu' : activeTab === 'samvad' ? 'samvad' : 'darshandhana',
-        channelLabel: '@royal_super_app',
+        channelLabel: '@bvmfantasy',
         force: true,
       });
     } else {
-      showToast('Sabhi 3 apps ke Notifications OFF kar diye gaye hain.');
+      void syncFcmSubscription({
+        enabled: false,
+        activeApp: activeTab === 'vajrasetu' ? 'vajrasetu' : activeTab === 'samvad' ? 'samvad' : 'darshandhana',
+      });
+      showToast('Sabhi 3 apps ke Notifications OFF kar diye gaye hain (ab alerts nahi aayenge).');
     }
   }, [notifEnabled, activeTab, showToast]);
 
@@ -974,6 +1006,10 @@ export default function App() {
       const updated = setPerAppNotifPref(key, !current);
       setPerAppNotifs(updated);
       setNotifEnabled(updated.master);
+      void syncFcmSubscription({
+        enabled: Boolean(updated.master && updated.vajrasetu),
+        activeApp: activeTab === 'vajrasetu' ? 'vajrasetu' : activeTab === 'samvad' ? 'samvad' : 'darshandhana',
+      });
       const label =
         key === 'vajrasetu'
           ? '3 · VajraSetu'
@@ -982,26 +1018,36 @@ export default function App() {
             : '1 · DarshanDhana';
       showToast(`${label} Notifications ${!current ? 'ON' : 'OFF'}`);
     },
-    [perAppNotifs, showToast]
+    [perAppNotifs, activeTab, showToast]
   );
 
-  const handleSendTestNotification = useCallback(() => {
-    const sourceApp: AppSectionKey =
-      activeTab === 'vajrasetu' ? 'vajrasetu' : activeTab === 'samvad' ? 'samvad' : 'darshandhana';
-    void sendSystemNotification({
-      title:
-        sourceApp === 'vajrasetu'
-          ? '3 · VajraSetu Broadcast Alert'
-          : sourceApp === 'samvad'
-            ? '2 · DarshanSamvad Chat Alert'
-            : '1 · DarshanDhana Video Alert',
-      body: 'Badhai ho! Teeno apps ka live activity & channel notification bilkul sahi kaam kar raha hai.',
-      tag: `dd-test-${Date.now()}`,
-      force: true,
-      source: sourceApp,
-      channelLabel: sourceApp === 'vajrasetu' ? '@vajrasetu_official' : '@darshandhana_official',
-    });
-  }, [activeTab]);
+  const handleSendTestNotification = useCallback(async () => {
+    const canReceiveHere =
+      isSystemNotificationPrefEnabled() && isAppNotificationEnabled('vajrasetu');
+    const result = await triggerBvmFantasyTestPush();
+    if (!result.ok) {
+      showToast('Test notification bhejne me samasya aayi. Dobara koshish karein.');
+      return;
+    }
+    if (!canReceiveHere) {
+      showToast(
+        'Aapka Notification OFF hai isliye aapko alert nahi dikhega — baaki sab ON users (DarshanDhana, Samvad, VajraSetu) ko BVM Fantasy notification bhej diya gaya hai.'
+      );
+      return;
+    }
+    if (result.push) {
+      void sendSystemNotification({
+        title: result.push.title || 'BVM Fantasy',
+        body: result.push.body,
+        tag: `fcm-${result.push.postId}`,
+        source: 'vajrasetu',
+        actionType: 'broadcast',
+        channelLabel: '@bvmfantasy',
+        url: result.push.url,
+      });
+    }
+    showToast('BVM Fantasy Test Notification (topic: bvm_fantasy_all) teeno apps ke ON users ko bhej diya gaya!');
+  }, [showToast]);
 
   // Automatic Live Weather startup load + 10-minute background refresh
   const weatherRef = useRef<WeatherState>(weather);
@@ -1187,11 +1233,20 @@ export default function App() {
     completedAuth?.email,
   ]);
 
-  // Real-Time WebSocket Activity Listener across 1 · DarshanDhana, 2 · Samvad, 3 · VajraSetu
+  // Sync Firebase Cloud Messaging (FCM) topic "bvm_fantasy_all" registration whenever ON/OFF or app changes
+  useEffect(() => {
+    void syncFcmSubscription({
+      enabled: Boolean(notifEnabled && perAppNotifs.master && perAppNotifs.vajrasetu),
+      activeApp: currentAppKey,
+    });
+  }, [notifEnabled, perAppNotifs.master, perAppNotifs.vajrasetu, notifPermission, currentAppKey, effectiveAuthUser?.uid]);
+
+  // Real-Time WebSocket Activity + FCM Topic ("bvm_fantasy_all") Listener across all 3 apps
   useEffect(() => {
     let ws: WebSocket | null = null;
     let reconnectTimer: number | null = null;
     let closed = false;
+    const localFcmClientId = getOrCreateFcmClientId();
 
     const connectWs = () => {
       if (closed) return;
@@ -1203,7 +1258,46 @@ export default function App() {
             const msg = JSON.parse(String(ev.data)) as {
               type?: string;
               activity?: AppActivityEvent;
+              fcmPush?: {
+                id: string;
+                topic: string;
+                title: string;
+                body: string;
+                url: string;
+                channelId: string;
+                channelHandle: string;
+                postId: string;
+                mediaType?: 'text' | 'photo' | 'video' | 'poll';
+                mediaUrl?: string;
+                isTest?: boolean;
+                mutedClientIds?: string[];
+                mutedUids?: string[];
+              };
             };
+            if (msg.type === 'fcm_topic_push' && msg.fcmPush) {
+              const push = msg.fcmPush;
+              // Rule 4: If user turned Notifications OFF, do NOT deliver/show
+              if (
+                !isSystemNotificationPrefEnabled() ||
+                !isAppNotificationEnabled('vajrasetu') ||
+                push.mutedClientIds?.includes(localFcmClientId) ||
+                (effectiveAuthUser?.uid && push.mutedUids?.includes(effectiveAuthUser.uid))
+              ) {
+                return;
+              }
+              void sendSystemNotification({
+                title: push.title || 'BVM Fantasy',
+                body: push.body,
+                tag: `fcm-${push.postId}`,
+                source: 'vajrasetu',
+                actionType: 'broadcast',
+                channelLabel: push.channelHandle || '@bvmfantasy',
+                mediaPreview: push.mediaUrl,
+                mediaKind: push.mediaType,
+                url: push.url,
+              });
+              return;
+            }
             if (msg.type === 'activity' && msg.activity) {
               const act = msg.activity;
               const isEntryEvent =
@@ -3054,6 +3148,66 @@ export default function App() {
     ]
   );
 
+  const handleNavigateNotificationDeepLink = useCallback(
+    (url?: string, fallbackTab: TabId = 'notifications') => {
+      let targetTab: TabId = fallbackTab;
+      let channelId = '';
+      let postId = '';
+      if (url) {
+        try {
+          const parsed = new URL(url, window.location.origin);
+          if (parsed.origin === window.location.origin) {
+            const tabQ = parsed.searchParams.get('tab') as TabId | null;
+            if (tabQ) targetTab = tabQ;
+            channelId = parsed.searchParams.get('channelId')?.trim() || '';
+            postId = parsed.searchParams.get('postId')?.trim() || '';
+          }
+        } catch {
+          // ignore malformed URL
+        }
+      }
+      if (channelId) {
+        targetTab = 'vajrasetu';
+        setVajraSection('channels');
+        setVajraDeepLinkTarget({
+          channelId,
+          postId: postId || undefined,
+          nonce: Date.now(),
+        });
+      }
+      handleSelectTab(targetTab);
+    },
+    [handleSelectTab]
+  );
+
+  // Listen to Service Worker postMessage clicks when OS notification opens a specific Broadcast
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
+    const onSwMessage = (event: MessageEvent) => {
+      const data = event.data as {
+        type?: string;
+        url?: string;
+        channelId?: string;
+        postId?: string;
+      } | null;
+      if (data?.type !== 'DD_NOTIFICATION_DEEP_LINK') return;
+      if (data.channelId) {
+        handleNavigateNotificationDeepLink(
+          `/?tab=vajrasetu&channelId=${encodeURIComponent(data.channelId)}&postId=${encodeURIComponent(
+            data.postId || ''
+          )}`,
+          'vajrasetu'
+        );
+      } else {
+        handleNavigateNotificationDeepLink(data.url, 'vajrasetu');
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', onSwMessage);
+    return () => {
+      navigator.serviceWorker.removeEventListener('message', onSwMessage);
+    };
+  }, [handleNavigateNotificationDeepLink]);
+
   const handleForwardBroadcastToSamvad = useCallback(
     (payload: ForwardBroadcastPayload) => {
       setPendingVajraForward(payload);
@@ -3461,14 +3615,15 @@ export default function App() {
         >
           <div
             onClick={() => {
+              const target = liveBannerAlert;
               setLiveBannerAlert(null);
-              handleSelectTab(
-                liveBannerAlert.source === 'vajrasetu'
+              const fallbackTab: TabId =
+                target.source === 'vajrasetu'
                   ? 'vajrasetu'
-                  : liveBannerAlert.source === 'samvad'
+                  : target.source === 'samvad'
                     ? 'samvad'
-                    : 'notifications'
-              );
+                    : 'notifications';
+              handleNavigateNotificationDeepLink(target.url, fallbackTab);
             }}
             className={`pointer-events-auto cursor-pointer w-full max-w-md rounded-2xl text-white shadow-2xl px-3.5 py-2.5 flex items-start gap-2.5 backdrop-blur-md border ${
               liveBannerAlert.source === 'vajrasetu'
@@ -3834,6 +3989,8 @@ export default function App() {
             ownerApiToken={ownerApiToken}
             activeSection={vajraSection}
             onSectionChange={setVajraSection}
+            deepLinkTarget={vajraDeepLinkTarget}
+            onSendTestNotification={() => void handleSendTestNotification()}
             onSignIn={handleSignIn}
             onSignOut={() => void handleSignOut()}
             onSwitchToDarshanDhana={() => handleSelectTab('home')}
@@ -3871,8 +4028,8 @@ export default function App() {
             onMarkRead={(id) => markNotificationRead(id)}
             onMarkAllRead={() => markAllNotificationsRead()}
             onClearAll={() => clearNotificationHistory()}
-            onNavigateTab={(tab) => handleSelectTab(tab)}
-            onTriggerTestNotification={handleSendTestNotification}
+            onNavigateTab={(tab, url) => handleNavigateNotificationDeepLink(url, tab)}
+            onTriggerTestNotification={() => void handleSendTestNotification()}
           />
         ) : activeTab === 'guide' ? (
           <AppGuideNoticeView

@@ -1,6 +1,7 @@
 import {
   Ban,
   BarChart3,
+  BellRing,
   Check,
   CheckCircle2,
   Eye,
@@ -27,6 +28,11 @@ import vajraSetuLogo from '../assets/images/vajrasetu_app_logo_1797525305658.jpg
 import { useAppLanguage } from '../context/LanguageContext';
 import { checkContentSafety } from '../data/initialData';
 import { auth } from '../firebase';
+import {
+  isAppNotificationEnabled,
+  isSystemNotificationPrefEnabled,
+  sendSystemNotification,
+} from '../services/pushNotifications';
 import { VajraPostComment } from '../types';
 import {
   auditUploadForCopyright,
@@ -182,6 +188,22 @@ const FALLBACK_CHANNELS: VajraChannel[] = [
     baseSubscribers: 1120,
     verified: true,
     createdAtMs: Date.now() - 86400000 * 2,
+  },
+  {
+    id: 'ch-bvm-fantasy',
+    handle: '@bvmfantasy',
+    nameHi: 'BVM Fantasy · स्पोर्ट्स ब्रॉडकास्ट',
+    nameEn: 'BVM Fantasy',
+    descHi: 'क्रिकेट फैंटेसी अपडेट्स, पिच विश्लेषण और लाइव मैच ब्रॉडकास्ट सीधे तीनों ऐप्स पर।',
+    descEn: 'Fantasy cricket updates, pitch reports & live match broadcasts across all 3 apps.',
+    category: 'Sports',
+    accentColor: '#0284C7',
+    ownerUid: 'official_host',
+    ownerName: 'BVM Fantasy Desk',
+    subscriberUids: [],
+    baseSubscribers: 540,
+    verified: true,
+    createdAtMs: Date.now() - 86400000,
   },
 ];
 
@@ -367,7 +389,10 @@ interface SamvadUpdatesChannelsPanelProps {
   onForwardPost?: (payload: ForwardBroadcastPayload) => void;
   darkMode?: boolean;
   focusedChannelId?: string | null;
+  focusedPostId?: string | null;
+  focusedPostNonce?: number;
   onFocusedChannelChange?: (id: string) => void;
+  onSendTestNotification?: () => void;
   hideBannerHeader?: boolean;
   hideChannelDirectoryStrip?: boolean;
   externalSearchText?: string;
@@ -389,7 +414,10 @@ export function SamvadUpdatesChannelsPanel({
   onForwardPost,
   darkMode = false,
   focusedChannelId,
+  focusedPostId,
+  focusedPostNonce = 0,
   onFocusedChannelChange,
+  onSendTestNotification,
   hideBannerHeader = false,
   hideChannelDirectoryStrip = false,
   externalSearchText,
@@ -401,6 +429,7 @@ export function SamvadUpdatesChannelsPanel({
   const { lang, t } = useAppLanguage();
   const [channels, setChannels] = useState<VajraChannel[]>(FALLBACK_CHANNELS);
   const [posts, setPosts] = useState<VajraChannelPost[]>(FALLBACK_POSTS);
+  const [highlightedPostId, setHighlightedPostId] = useState<string | null>(null);
   const [followedLocal, setFollowedLocal] = useState<string[]>(() => {
     if (typeof window === 'undefined') return ['ch-vajrasetu-official'];
     try {
@@ -449,6 +478,19 @@ export function SamvadUpdatesChannelsPanel({
   const videoInputRef = useRef<HTMLInputElement | null>(null);
 
   const loadChannels = useCallback(async () => {
+    let cachedChannels: VajraChannel[] = [];
+    let cachedPosts: VajraChannelPost[] = [];
+    try {
+      const raw = window.localStorage.getItem(VAJRA_CHANNELS_CACHE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { channels?: VajraChannel[]; posts?: VajraChannelPost[] };
+        if (Array.isArray(parsed.channels)) cachedChannels = parsed.channels;
+        if (Array.isArray(parsed.posts)) cachedPosts = parsed.posts;
+      }
+    } catch {
+      // ignore
+    }
+
     try {
       let res = await fetch('/api/channels', { cache: 'no-store' });
       if (res.status === 404) {
@@ -459,16 +501,31 @@ export function SamvadUpdatesChannelsPanel({
           channels?: VajraChannel[];
           posts?: VajraChannelPost[];
         };
-        if (Array.isArray(data.channels) && data.channels.length > 0) {
-          setChannels(data.channels);
+        const serverChannels = Array.isArray(data.channels) ? data.channels : [];
+        const serverPosts = Array.isArray(data.posts) ? data.posts : [];
+
+        const mergedChannelMap = new Map<string, VajraChannel>();
+        for (const ch of serverChannels) mergedChannelMap.set(ch.id, ch);
+        for (const ch of cachedChannels) {
+          if (!mergedChannelMap.has(ch.id)) mergedChannelMap.set(ch.id, ch);
         }
-        if (Array.isArray(data.posts)) {
-          setPosts(data.posts);
+        const mergedChannels = Array.from(mergedChannelMap.values());
+
+        const mergedPostMap = new Map<string, VajraChannelPost>();
+        for (const p of serverPosts) mergedPostMap.set(p.id, p);
+        for (const p of cachedPosts) {
+          if (!mergedPostMap.has(p.id)) mergedPostMap.set(p.id, p);
         }
+        const mergedPosts = Array.from(mergedPostMap.values()).sort(
+          (a, b) => b.createdAtMs - a.createdAtMs
+        );
+
+        if (mergedChannels.length > 0) setChannels(mergedChannels);
+        if (mergedPosts.length > 0) setPosts(mergedPosts);
         try {
           window.localStorage.setItem(
             VAJRA_CHANNELS_CACHE_KEY,
-            JSON.stringify({ channels: data.channels || [], posts: data.posts || [] })
+            JSON.stringify({ channels: mergedChannels, posts: mergedPosts })
           );
         } catch {
           // ignore
@@ -478,20 +535,8 @@ export function SamvadUpdatesChannelsPanel({
     } catch {
       // ignore and fall back to cache
     }
-    try {
-      const raw = window.localStorage.getItem(VAJRA_CHANNELS_CACHE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as { channels?: VajraChannel[]; posts?: VajraChannelPost[] };
-        if (Array.isArray(parsed.channels) && parsed.channels.length > 0) {
-          setChannels(parsed.channels);
-        }
-        if (Array.isArray(parsed.posts) && parsed.posts.length > 0) {
-          setPosts(parsed.posts);
-        }
-      }
-    } catch {
-      // ignore
-    }
+    if (cachedChannels.length > 0) setChannels(cachedChannels);
+    if (cachedPosts.length > 0) setPosts(cachedPosts);
   }, []);
 
   useEffect(() => {
@@ -510,6 +555,27 @@ export function SamvadUpdatesChannelsPanel({
       }
     }
   }, [focusedChannelId]);
+
+  useEffect(() => {
+    if (!focusedPostId) return;
+    void loadChannels();
+    setHighlightedPostId(focusedPostId);
+    const scrollTimer = window.setTimeout(() => {
+      const targetEl = document.querySelector<HTMLElement>(
+        `[data-vajra-post-id="${CSS.escape(focusedPostId)}"]`
+      );
+      if (targetEl) {
+        targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 180);
+    const clearTimer = window.setTimeout(() => {
+      setHighlightedPostId((curr) => (curr === focusedPostId ? null : curr));
+    }, 4500);
+    return () => {
+      window.clearTimeout(scrollTimer);
+      window.clearTimeout(clearTimer);
+    };
+  }, [focusedPostId, focusedPostNonce, posts.length, loadChannels]);
 
   useEffect(() => {
     if (triggerCreateNonce > 0) {
@@ -572,13 +638,21 @@ export function SamvadUpdatesChannelsPanel({
     );
 
     try {
-      const headers = await getRequestAuthHeaders();
-      await fetch(`/api/samvad/channels/${encodeURIComponent(ch.id)}/subscribe`, {
+      const headers = await getRequestAuthHeaders(myUid);
+      let subRes = await fetch(`/api/samvad/channels/${encodeURIComponent(ch.id)}/subscribe`, {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json', ...headers },
         body: JSON.stringify({ deviceId: getDeviceSubKey() }),
       });
+      if (subRes.status === 404) {
+        subRes = await fetch('/api/channels', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json', ...headers },
+          body: JSON.stringify({ action: 'subscribe', channelId: ch.id, deviceId: getDeviceSubKey() }),
+        });
+      }
     } catch {
       // local fallback active
     }
@@ -887,27 +961,68 @@ export function SamvadUpdatesChannelsPanel({
         mediaUrl = draftPhotoUrl;
       }
 
+      const activeChannelObj = channels.find((c) => c.id === draftChannelId);
+      const postPayload = {
+        id: postId,
+        channelId: draftChannelId,
+        authorName: myName,
+        text: clean,
+        mediaType,
+        mediaUrl,
+        originalFileName: draftVideoName || draftPhotoName || undefined,
+        fileSizeBytes: draftVideoFile ? draftVideoSize : undefined,
+        pollQuestion: isPoll ? pollQuestion.trim() : undefined,
+        pollOptions: isPoll
+          ? [pollOpt1.trim(), pollOpt2.trim()]
+              .filter(Boolean)
+              .map((label, i) => ({ id: `opt-${i + 1}`, label, votes: 0 }))
+          : undefined,
+        channelMeta: activeChannelObj
+          ? {
+              id: activeChannelObj.id,
+              handle: activeChannelObj.handle,
+              nameHi: activeChannelObj.nameHi,
+              nameEn: activeChannelObj.nameEn,
+              descHi: activeChannelObj.descHi,
+              descEn: activeChannelObj.descEn,
+              category: activeChannelObj.category,
+              accentColor: activeChannelObj.accentColor,
+              ownerName: activeChannelObj.ownerName,
+            }
+          : undefined,
+      };
+
       const submitPost = async () => {
         const headers = await getRequestAuthHeaders(myUid);
-        return fetch(`/api/samvad/channels/${encodeURIComponent(draftChannelId)}/posts`, {
-          method: 'POST',
-          credentials: 'include',
-          headers: { 'Content-Type': 'application/json', ...headers },
-          body: JSON.stringify({
-            id: postId,
-            text: clean,
-            mediaType,
-            mediaUrl,
-            originalFileName: draftVideoName || draftPhotoName || undefined,
-            fileSizeBytes: draftVideoFile ? draftVideoSize : undefined,
-            pollQuestion: isPoll ? pollQuestion.trim() : undefined,
-            pollOptions: isPoll
-              ? [pollOpt1.trim(), pollOpt2.trim()]
-                  .filter(Boolean)
-                  .map((label, i) => ({ id: `opt-${i + 1}`, label, votes: 0 }))
-              : undefined,
-          }),
-        });
+        let attempt = await fetch(
+          `/api/channels/${encodeURIComponent(draftChannelId)}/posts`,
+          {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json', ...headers },
+            body: JSON.stringify(postPayload),
+          }
+        );
+        if (attempt.status === 404) {
+          attempt = await fetch(
+            `/api/samvad/channels/${encodeURIComponent(draftChannelId)}/posts`,
+            {
+              method: 'POST',
+              credentials: 'include',
+              headers: { 'Content-Type': 'application/json', ...headers },
+              body: JSON.stringify(postPayload),
+            }
+          );
+        }
+        if (attempt.status === 404) {
+          attempt = await fetch('/api/channels', {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json', ...headers },
+            body: JSON.stringify({ action: 'publish_post', ...postPayload }),
+          });
+        }
+        return attempt;
       };
 
       let res = await submitPost();
@@ -918,16 +1033,41 @@ export function SamvadUpdatesChannelsPanel({
         }
       }
 
-      const data = (await res.json().catch(() => ({}))) as {
+      const rawText = await res.text().catch(() => '');
+      let data: {
         ok?: boolean;
         post?: VajraChannelPost;
+        fcmPush?: {
+          topic?: string;
+          title?: string;
+          body?: string;
+          url?: string;
+          channelId?: string;
+          channelHandle?: string;
+          postId?: string;
+          transport?: string;
+        };
         error?: string;
         reason?: string;
-      };
+      } = {};
+      if (rawText) {
+        try {
+          data = JSON.parse(rawText) as typeof data;
+        } catch {
+          // non-JSON response
+        }
+      }
       if (!res.ok || !data.post) {
         setDraftError({
-          banner: data.error || t('पब्लिश नहीं हो पाया', 'Publish Failed'),
-          reason: data.reason || t('कृपया थोड़ी देर बाद प्रयास करें।', 'Please try again.'),
+          banner:
+            data.error ||
+            t(`पब्लिश नहीं हो पाया (HTTP ${res.status})`, `Publish Failed (HTTP ${res.status})`),
+          reason:
+            data.reason ||
+            t(
+              'कृपया लॉगिन स्टेटस जांचें या 2 सेकंड बाद दोबारा Publish Broadcast दबाएं।',
+              'Please check your sign-in status or tap Publish Broadcast again in 2 seconds.'
+            ),
         });
         setIsPublishing(false);
         return;
@@ -943,6 +1083,28 @@ export function SamvadUpdatesChannelsPanel({
       } catch {
         // ignore
       }
+      if (
+        data.fcmPush &&
+        isSystemNotificationPrefEnabled() &&
+        isAppNotificationEnabled('vajrasetu')
+      ) {
+        void sendSystemNotification({
+          title: data.fcmPush.title || 'BVM Fantasy',
+          body: data.fcmPush.body || 'New broadcast published in BVM Fantasy!',
+          tag: `fcm-${data.post!.id}`,
+          source: 'vajrasetu',
+          actionType: 'broadcast',
+          channelLabel: data.fcmPush.channelHandle || '@bvmfantasy',
+          mediaPreview: data.post!.mediaUrl,
+          mediaKind: data.post!.mediaType,
+          url: data.fcmPush.url || `/?tab=vajrasetu&channelId=${encodeURIComponent(data.post!.channelId)}&postId=${encodeURIComponent(data.post!.id)}`,
+        });
+      }
+      setSelectedChannelId(draftChannelId);
+      onFocusedChannelChange?.(draftChannelId);
+      setSelectedCategoryFilter('all');
+      setFilterFollowingOnly(false);
+      setSearchText('');
       setDraftText('');
       setDraftPhotoUrl('');
       setDraftPhotoName('');
@@ -956,7 +1118,14 @@ export function SamvadUpdatesChannelsPanel({
       setPollOpt1('');
       setPollOpt2('');
       setComposerOpen(false);
-      onToast(t('वज्रसेतु चैनल ब्रॉडकास्ट लाइव हो गया!', 'VajraSetu Broadcast is now live!'));
+      onToast(
+        data.fcmPush
+          ? t(
+              'BVM Fantasy ब्रॉडकास्ट लाइव! तीनों ऐप्स (DarshanDhana, Samvad, VajraSetu) पर FCM नोटिफिकेशन भेजा गया।',
+              'BVM Fantasy Broadcast live! FCM push sent across DarshanDhana, Samvad & VajraSetu.'
+            )
+          : t('वज्रसेतु चैनल ब्रॉडकास्ट लाइव हो गया!', 'VajraSetu Broadcast is now live!')
+      );
     } catch {
       onToast(t('ब्रॉडकास्ट पब्लिश करने में त्रुटि।', 'Failed to publish broadcast.'));
     } finally {
@@ -980,13 +1149,21 @@ export function SamvadUpdatesChannelsPanel({
       )
     );
     try {
-      const headers = await getRequestAuthHeaders();
-      await fetch(`/api/samvad/channels/posts/${encodeURIComponent(postId)}/react`, {
+      const headers = await getRequestAuthHeaders(myUid);
+      let reactRes = await fetch(`/api/samvad/channels/posts/${encodeURIComponent(postId)}/react`, {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json', ...headers },
         body: JSON.stringify({ reaction: key }),
       });
+      if (reactRes.status === 404) {
+        reactRes = await fetch('/api/channels', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json', ...headers },
+          body: JSON.stringify({ action: 'react', postId, reaction: key }),
+        });
+      }
     } catch {
       // ignore
     }
@@ -1000,13 +1177,21 @@ export function SamvadUpdatesChannelsPanel({
     const text = (commentDrafts[postId] || '').trim();
     if (!text) return;
     try {
-      const headers = await getRequestAuthHeaders();
-      const res = await fetch(`/api/samvad/channels/posts/${encodeURIComponent(postId)}/comment`, {
+      const headers = await getRequestAuthHeaders(myUid);
+      let res = await fetch(`/api/samvad/channels/posts/${encodeURIComponent(postId)}/comment`, {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json', ...headers },
         body: JSON.stringify({ text }),
       });
+      if (res.status === 404) {
+        res = await fetch('/api/channels', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json', ...headers },
+          body: JSON.stringify({ action: 'comment', postId, text, authorName: myName }),
+        });
+      }
       const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
         post?: VajraChannelPost;
@@ -1031,7 +1216,7 @@ export function SamvadUpdatesChannelsPanel({
   const handleModeratePost = async (postId: string, status: 'approved' | 'rejected') => {
     setPosts((prev) => prev.map((p) => (p.id === postId ? { ...p, status } : p)));
     try {
-      const headers = await getRequestAuthHeaders();
+      const headers = await getRequestAuthHeaders(myUid);
       if (ownerApiToken) headers['X-Owner-Token'] = ownerApiToken;
       const res = await fetch(`/api/samvad/channels/posts/${encodeURIComponent(postId)}/moderate`, {
         method: 'PATCH',
@@ -1052,16 +1237,33 @@ export function SamvadUpdatesChannelsPanel({
   };
 
   const handleDeletePost = async (postId: string) => {
-    setPosts((prev) => prev.filter((p) => p.id !== postId));
+    const nextPosts = posts.filter((p) => p.id !== postId);
+    setPosts(nextPosts);
+    try {
+      window.localStorage.setItem(
+        VAJRA_CHANNELS_CACHE_KEY,
+        JSON.stringify({ channels, posts: nextPosts })
+      );
+    } catch {
+      // ignore
+    }
     setConfirmDeleteId(null);
     try {
-      const headers = await getRequestAuthHeaders();
+      const headers = await getRequestAuthHeaders(myUid);
       if (ownerApiToken) headers['X-Owner-Token'] = ownerApiToken;
-      await fetch(`/api/samvad/channels/posts/${encodeURIComponent(postId)}`, {
+      const delRes = await fetch(`/api/samvad/channels/posts/${encodeURIComponent(postId)}`, {
         method: 'DELETE',
         credentials: 'include',
         headers,
       });
+      if (delRes.status === 404) {
+        await fetch('/api/channels', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json', ...headers },
+          body: JSON.stringify({ action: 'delete_post', postId }),
+        });
+      }
     } catch {
       // ignore
     }
@@ -1193,6 +1395,17 @@ export function SamvadUpdatesChannelsPanel({
               <Plus className="w-4 h-4 shrink-0" />
               <span>{t('ब्रॉडकास्ट डालें', 'New Broadcast')}</span>
             </button>
+
+            {onSendTestNotification && (
+              <button
+                type="button"
+                onClick={onSendTestNotification}
+                className="min-h-[42px] px-3.5 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-white text-xs font-extrabold flex items-center gap-1.5 whitespace-nowrap cursor-pointer shadow-sm"
+              >
+                <BellRing className="w-4 h-4 shrink-0" />
+                <span>{t('टेस्ट नोटिफिकेशन भेजें', 'Send Test Notification')}</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -1811,7 +2024,12 @@ export function SamvadUpdatesChannelsPanel({
             return (
               <article
                 key={post.id}
-                className={`rounded-3xl border p-4 sm:p-5 shadow-sm space-y-3 ${cardSurface}`}
+                data-vajra-post-id={post.id}
+                className={`rounded-3xl border p-4 sm:p-5 shadow-sm space-y-3 transition-all ${cardSurface} ${
+                  highlightedPostId === post.id
+                    ? 'ring-2 ring-amber-400 shadow-xl shadow-amber-500/20'
+                    : ''
+                }`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2.5 min-w-0">
