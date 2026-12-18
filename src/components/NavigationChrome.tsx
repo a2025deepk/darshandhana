@@ -16,9 +16,11 @@ import {
   Music,
   Newspaper,
   Plus,
+  Settings,
   ShoppingBag,
   Sparkles,
   User,
+  Users,
 } from 'lucide-react';
 import darshanDualAppLogo from '../assets/images/darshan_dual_app_logo_1797351566415.jpg';
 import vajraSetuLogo from '../assets/images/vajrasetu_app_logo_1797525305658.jpg';
@@ -86,7 +88,10 @@ const VAJRA_NAV_ITEMS: Array<{
 }> = [
   { id: 'home', hiLabel: '1 · दर्शनधना', enLabel: '1 · Darshan', icon: Home },
   { id: 'samvad', hiLabel: '2 · संवाद', enLabel: '2 · Samvad', icon: MessageCircleHeart },
-  { id: 'channels', hiLabel: '3 · चैनल्स', enLabel: '3 · Channels', icon: Megaphone },
+  { id: 'channels', hiLabel: '3 · चैट्स / चैनल्स', enLabel: '3 · Chats', icon: Megaphone },
+  { id: 'contacts', hiLabel: 'कॉन्टैक्ट्स', enLabel: 'Contacts', icon: Users },
+  { id: 'settings', hiLabel: 'सेटिंग्स', enLabel: 'Settings', icon: Settings },
+  { id: 'profile', hiLabel: 'प्रोफ़ाइल', enLabel: 'Profile', icon: User },
   { id: 'vault', hiLabel: 'मीडिया वॉल्ट', enLabel: 'Media Vault', icon: Film },
   { id: 'cloud', hiLabel: 'वज्र क्लाउड', enLabel: 'Vajra Cloud', icon: BookmarkCheck },
   { id: 'notifications', hiLabel: 'अलर्ट्स', enLabel: 'Alerts', icon: Bell },

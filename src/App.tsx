@@ -27,6 +27,7 @@ import {
 import {
   CompletedAuthRecord,
   MandatoryAuthGateModal,
+  saveKnownMemberHint,
 } from './components/MandatoryAuthGateModal';
 import { WallpapersView } from './components/WallpapersView';
 import { OwnerPanel } from './components/OwnerPanel';
@@ -352,8 +353,8 @@ export default function App() {
   const lastRootBackPressRef = useRef<number>(0);
 
   useEffect(() => {
-    const fadeTimer = window.setTimeout(() => setSplashPhase('fading'), 760);
-    const doneTimer = window.setTimeout(() => setSplashPhase('done'), 1120);
+    const fadeTimer = window.setTimeout(() => setSplashPhase('fading'), 520);
+    const doneTimer = window.setTimeout(() => setSplashPhase('done'), 820);
     return () => {
       window.clearTimeout(fadeTimer);
       window.clearTimeout(doneTimer);
@@ -1293,6 +1294,9 @@ export default function App() {
   // 1. Auth Readiness, Server Session Recovery & Firestore Reachability Gate
   useEffect(() => {
     let active = true;
+    const authSafetyTimer = window.setTimeout(() => {
+      if (active) setAuthReady(true);
+    }, 900);
     void firestoreReadyPromise.then((reachable) => {
       if (active) setFirestoreOnline(reachable);
     });
@@ -1309,6 +1313,7 @@ export default function App() {
       };
       setCompletedAuth(record);
       saveCompletedAuthRecord(record);
+      saveKnownMemberHint(record);
       void syncCompletedAuthToServer(record);
     });
     void fetch('/api/accounts/session', { credentials: 'include' })
@@ -1317,6 +1322,7 @@ export default function App() {
         if (!active || !data?.account) return;
         setCompletedAuth((prev) => prev || data.account || null);
         saveCompletedAuthRecord(data.account);
+        saveKnownMemberHint(data.account);
       })
       .catch(() => {
         // ignore network hiccup
@@ -1336,6 +1342,7 @@ export default function App() {
         };
         setCompletedAuth(record);
         saveCompletedAuthRecord(record);
+        saveKnownMemberHint(record);
         void syncCompletedAuthToServer(record);
       }
       if (!user) {
@@ -1344,6 +1351,7 @@ export default function App() {
     });
     return () => {
       active = false;
+      window.clearTimeout(authSafetyTimer);
       unsubscribe();
     };
   }, []);
@@ -2024,10 +2032,12 @@ export default function App() {
   const handleCompleteGateSignup = useCallback(async (record: CompletedAuthRecord) => {
     setCompletedAuth(record);
     saveCompletedAuthRecord(record);
+    saveKnownMemberHint(record);
     const serverSaved = await syncCompletedAuthToServer(record);
     if (serverSaved && serverSaved.uid) {
       setCompletedAuth(serverSaved);
       saveCompletedAuthRecord(serverSaved);
+      saveKnownMemberHint(serverSaved);
     }
   }, []);
 
@@ -3804,9 +3814,16 @@ export default function App() {
             activeSection={vajraSection}
             onSectionChange={setVajraSection}
             onSignIn={handleSignIn}
+            onSignOut={() => void handleSignOut()}
             onSwitchToDarshanDhana={() => handleSelectTab('home')}
             onSwitchToSamvad={() => handleSelectTab('samvad')}
             onForwardBroadcastToSamvad={handleForwardBroadcastToSamvad}
+            onOpenNotifications={() => handleSelectTab('notifications')}
+            onOpenGuide={() => handleSelectTab('guide')}
+            onOpenRoyalCards={() => {
+              setSamvadSection('cards');
+              handleSelectTab('samvad');
+            }}
             onToast={showToast}
           />
         ) : activeTab === 'notifications' ? (

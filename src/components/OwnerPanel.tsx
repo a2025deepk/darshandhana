@@ -39,6 +39,7 @@ import {
   CreatorChannel,
   GiveawayRecord,
   ModerationStatus,
+  TelemetryAccountSummary,
   VideoItem,
 } from '../types';
 import { AdminChannelUpdatesModerationCard } from './ChannelUpdatesSection';
@@ -108,6 +109,8 @@ export function OwnerPanel({
 
   const [telemetrySessions, setTelemetrySessions] = useState<AppTelemetrySession[]>([]);
   const [telemetryActivities, setTelemetryActivities] = useState<AppActivityEvent[]>([]);
+  const [registeredAccounts, setRegisteredAccounts] = useState<TelemetryAccountSummary[]>([]);
+  const [registeredAccountsCount, setRegisteredAccountsCount] = useState<number>(0);
   const [vajraChannels, setVajraChannels] = useState<VajraChannel[]>([]);
   const [vajraPosts, setVajraPosts] = useState<VajraChannelPost[]>([]);
   const [telemetryLoading, setTelemetryLoading] = useState(false);
@@ -140,11 +143,15 @@ export function OwnerPanel({
         return;
       }
       const data = (await res.json()) as {
+        accountsCount?: number;
+        accounts?: TelemetryAccountSummary[];
         sessions?: AppTelemetrySession[];
         activities?: AppActivityEvent[];
         vajraChannels?: VajraChannel[];
         vajraPosts?: VajraChannelPost[];
       };
+      if (typeof data.accountsCount === 'number') setRegisteredAccountsCount(data.accountsCount);
+      if (Array.isArray(data.accounts)) setRegisteredAccounts(data.accounts);
       if (Array.isArray(data.sessions)) setTelemetrySessions(data.sessions);
       if (Array.isArray(data.activities)) setTelemetryActivities(data.activities);
       if (Array.isArray(data.vajraChannels)) setVajraChannels(data.vajraChannels);
@@ -436,6 +443,70 @@ export function OwnerPanel({
             </span>
           </button>
         </div>
+      </section>
+
+      {/* ==================== MASTER ALL-OPENERS & REGISTERED ACCOUNTS RECORD ==================== */}
+      <section className="rounded-3xl bg-[#FFFDFB] border border-[#FECDD3] p-4 sm:p-5 shadow-sm space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="text-xs font-extrabold text-[#BE123C] flex items-center gap-1.5">
+              <Users className="w-4 h-4" />
+              <span>
+                Sabhi App-Open &amp; Sign-Up / Direct Sign-In Records ({registeredAccountsCount || registeredAccounts.length} Accounts · {telemetrySessions.length} Total Opens)
+              </span>
+            </div>
+            <p className="text-[11px] text-[#7A1B35]">
+              Jo bhi banda app kholta hai ya login/signup karta hai, uska Name, Email/Mobile, UID aur Date-Time yahan hamesha save rehta hai.
+            </p>
+          </div>
+          <span className="px-2.5 py-1 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] font-extrabold text-emerald-800">
+            Active Now: {telemetrySessions.filter((s) => s.isOnline).length}
+          </span>
+        </div>
+
+        {registeredAccounts.length > 0 && (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-64 overflow-y-auto pr-1">
+            {registeredAccounts
+              .filter((acc) => {
+                const q = search.trim().toLowerCase();
+                if (!q) return true;
+                return (
+                  acc.name.toLowerCase().includes(q) ||
+                  acc.email.toLowerCase().includes(q) ||
+                  acc.uid.toLowerCase().includes(q) ||
+                  (acc.phone || '').toLowerCase().includes(q)
+                );
+              })
+              .map((acc) => (
+                <div
+                  key={acc.uid}
+                  className="rounded-2xl bg-[#FFF5F7] border border-[#FECDD3] p-3 text-xs space-y-1"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-display font-extrabold text-[#4C0519] truncate">
+                      {acc.name}
+                    </span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded-md text-[10px] font-extrabold uppercase ${
+                        acc.role === 'owner'
+                          ? 'bg-emerald-700 text-white'
+                          : 'bg-[#4C0519] text-[#F5D37A]'
+                      }`}
+                    >
+                      {acc.role}
+                    </span>
+                  </div>
+                  <div className="font-mono text-[11px] font-bold text-[#BE123C] truncate">
+                    {acc.email}
+                    {acc.phone ? ` · ${acc.phone}` : ''}
+                  </div>
+                  <div className="text-[10px] font-mono text-[#7A1B35] truncate">
+                    {acc.method === 'google' ? 'Google' : 'Direct/SignUp'} · {acc.loginDateTime || 'Saved'}
+                  </div>
+                </div>
+              ))}
+          </div>
+        )}
       </section>
 
       {/* ==================== PANEL 2: DARSHAN SAMVAD SECTION PANEL ==================== */}

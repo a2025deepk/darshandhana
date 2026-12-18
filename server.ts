@@ -5655,6 +5655,114 @@ async function startServer() {
     res.json({ account: matched });
   });
 
+  app.post('/api/accounts/lookup', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const rawContact = String(req.body?.contact || '').trim().toLowerCase().slice(0, 120);
+    if (!rawContact) {
+      res.json({ exists: false });
+      return;
+    }
+    const digits = rawContact.replace(/\D/g, '');
+    const accounts = readStoredAppAccounts();
+    const matched = accounts.find(
+      (a) =>
+        a.email.toLowerCase() === rawContact ||
+        (digits.length >= 10 && (a.phone || '').replace(/\D/g, '') === digits)
+    );
+    if (!matched) {
+      const isOwnerMail = rawContact === OWNER_ADMIN_EMAIL.toLowerCase();
+      res.json({ exists: isOwnerMail, role: isOwnerMail ? 'owner' : 'public' });
+      return;
+    }
+    const firstWord = (matched.name || 'Member').trim().split(/\s+/)[0] || 'Member';
+    const maskedName =
+      firstWord.length <= 2 ? `${firstWord[0]}*` : `${firstWord.slice(0, 2)}${'*'.repeat(Math.min(4, firstWord.length - 2))}`;
+    res.json({
+      exists: true,
+      role: matched.role,
+      method: matched.method,
+      maskedName,
+    });
+  });
+
+  app.post('/api/accounts/direct-signin', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const rawContact = String(req.body?.contact || '').trim().toLowerCase().slice(0, 120);
+    const rawUid = String(req.body?.uid || '').trim().slice(0, 90);
+    if (!rawContact && !rawUid) {
+      res.status(400).json({ exists: false, error: 'Email, mobile number, or account ID required.' });
+      return;
+    }
+    const digits = rawContact.replace(/\D/g, '');
+    const accounts = readStoredAppAccounts();
+    const existing = accounts.find(
+      (a) =>
+        (rawUid && a.uid === rawUid) ||
+        (rawContact && a.email.toLowerCase() === rawContact) ||
+        (digits.length >= 10 && (a.phone || '').replace(/\D/g, '') === digits)
+    );
+
+    if (!existing) {
+      res.status(404).json({
+        exists: false,
+        error: 'Account not found yet — please complete 1-time Sign Up.',
+      });
+      return;
+    }
+
+    if (
+      existing.role === 'owner' ||
+      existing.email.toLowerCase() === OWNER_ADMIN_EMAIL.toLowerCase()
+    ) {
+      res.status(403).json({
+        exists: true,
+        requiresOwnerVerification: true,
+        error: 'Owner account requires Google Sign-In or Owner Lock PIN.',
+      });
+      return;
+    }
+
+    const nowMs = Date.now();
+    const loginDateTime = formatLoginDateTimeLabel(nowMs);
+    const updated: StoredAppAccount = {
+      ...existing,
+      completedAtMs: nowMs,
+      loginDateTime,
+    };
+
+    const nextAccounts = [
+      updated,
+      ...accounts.filter((a) => a.uid !== updated.uid),
+    ];
+    writeStoredAppAccounts(nextAccounts);
+
+    const isSecureReq =
+      req.secure ||
+      String(req.headers['x-forwarded-proto'] || '').includes('https');
+    const cookieParts = [
+      `dd_account_uid=${encodeURIComponent(updated.uid)}`,
+      'Path=/',
+      'Max-Age=31536000',
+      isSecureReq ? 'SameSite=None' : 'SameSite=Lax',
+      ...(isSecureReq ? ['Secure'] : []),
+    ];
+    res.setHeader('Set-Cookie', cookieParts.join('; '));
+    try {
+      const act = recordTelemetryActivity({
+        app: 'darshandhana',
+        uid: updated.uid,
+        userName: updated.name,
+        userEmail: updated.email,
+        actionType: 'direct_signin',
+        summary: `Direct Sign In (Existing Account) at ${loginDateTime}`,
+      });
+      broadcastSamvadEvent({ type: 'activity', activity: sanitizeActivityForPublicWs(act) });
+    } catch {
+      // ignore
+    }
+    res.json({ exists: true, account: updated });
+  });
+
   app.post('/api/accounts/register', (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const body = (req.body || {}) as Partial<StoredAppAccount>;
@@ -5740,14 +5848,14 @@ async function startServer() {
         uid: record.uid,
         userName: record.name,
         userEmail: record.email,
-        actionType: existing ? 'login' : 'signup',
-        summary: `${existing ? 'Logged in' : 'Signed up'} via ${record.method === 'google' ? 'Google' : 'App Account'} (${record.role}) at ${loginDateTime}`,
+        actionType: existing ? 'direct_signin' : 'signup',
+        summary: `${existing ? 'Direct Sign In' : 'New Sign Up'} via ${record.method === 'google' ? 'Google' : 'App Account'} (${record.role}) at ${loginDateTime}`,
       });
       broadcastSamvadEvent({ type: 'activity', activity: sanitizeActivityForPublicWs(act) });
     } catch {
       // ignore
     }
-    res.json({ account: record });
+    res.json({ account: record, wasExisting: Boolean(existing) });
   });
 
   app.post('/api/accounts/logout', (_req: Request, res: Response) => {

@@ -8,7 +8,6 @@ import {
   Forward,
   Heart,
   Image as ImageIcon,
-  LogIn,
   Megaphone,
   MessageCircle,
   Pin,
@@ -307,6 +306,16 @@ interface SamvadUpdatesChannelsPanelProps {
   onSignIn: () => void;
   onToast: (msg: string) => void;
   onForwardPost?: (payload: ForwardBroadcastPayload) => void;
+  darkMode?: boolean;
+  focusedChannelId?: string | null;
+  onFocusedChannelChange?: (id: string) => void;
+  hideBannerHeader?: boolean;
+  hideChannelDirectoryStrip?: boolean;
+  externalSearchText?: string;
+  externalFollowingOnly?: boolean;
+  triggerCreateNonce?: number;
+  triggerComposerNonce?: number;
+  onDataSync?: (channels: VajraChannel[], posts: VajraChannelPost[]) => void;
 }
 
 export function SamvadUpdatesChannelsPanel({
@@ -319,6 +328,16 @@ export function SamvadUpdatesChannelsPanel({
   onSignIn,
   onToast,
   onForwardPost,
+  darkMode = false,
+  focusedChannelId,
+  onFocusedChannelChange,
+  hideBannerHeader = false,
+  hideChannelDirectoryStrip = false,
+  externalSearchText,
+  externalFollowingOnly,
+  triggerCreateNonce = 0,
+  triggerComposerNonce = 0,
+  onDataSync,
 }: SamvadUpdatesChannelsPanelProps) {
   const { lang, t } = useAppLanguage();
   const [channels, setChannels] = useState<VajraChannel[]>(FALLBACK_CHANNELS);
@@ -334,7 +353,7 @@ export function SamvadUpdatesChannelsPanel({
     }
   });
 
-  const [selectedChannelId, setSelectedChannelId] = useState<string>('all');
+  const [selectedChannelId, setSelectedChannelId] = useState<string>(focusedChannelId || 'all');
   const [filterFollowingOnly, setFilterFollowingOnly] = useState(false);
   const [searchText, setSearchText] = useState('');
 
@@ -415,6 +434,40 @@ export function SamvadUpdatesChannelsPanel({
   useEffect(() => {
     void loadChannels();
   }, [loadChannels]);
+
+  useEffect(() => {
+    onDataSync?.(channels, posts);
+  }, [channels, posts, onDataSync]);
+
+  useEffect(() => {
+    if (focusedChannelId !== undefined && focusedChannelId !== null) {
+      setSelectedChannelId(focusedChannelId);
+      if (focusedChannelId !== 'all') {
+        setDraftChannelId(focusedChannelId);
+      }
+    }
+  }, [focusedChannelId]);
+
+  useEffect(() => {
+    if (triggerCreateNonce > 0) {
+      if (!isVerifiedMember) {
+        onSignIn();
+        return;
+      }
+      setCreateOpen(true);
+    }
+  }, [triggerCreateNonce, isVerifiedMember, onSignIn]);
+
+  useEffect(() => {
+    if (triggerComposerNonce > 0) {
+      if (isBannedUser) return;
+      if (!isVerifiedMember) {
+        onSignIn();
+        return;
+      }
+      setComposerOpen(true);
+    }
+  }, [triggerComposerNonce, isVerifiedMember, isBannedUser, onSignIn]);
 
   useEffect(() => {
     if (!channels.some((c) => c.id === draftChannelId) && channels[0]) {
@@ -848,13 +901,17 @@ export function SamvadUpdatesChannelsPanel({
 
   const getChannel = (id: string) => channels.find((c) => c.id === id) || channels[0];
 
+  const effectiveSearch = externalSearchText !== undefined ? externalSearchText : searchText;
+  const effectiveFollowing =
+    externalFollowingOnly !== undefined ? externalFollowingOnly : filterFollowingOnly;
+
   const visiblePosts = useMemo(() => {
-    const q = searchText.trim().toLowerCase();
+    const q = effectiveSearch.trim().toLowerCase();
     return posts
       .filter((p) => {
         if (selectedChannelId !== 'all' && p.channelId !== selectedChannelId) return false;
         const ch = channels.find((c) => c.id === p.channelId);
-        if (filterFollowingOnly && ch && !isSubscribed(ch)) return false;
+        if (effectiveFollowing && ch && !isSubscribed(ch)) return false;
         if (!q) return true;
         const chName = (lang === 'hi' ? ch?.nameHi : ch?.nameEn) || '';
         const txt = lang === 'hi' ? p.textHi : p.textEn;
@@ -869,11 +926,19 @@ export function SamvadUpdatesChannelsPanel({
         if (!a.pinned && b.pinned) return 1;
         return b.createdAtMs - a.createdAtMs;
       });
-  }, [posts, selectedChannelId, filterFollowingOnly, searchText, channels, isSubscribed, lang]);
+  }, [posts, selectedChannelId, effectiveFollowing, effectiveSearch, channels, isSubscribed, lang]);
+
+  const cardSurface = darkMode
+    ? 'bg-[#172230] border-white/10 text-slate-100'
+    : 'bg-white border-[#FECDD3] text-[#4C0519]';
+  const inputSurface = darkMode
+    ? 'bg-[#0F1722] border-white/15 text-white placeholder:text-slate-400'
+    : 'bg-[#FFF5F7] border-[#FDA4AF] text-[#4C0519]';
 
   return (
     <div className="space-y-4">
       {/* VajraSetu Channels Command Header */}
+      {!hideBannerHeader && (
       <div className="rounded-3xl bg-gradient-to-br from-[#23030D] via-[#4C0519] to-[#064E3B] text-white p-4 sm:p-6 shadow-md border border-[#D4A13E]/35 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -946,6 +1011,7 @@ export function SamvadUpdatesChannelsPanel({
               type="button"
               onClick={() => {
                 setSelectedChannelId('all');
+                onFocusedChannelChange?.('all');
                 setFilterFollowingOnly(false);
               }}
               className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-extrabold whitespace-nowrap cursor-pointer ${
@@ -960,6 +1026,7 @@ export function SamvadUpdatesChannelsPanel({
               type="button"
               onClick={() => {
                 setSelectedChannelId('all');
+                onFocusedChannelChange?.('all');
                 setFilterFollowingOnly(true);
               }}
               className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-extrabold whitespace-nowrap cursor-pointer ${
@@ -973,16 +1040,17 @@ export function SamvadUpdatesChannelsPanel({
           </div>
         </div>
       </div>
+      )}
 
       {/* Create Broadcast Channel Drawer */}
       {createOpen && isVerifiedMember && (
         <form
           onSubmit={(e) => void handleCreateChannel(e)}
-          className="rounded-3xl bg-white border border-[#FDA4AF] p-4 sm:p-5 shadow-sm space-y-3"
+          className={`rounded-3xl border p-4 sm:p-5 shadow-sm space-y-3 ${cardSurface}`}
         >
           <div className="flex items-center justify-between gap-2">
-            <h4 className="font-display text-sm sm:text-base font-extrabold text-[#4C0519] flex items-center gap-1.5">
-              <Zap className="w-4 h-4 text-amber-600" />
+            <h4 className={`font-display text-sm sm:text-base font-extrabold flex items-center gap-1.5 ${darkMode ? 'text-sky-300' : 'text-[#4C0519]'}`}>
+              <Zap className="w-4 h-4 text-amber-500" />
               <span>{t('नया वज्रसेतु ब्रॉडकास्ट चैनल बनाएं', 'Launch Your Own VajraSetu Broadcast Channel')}</span>
             </h4>
             <button
@@ -1002,7 +1070,7 @@ export function SamvadUpdatesChannelsPanel({
               onChange={(e) => setNewChName(e.target.value)}
               placeholder={t('चैनल का नाम * (जैसे: रांची न्यूज़)', 'Channel Name * (e.g. Ranchi News)')}
               maxLength={60}
-              className="h-11 px-3 rounded-xl bg-[#FFF5F7] border border-[#FDA4AF] text-xs sm:text-sm text-[#4C0519]"
+              className={`h-11 px-3 rounded-xl border text-xs sm:text-sm ${inputSurface}`}
             />
             <input
               type="text"
@@ -1010,12 +1078,12 @@ export function SamvadUpdatesChannelsPanel({
               onChange={(e) => setNewChHandle(e.target.value)}
               placeholder={t('@हैंडल (जैसे: RanchiPulse)', '@handle (e.g. RanchiPulse)')}
               maxLength={28}
-              className="h-11 px-3 rounded-xl bg-[#FFF5F7] border border-[#FDA4AF] text-xs sm:text-sm font-mono-num text-[#4C0519]"
+              className={`h-11 px-3 rounded-xl border text-xs sm:text-sm font-mono-num ${inputSurface}`}
             />
             <select
               value={newChCategory}
               onChange={(e) => setNewChCategory(e.target.value)}
-              className="h-11 px-3 rounded-xl bg-[#FFF5F7] border border-[#FDA4AF] text-xs sm:text-sm font-bold text-[#4C0519]"
+              className={`h-11 px-3 rounded-xl border text-xs sm:text-sm font-bold ${inputSurface}`}
             >
               <option value="Community">Community</option>
               <option value="News">News & Updates</option>
@@ -1031,12 +1099,12 @@ export function SamvadUpdatesChannelsPanel({
             onChange={(e) => setNewChDesc(e.target.value)}
             placeholder={t('चैनल के बारे में लिखें (100% ओरिजिनल)...', 'Channel description (100% original)...')}
             maxLength={240}
-            className="w-full h-11 px-3 rounded-xl bg-[#FFF5F7] border border-[#FECDD3] text-xs sm:text-sm text-[#4C0519]"
+            className={`w-full h-11 px-3 rounded-xl border text-xs sm:text-sm ${inputSurface}`}
           />
 
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
-              <span className="text-xs font-bold text-[#881337]">{t('रंग:', 'Crest:')}</span>
+              <span className={`text-xs font-bold ${darkMode ? 'text-slate-300' : 'text-[#881337]'}`}>{t('रंग:', 'Crest:')}</span>
               {['#9F1239', '#065F46', '#B45309', '#5B21B6', '#1D4ED8'].map((col) => (
                 <button
                   key={col}
@@ -1044,7 +1112,7 @@ export function SamvadUpdatesChannelsPanel({
                   onClick={() => setNewChColor(col)}
                   style={{ backgroundColor: col }}
                   className={`w-7 h-7 rounded-full cursor-pointer ${
-                    newChColor === col ? 'ring-2 ring-offset-2 ring-[#4C0519]' : 'opacity-80'
+                    newChColor === col ? 'ring-2 ring-offset-2 ring-sky-400' : 'opacity-80'
                   }`}
                 />
               ))}
@@ -1053,7 +1121,7 @@ export function SamvadUpdatesChannelsPanel({
             <button
               type="submit"
               disabled={isCreatingCh}
-              className="min-h-[44px] px-5 py-2 rounded-xl bg-[#4C0519] hover:bg-[#881337] disabled:opacity-50 text-white text-xs font-extrabold cursor-pointer"
+              className="min-h-[44px] px-5 py-2 rounded-xl bg-sky-500 hover:bg-sky-600 disabled:opacity-50 text-white text-xs font-extrabold cursor-pointer"
             >
               {isCreatingCh
                 ? t('बनाया जा रहा है...', 'Creating...')
@@ -1070,6 +1138,7 @@ export function SamvadUpdatesChannelsPanel({
       )}
 
       {/* Channel Directory Horizontal Strip */}
+      {!hideChannelDirectoryStrip && (
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         {channels.map((ch) => {
           const subscribed = isSubscribed(ch);
@@ -1082,15 +1151,17 @@ export function SamvadUpdatesChannelsPanel({
           return (
             <div
               key={ch.id}
-              className={`rounded-2xl border p-3.5 flex flex-col justify-between gap-2.5 transition-colors bg-white ${
-                active ? 'border-[#E11D48] ring-2 ring-[#FFE4E8]' : 'border-[#FECDD3]'
+              className={`rounded-2xl border p-3.5 flex flex-col justify-between gap-2.5 transition-colors ${cardSurface} ${
+                active ? (darkMode ? 'border-sky-400 ring-2 ring-sky-500/30' : 'border-[#E11D48] ring-2 ring-[#FFE4E8]') : ''
               }`}
             >
               <button
                 type="button"
                 onClick={() => {
                   setFilterFollowingOnly(false);
-                  setSelectedChannelId(active ? 'all' : ch.id);
+                  const nextId = active ? 'all' : ch.id;
+                  setSelectedChannelId(nextId);
+                  onFocusedChannelChange?.(nextId);
                 }}
                 className="text-left space-y-1.5 cursor-pointer"
               >
@@ -1102,16 +1173,16 @@ export function SamvadUpdatesChannelsPanel({
                     {(lang === 'hi' ? ch.nameHi : ch.nameEn).slice(0, 2).toUpperCase()}
                   </span>
                   <div className="min-w-0">
-                    <p className="text-xs font-extrabold text-[#4C0519] truncate flex items-center gap-1">
+                    <p className={`text-xs font-extrabold truncate flex items-center gap-1 ${darkMode ? 'text-white' : 'text-[#4C0519]'}`}>
                       <span className="truncate">{lang === 'hi' ? ch.nameHi : ch.nameEn}</span>
-                      {ch.verified && <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />}
+                      {ch.verified && <ShieldCheck className="w-3.5 h-3.5 text-sky-400 shrink-0" />}
                     </p>
-                    <p className="text-[11px] font-mono-num text-[#881337] truncate">
+                    <p className={`text-[11px] font-mono-num truncate ${darkMode ? 'text-slate-400' : 'text-[#881337]'}`}>
                       {ch.handle} · {subCount.toLocaleString('en-IN')} {t('सदस्य', 'subs')}
                     </p>
                   </div>
                 </div>
-                <p className="text-[11px] text-[#6B122B] line-clamp-2 leading-snug">
+                <p className={`text-[11px] line-clamp-2 leading-snug ${darkMode ? 'text-slate-300' : 'text-[#6B122B]'}`}>
                   {lang === 'hi' ? ch.descHi : ch.descEn}
                 </p>
               </button>
@@ -1121,8 +1192,12 @@ export function SamvadUpdatesChannelsPanel({
                 onClick={() => void toggleSubscribe(ch)}
                 className={`w-full min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                   subscribed
-                    ? 'bg-emerald-50 border border-emerald-300 text-emerald-800 hover:bg-emerald-100'
-                    : 'bg-[#4C0519] hover:bg-[#6E0B26] text-white'
+                    ? darkMode
+                      ? 'bg-emerald-500/20 border border-emerald-500/35 text-emerald-300'
+                      : 'bg-emerald-50 border border-emerald-300 text-emerald-800 hover:bg-emerald-100'
+                    : darkMode
+                      ? 'bg-sky-500 hover:bg-sky-600 text-white'
+                      : 'bg-[#4C0519] hover:bg-[#6E0B26] text-white'
                 }`}
               >
                 {subscribed ? (
@@ -1141,34 +1216,35 @@ export function SamvadUpdatesChannelsPanel({
           );
         })}
       </div>
+      )}
 
       {/* Broadcast Composer (Supports Video, Photo, Text & Poll) */}
       {composerOpen && isVerifiedMember && !isBannedUser && (
         <form
           onSubmit={(e) => void handlePublishPost(e)}
-          className="rounded-3xl bg-white border border-[#FDA4AF] p-4 sm:p-5 shadow-sm space-y-3"
+          className={`rounded-3xl border p-4 sm:p-5 shadow-sm space-y-3 ${cardSurface}`}
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs sm:text-sm font-extrabold text-[#4C0519]">
+            <span className={`text-xs sm:text-sm font-extrabold ${darkMode ? 'text-sky-300' : 'text-[#4C0519]'}`}>
               {t('नया चैनल ब्रॉडकास्ट पब्लिश करें (वीडियो / फोटो / टेक्स्ट / पोल)', 'Publish Channel Broadcast (Video / Photo / Text / Poll)')}
             </span>
             <button
               type="button"
               onClick={() => setComposerOpen(false)}
-              className="w-8 h-8 rounded-lg bg-[#FFE4E8] text-[#881337] flex items-center justify-center cursor-pointer"
+              className={`w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer ${darkMode ? 'bg-white/10 text-slate-200' : 'bg-[#FFE4E8] text-[#881337]'}`}
             >
               <X className="w-4 h-4" />
             </button>
           </div>
 
-          <div className="rounded-xl bg-amber-50 border border-amber-300 px-3 py-2 text-[11px] font-bold text-amber-950">
+          <div className={`rounded-xl border px-3 py-2 text-[11px] font-bold ${darkMode ? 'bg-amber-500/15 border-amber-400/30 text-amber-200' : 'bg-amber-50 border-amber-300 text-amber-950'}`}>
             {t(ORIGINAL_UPLOAD_WARNING, 'Upload only your own original content — copied/illegal posts are blocked automatically.')}
           </div>
 
           <select
             value={draftChannelId}
             onChange={(e) => setDraftChannelId(e.target.value)}
-            className="w-full min-h-[44px] px-3 rounded-xl bg-[#FFF5F7] border border-[#FDA4AF] text-xs font-bold text-[#4C0519]"
+            className={`w-full min-h-[44px] px-3 rounded-xl border text-xs font-bold ${inputSurface}`}
           >
             {channels.map((ch) => (
               <option key={ch.id} value={ch.id}>
@@ -1186,7 +1262,7 @@ export function SamvadUpdatesChannelsPanel({
               'Write a broadcast message for your channel subscribers...'
             )}
             maxLength={1200}
-            className="w-full px-3 py-2.5 rounded-xl bg-[#FFF5F7] border border-[#FDA4AF] text-xs sm:text-sm text-[#4C0519] focus:outline-none focus:border-[#E11D48]"
+            className={`w-full px-3 py-2.5 rounded-xl border text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-sky-500 ${inputSurface}`}
           />
 
           {pollOpen && (
@@ -1310,7 +1386,7 @@ export function SamvadUpdatesChannelsPanel({
 
       {/* Broadcast Feed */}
       {visiblePosts.length === 0 ? (
-        <div className="rounded-3xl bg-[#FFF5F7] border border-[#FECDD3] p-6 text-center text-xs font-bold text-[#881337]">
+        <div className={`rounded-3xl border p-6 text-center text-xs font-bold ${darkMode ? 'bg-[#172230] border-white/10 text-slate-300' : 'bg-[#FFF5F7] border-[#FECDD3] text-[#881337]'}`}>
           {t('अभी इस चैनल फ़िल्टर में कोई ब्रॉडकास्ट नहीं है।', 'No broadcasts in this filter yet.')}
         </div>
       ) : (
@@ -1325,23 +1401,23 @@ export function SamvadUpdatesChannelsPanel({
             return (
               <article
                 key={post.id}
-                className="rounded-3xl bg-white border border-[#FECDD3] p-4 sm:p-5 shadow-sm space-y-3"
+                className={`rounded-3xl border p-4 sm:p-5 shadow-sm space-y-3 ${cardSurface}`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <span
-                      style={{ backgroundColor: ch?.accentColor || '#9F1239' }}
+                      style={{ backgroundColor: ch?.accentColor || '#0284C7' }}
                       className="w-10 h-10 rounded-full text-white flex items-center justify-center shrink-0 font-display text-xs font-black"
                     >
                       {((lang === 'hi' ? ch?.nameHi : ch?.nameEn) || 'VS').slice(0, 2).toUpperCase()}
                     </span>
                     <div className="min-w-0">
-                      <p className="text-xs sm:text-sm font-extrabold text-[#4C0519] truncate flex items-center gap-1">
+                      <p className={`text-xs sm:text-sm font-extrabold truncate flex items-center gap-1 ${darkMode ? 'text-white' : 'text-[#4C0519]'}`}>
                         <span className="truncate">{lang === 'hi' ? ch?.nameHi : ch?.nameEn}</span>
-                        {ch?.verified && <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />}
-                        {post.pinned && <Pin className="w-3.5 h-3.5 text-amber-600 shrink-0" />}
+                        {ch?.verified && <ShieldCheck className="w-3.5 h-3.5 text-sky-400 shrink-0" />}
+                        {post.pinned && <Pin className="w-3.5 h-3.5 text-amber-400 shrink-0" />}
                       </p>
-                      <p className="text-[11px] text-[#881337] font-mono-num">
+                      <p className={`text-[11px] font-mono-num ${darkMode ? 'text-slate-400' : 'text-[#881337]'}`}>
                         {ch?.handle || post.authorHandle} · {post.createdAtLabel}
                       </p>
                     </div>
@@ -1381,7 +1457,7 @@ export function SamvadUpdatesChannelsPanel({
                           <button
                             type="button"
                             onClick={() => setConfirmDeleteId(null)}
-                            className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#FFE4E8] text-[#4C0519] text-[11px] font-bold cursor-pointer"
+                            className="min-h-[34px] px-2.5 py-1 rounded-lg bg-white/15 text-xs font-bold cursor-pointer"
                           >
                             {t('रद्द', 'Cancel')}
                           </button>
@@ -1390,7 +1466,7 @@ export function SamvadUpdatesChannelsPanel({
                         <button
                           type="button"
                           onClick={() => setConfirmDeleteId(post.id)}
-                          className="min-w-[36px] min-h-[34px] px-2.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 text-[11px] font-extrabold flex items-center justify-center gap-1 cursor-pointer"
+                          className="min-w-[36px] min-h-[34px] px-2.5 rounded-xl bg-red-500/15 hover:bg-red-500/25 text-red-400 text-[11px] font-extrabold flex items-center justify-center gap-1 cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                           <span>{t('डिलीट', 'Delete')}</span>
@@ -1400,7 +1476,7 @@ export function SamvadUpdatesChannelsPanel({
                 </div>
 
                 {post.mediaType === 'video' && post.mediaUrl && (
-                  <div className="rounded-2xl overflow-hidden bg-black border border-black/15">
+                  <div className="rounded-2xl overflow-hidden bg-black border border-white/15">
                     <video
                       src={post.mediaUrl}
                       controls
@@ -1412,7 +1488,7 @@ export function SamvadUpdatesChannelsPanel({
                 )}
 
                 {post.mediaType === 'photo' && post.mediaUrl && (
-                  <div className="rounded-2xl overflow-hidden border border-[#FECDD3]">
+                  <div className="rounded-2xl overflow-hidden border border-white/15">
                     <img src={post.mediaUrl} alt={post.authorName} className="w-full max-h-80 object-cover" />
                   </div>
                 )}
@@ -1421,15 +1497,15 @@ export function SamvadUpdatesChannelsPanel({
                   <div className="space-y-1">
                     {lang === 'dual' && post.textHi && post.textEn && post.textHi.trim() !== post.textEn.trim() ? (
                       <>
-                        <p className="text-xs sm:text-sm text-[#4C0519] leading-relaxed whitespace-pre-line font-semibold">
+                        <p className={`text-xs sm:text-sm leading-relaxed whitespace-pre-line font-semibold ${darkMode ? 'text-slate-100' : 'text-[#4C0519]'}`}>
                           {post.textHi}
                         </p>
-                        <p className="text-xs text-[#881337] leading-relaxed whitespace-pre-line">
+                        <p className={`text-xs leading-relaxed whitespace-pre-line ${darkMode ? 'text-slate-300' : 'text-[#881337]'}`}>
                           {post.textEn}
                         </p>
                       </>
                     ) : (
-                      <p className="text-xs sm:text-sm text-[#4C0519] leading-relaxed whitespace-pre-line">
+                      <p className={`text-xs sm:text-sm leading-relaxed whitespace-pre-line ${darkMode ? 'text-slate-100' : 'text-[#4C0519]'}`}>
                         {txt}
                       </p>
                     )}
@@ -1437,11 +1513,11 @@ export function SamvadUpdatesChannelsPanel({
                 )}
 
                 {post.mediaType === 'poll' && post.pollOptions && post.pollOptions.length > 0 && (
-                  <div className="rounded-2xl bg-[#FFF5F7] border border-[#FECDD3] p-3 space-y-1.5">
+                  <div className={`rounded-2xl border p-3 space-y-1.5 ${darkMode ? 'bg-[#0F1722] border-white/10' : 'bg-[#FFF5F7] border-[#FECDD3]'}`}>
                     {post.pollOptions.map((opt) => (
                       <div
                         key={opt.id}
-                        className="px-3 py-2 rounded-xl bg-white border border-[#FECDD3] text-xs font-bold text-[#4C0519]"
+                        className={`px-3 py-2 rounded-xl border text-xs font-bold ${darkMode ? 'bg-[#172230] border-white/10 text-slate-100' : 'bg-white border-[#FECDD3] text-[#4C0519]'}`}
                       >
                         {opt.label}
                       </div>
@@ -1449,7 +1525,7 @@ export function SamvadUpdatesChannelsPanel({
                   </div>
                 )}
 
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#FFE4E8]">
+                <div className={`flex flex-wrap items-center justify-between gap-2 pt-2 border-t ${darkMode ? 'border-white/10' : 'border-[#FFE4E8]'}`}>
                   <div className="flex flex-wrap items-center gap-1.5">
                     {(
                       [
@@ -1465,9 +1541,13 @@ export function SamvadUpdatesChannelsPanel({
                           key={item.key}
                           type="button"
                           onClick={() => void handleReact(post.id, item.key)}
-                          className="min-h-[34px] px-2.5 py-1 rounded-xl bg-[#FFF5F7] hover:bg-[#FFE4E8] border border-[#FECDD3] text-xs font-extrabold text-[#4C0519] flex items-center gap-1 cursor-pointer font-mono-num"
+                          className={`min-h-[34px] px-2.5 py-1 rounded-xl border text-xs font-extrabold flex items-center gap-1 cursor-pointer font-mono-num ${
+                            darkMode
+                              ? 'bg-white/5 hover:bg-white/10 border-white/10 text-slate-100'
+                              : 'bg-[#FFF5F7] hover:bg-[#FFE4E8] border-[#FECDD3] text-[#4C0519]'
+                          }`}
                         >
-                          <Icon className="w-3.5 h-3.5 text-[#BE123C]" />
+                          <Icon className={`w-3.5 h-3.5 ${darkMode ? 'text-sky-400' : 'text-[#BE123C]'}`} />
                           <span>{item.count}</span>
                         </button>
                       );
@@ -1478,16 +1558,20 @@ export function SamvadUpdatesChannelsPanel({
                       onClick={() =>
                         setOpenCommentsPostId((cur) => (cur === post.id ? null : post.id))
                       }
-                      className="min-h-[34px] px-2.5 py-1 rounded-xl bg-[#FFF5F7] hover:bg-[#FFE4E8] border border-[#FECDD3] text-xs font-extrabold text-[#4C0519] flex items-center gap-1 cursor-pointer"
+                      className={`min-h-[34px] px-2.5 py-1 rounded-xl border text-xs font-extrabold flex items-center gap-1 cursor-pointer ${
+                        darkMode
+                          ? 'bg-white/5 hover:bg-white/10 border-white/10 text-slate-100'
+                          : 'bg-[#FFF5F7] hover:bg-[#FFE4E8] border-[#FECDD3] text-[#4C0519]'
+                      }`}
                     >
-                      <MessageCircle className="w-3.5 h-3.5 text-[#065F46]" />
+                      <MessageCircle className="w-3.5 h-3.5 text-emerald-400" />
                       <span className="font-mono-num">{post.comments?.length ?? 0}</span>
                       <span>{t('कमेंट', 'Comment')}</span>
                     </button>
                   </div>
 
                   <div className="flex items-center gap-2 ml-auto">
-                    <span className="inline-flex items-center gap-1 text-[11px] font-mono-num font-bold text-[#881337]">
+                    <span className={`inline-flex items-center gap-1 text-[11px] font-mono-num font-bold ${darkMode ? 'text-slate-400' : 'text-[#881337]'}`}>
                       <Eye className="w-3.5 h-3.5" />
                       <span>{(post.views ?? 0).toLocaleString('en-IN')}</span>
                     </span>
@@ -1505,7 +1589,11 @@ export function SamvadUpdatesChannelsPanel({
                             fileSizeBytes: post.fileSizeBytes,
                           })
                         }
-                        className="min-h-[34px] px-3 py-1 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-emerald-900 text-xs font-extrabold flex items-center gap-1 cursor-pointer"
+                        className={`min-h-[34px] px-3 py-1 rounded-xl border text-xs font-extrabold flex items-center gap-1 cursor-pointer ${
+                          darkMode
+                            ? 'bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-500/30 text-emerald-300'
+                            : 'bg-emerald-50 hover:bg-emerald-100 border-emerald-300 text-emerald-900'
+                        }`}
                       >
                         <Forward className="w-3.5 h-3.5" />
                         <span>{t('फॉरवर्ड', 'Forward')}</span>
@@ -1516,24 +1604,24 @@ export function SamvadUpdatesChannelsPanel({
 
                 {/* Inline Comments & Replies Drawer for VajraSetu Post */}
                 {(openCommentsPostId === post.id || (post.comments && post.comments.length > 0)) && (
-                  <div className="rounded-2xl bg-[#FFF5F7] border border-[#FECDD3] p-3 space-y-2.5">
+                  <div className={`rounded-2xl border p-3 space-y-2.5 ${darkMode ? 'bg-[#0F1722] border-white/10' : 'bg-[#FFF5F7] border-[#FECDD3]'}`}>
                     {post.comments && post.comments.length > 0 && (
                       <div className="space-y-1.5 max-h-44 overflow-y-auto">
                         {post.comments.map((cm) => (
                           <div
                             key={cm.id}
-                            className="rounded-xl bg-white border border-[#FECDD3] px-3 py-2 text-xs"
+                            className={`rounded-xl border px-3 py-2 text-xs ${darkMode ? 'bg-[#172230] border-white/10 text-slate-100' : 'bg-white border-[#FECDD3] text-[#4C0519]'}`}
                           >
                             <div className="flex items-center justify-between gap-2">
-                              <span className="font-extrabold text-[#4C0519]">
+                              <span className="font-extrabold">
                                 {cm.authorName}{' '}
-                                <span className="font-mono text-[10px] text-[#9F1239]">
+                                <span className={`font-mono text-[10px] ${darkMode ? 'text-sky-400' : 'text-[#9F1239]'}`}>
                                   {cm.authorHandle}
                                 </span>
                               </span>
-                              <span className="text-[10px] text-[#881337]">{cm.createdAtLabel}</span>
+                              <span className={`text-[10px] ${darkMode ? 'text-slate-400' : 'text-[#881337]'}`}>{cm.createdAtLabel}</span>
                             </div>
-                            <p className="mt-0.5 text-[#4C0519]">{cm.text}</p>
+                            <p className="mt-0.5">{cm.text}</p>
                           </div>
                         ))}
                       </div>
@@ -1557,12 +1645,12 @@ export function SamvadUpdatesChannelsPanel({
                           'अपना ओरिजिनल कमेंट लिखें (Hindi + English)...',
                           'Write your original comment...'
                         )}
-                        className="flex-1 h-9 px-3 rounded-xl bg-white border border-[#FDA4AF] text-xs text-[#4C0519] focus:outline-none focus:ring-2 focus:ring-[#E11D48]"
+                        className={`flex-1 h-9 px-3 rounded-xl border text-xs focus:outline-none focus:ring-2 focus:ring-sky-500 ${inputSurface}`}
                       />
                       <button
                         type="button"
                         onClick={() => void handleAddComment(post.id)}
-                        className="h-9 px-3 rounded-xl bg-[#4C0519] hover:bg-[#881337] text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer"
+                        className="h-9 px-3 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer"
                       >
                         <Send className="w-3.5 h-3.5" />
                         <span>{t('भेजें', 'Send')}</span>

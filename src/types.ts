@@ -18,7 +18,7 @@ export type AppSectionKey = 'darshandhana' | 'samvad' | 'vajrasetu';
 
 export type SamvadSectionId = 'chats' | 'updates' | 'moments' | 'cards' | 'rooms' | 'notes' | 'locked';
 
-export type VajraSectionId = 'channels' | 'vault' | 'cloud';
+export type VajraSectionId = 'channels' | 'contacts' | 'settings' | 'profile' | 'vault' | 'cloud';
 
 export type SongMood =
   | 'trending'
