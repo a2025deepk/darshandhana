@@ -724,8 +724,14 @@ export function SamvadUpdatesChannelsPanel({
       };
 
       let res = await submitCreate('/api/channels');
-      if (res.status === 404) {
-        res = await submitCreate('/api/samvad/channels');
+      if (res.status === 404 || res.status >= 500) {
+        if (res.status >= 500) {
+          await new Promise((r) => window.setTimeout(r, 1200));
+          res = await submitCreate('/api/channels');
+        }
+        if (res.status === 404 || res.status >= 500) {
+          res = await submitCreate('/api/samvad/channels');
+        }
       }
       if (res.status === 401 && isVerifiedMember) {
         const recovered = await recoverMemberSessionIfNeeded();
@@ -1026,6 +1032,10 @@ export function SamvadUpdatesChannelsPanel({
       };
 
       let res = await submitPost();
+      if (res.status >= 500) {
+        await new Promise((r) => window.setTimeout(r, 1200));
+        res = await submitPost();
+      }
       if (res.status === 401 && isVerifiedMember) {
         const recovered = await recoverMemberSessionIfNeeded();
         if (recovered) {

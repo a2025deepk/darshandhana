@@ -2,7 +2,7 @@
 // Single unified topic: "bvm_fantasy_all"
 
 import { getMessaging, getToken, isSupported, Messaging, onMessage } from 'firebase/messaging';
-import { app, auth } from '../firebase';
+import { app, auth, FIREBASE_VAPID_KEY } from '../firebase';
 import { AppSectionKey } from '../types';
 import {
   isAppNotificationEnabled,
@@ -106,7 +106,7 @@ export function attachFcmForegroundListener(): void {
 
 export function getMissingClientFirebaseKeys(): string[] {
   const missing: string[] = [];
-  if (!String(import.meta.env.VITE_FIREBASE_VAPID_KEY || '').trim()) {
+  if (!String(import.meta.env.VITE_FIREBASE_VAPID_KEY || FIREBASE_VAPID_KEY || '').trim()) {
     missing.push('VITE_FIREBASE_VAPID_KEY');
   }
   return missing;
@@ -146,7 +146,7 @@ export async function syncFcmSubscription(params: {
     'Notification' in window &&
     Notification.permission === 'granted'
   ) {
-    const vapidKey = String(import.meta.env.VITE_FIREBASE_VAPID_KEY || '').trim();
+    const vapidKey = String(import.meta.env.VITE_FIREBASE_VAPID_KEY || FIREBASE_VAPID_KEY || '').trim();
     if (vapidKey) {
       try {
         const messaging = await ensureMessaging();

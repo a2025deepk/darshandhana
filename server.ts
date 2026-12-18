@@ -19,7 +19,26 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT || 3000);
-const DATA_DIR = path.resolve(__dirname, 'data');
+const PREFERRED_DATA_DIR = path.resolve(__dirname, 'data');
+function resolveWritableDataDir(): string {
+  try {
+    fs.mkdirSync(PREFERRED_DATA_DIR, { recursive: true });
+    const probe = path.join(PREFERRED_DATA_DIR, '.write-probe');
+    fs.writeFileSync(probe, 'ok', 'utf8');
+    fs.unlinkSync(probe);
+    return PREFERRED_DATA_DIR;
+  } catch {
+    const tmpDir = path.join('/tmp', 'darshandhana-data');
+    try {
+      fs.mkdirSync(tmpDir, { recursive: true });
+    } catch {
+      // ignore
+    }
+    return tmpDir;
+  }
+}
+
+const DATA_DIR = resolveWritableDataDir();
 const UPLOADS_DIR = path.resolve(DATA_DIR, 'uploads');
 const VIDEOS_JSON_PATH = path.resolve(DATA_DIR, 'published-videos.json');
 const SHOP_ADS_JSON_PATH = path.resolve(DATA_DIR, 'shop-ads.json');
@@ -34,7 +53,11 @@ const OWNER_CONFIG_JSON_PATH = path.resolve(DATA_DIR, 'owner-config.json');
 
 const FCM_TOPIC_BVM_FANTASY = 'bvm_fantasy_all';
 
-fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+try {
+  fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+} catch {
+  // ignore
+}
 
 // Server-side Auto Copyright Protection Guard (mirrors client copyrightGuard.ts)
 const SERVER_COPYRIGHT_RE =
@@ -1235,10 +1258,19 @@ function sanitizeMomentForPublic(m: StoredSamvadMoment): StoredSamvadMoment {
 }
 
 function writeSamvadState(state: StoredSamvadState): void {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  const tmpPath = `${SAMVAD_JSON_PATH}.tmp`;
-  fs.writeFileSync(tmpPath, JSON.stringify(state, null, 2), 'utf8');
-  fs.renameSync(tmpPath, SAMVAD_JSON_PATH);
+  const serialized = JSON.stringify(state, null, 2);
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    const tmpPath = `${SAMVAD_JSON_PATH}.${process.pid}.${Date.now()}.tmp`;
+    fs.writeFileSync(tmpPath, serialized, 'utf8');
+    fs.renameSync(tmpPath, SAMVAD_JSON_PATH);
+  } catch {
+    try {
+      fs.writeFileSync(SAMVAD_JSON_PATH, serialized, 'utf8');
+    } catch {
+      // ignore disk errors
+    }
+  }
 }
 
 function readStoredSamvadContacts(): StoredSamvadContact[] {
@@ -1626,21 +1658,26 @@ async function syncTokenWithFcmTopic(params: {
 }
 
 function writeVajraChannelsState(state: StoredVajraChannelsState): void {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  const tmpPath = `${VAJRA_CHANNELS_JSON_PATH}.tmp`;
-  fs.writeFileSync(
-    tmpPath,
-    JSON.stringify(
-      {
-        channels: state.channels.slice(0, 300),
-        posts: state.posts.slice(0, 1200),
-      },
-      null,
-      2
-    ),
-    'utf8'
+  const serialized = JSON.stringify(
+    {
+      channels: state.channels.slice(0, 300),
+      posts: state.posts.slice(0, 1200),
+    },
+    null,
+    2
   );
-  fs.renameSync(tmpPath, VAJRA_CHANNELS_JSON_PATH);
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    const tmpPath = `${VAJRA_CHANNELS_JSON_PATH}.${process.pid}.${Date.now()}.tmp`;
+    fs.writeFileSync(tmpPath, serialized, 'utf8');
+    fs.renameSync(tmpPath, VAJRA_CHANNELS_JSON_PATH);
+  } catch {
+    try {
+      fs.writeFileSync(VAJRA_CHANNELS_JSON_PATH, serialized, 'utf8');
+    } catch {
+      // ignore disk errors
+    }
+  }
 }
 
 function guessExtension(contentType: string, rawFileName: string): string {
@@ -1950,7 +1987,31 @@ async function startServer() {
     };
   };
 
-  app.use(express.json({ limit: '15mb' }));
+  app.use(express.json({ limit: '25mb' }));
+  app.use(
+    (
+      err: { status?: number; type?: string; message?: string } | null,
+      _req: Request,
+      res: Response,
+      next: (err?: unknown) => void
+    ) => {
+      if (!err) {
+        next();
+        return;
+      }
+      if (err.type === 'entity.too.large' || err.status === 413) {
+        res.status(413).json({
+          error: 'File/Photo bahut badi hai (25MB limit). Kripya chhoti photo ya clip bhejein.',
+        });
+        return;
+      }
+      if (err.status === 400 || err.type === 'entity.parse.failed') {
+        res.status(400).json({ error: 'Invalid JSON request payload.' });
+        return;
+      }
+      next(err);
+    }
+  );
 
   // Stream uploaded video/audio/thumbnail files with full HTTP Range (206) support for mobile playback
   app.get('/uploads/:filename', (req: Request, res: Response) => {
@@ -3398,29 +3459,33 @@ async function startServer() {
       data.channels = [channel, ...data.channels].slice(0, 300);
       data.posts = [welcomePost, ...data.posts].slice(0, 500);
       writeVajraChannelsState(data);
-      broadcastSamvadEvent({ type: 'sync', circleId: channel.id });
-      const act = recordTelemetryActivity({
-        app: 'vajrasetu',
-        uid: verified.uid,
-        userName: verified.name,
-        userEmail: verified.email,
-        actionType: 'created_channel',
-        summary: `Created VajraSetu Channel "${channel.nameEn}" (${channel.handle})`,
-        channelId: channel.id,
-        channelName: channel.nameEn,
-        channelHandle: channel.handle,
-      });
-      broadcastSamvadEvent({ type: 'activity', activity: sanitizeActivityForPublicWs(act) });
-      void sendUnifiedBvmFantasyPush({
-        channelId: channel.id,
-        channelHandle: channel.handle,
-        postId: welcomePost.id,
-        firstLine: `New Channel "${channel.nameEn}" (${channel.handle}) launched!`,
-        mediaType: 'text',
-        customTitle: '3 · VajraSetu · New Channel',
-        customUrl: `/?tab=vajrasetu&channelId=${encodeURIComponent(channel.id)}`,
-        skipWsRelay: true,
-      });
+      try {
+        broadcastSamvadEvent({ type: 'sync', circleId: channel.id });
+        const act = recordTelemetryActivity({
+          app: 'vajrasetu',
+          uid: verified.uid,
+          userName: verified.name,
+          userEmail: verified.email,
+          actionType: 'created_channel',
+          summary: `Created VajraSetu Channel "${channel.nameEn}" (${channel.handle})`,
+          channelId: channel.id,
+          channelName: channel.nameEn,
+          channelHandle: channel.handle,
+        });
+        broadcastSamvadEvent({ type: 'activity', activity: sanitizeActivityForPublicWs(act) });
+        void sendUnifiedBvmFantasyPush({
+          channelId: channel.id,
+          channelHandle: channel.handle,
+          postId: welcomePost.id,
+          firstLine: `New Channel "${channel.nameEn}" (${channel.handle}) launched!`,
+          mediaType: 'text',
+          customTitle: '3 · VajraSetu · New Channel',
+          customUrl: `/?tab=vajrasetu&channelId=${encodeURIComponent(channel.id)}`,
+          skipWsRelay: true,
+        });
+      } catch {
+        // non-blocking telemetry/push
+      }
       res.status(201).json({ ok: true, channel, welcomePost });
     } catch (err) {
       console.error('Create Vajra channel failed:', err);
@@ -3603,56 +3668,60 @@ async function startServer() {
 
       data.posts = [post, ...data.posts].slice(0, 1200);
       writeVajraChannelsState(data);
-      broadcastSamvadEvent({ type: 'sync', circleId: channel.id });
-      const act = recordTelemetryActivity({
-        app: 'vajrasetu',
-        uid: verified.uid,
-        userName: verified.name,
-        userEmail: verified.email,
-        actionType: 'published_channel_post',
-        summary: `Published ${post.mediaType} in ${channel.handle}: "${(post.textEn || post.originalFileName || post.mediaType).slice(0, 80)}"`,
-        channelId: channel.id,
-        channelName: channel.nameEn,
-        channelHandle: channel.handle,
-        mediaUrl: post.mediaUrl,
-        mediaType: post.mediaType,
-      });
-
       let fcmPush: Awaited<ReturnType<typeof sendUnifiedBvmFantasyPush>> | undefined;
-      const postFirstLine = extractFirstLineForNotification(
-        post.textEn || post.textHi || post.pollQuestion,
-        post.mediaType === 'video'
-          ? 'Naya video broadcast aaya hai — dekhne ke liye tap karein.'
-          : post.mediaType === 'photo'
-            ? 'Naya photo broadcast aaya hai — dekhne ke liye tap karein.'
-            : isBvmFantasyChannel(channel)
-              ? 'New broadcast published in BVM Fantasy!'
-              : `New broadcast in ${channel.nameEn}`
-      );
-      if (isBvmFantasyChannel(channel)) {
-        fcmPush = await sendUnifiedBvmFantasyPush({
+      try {
+        broadcastSamvadEvent({ type: 'sync', circleId: channel.id });
+        const act = recordTelemetryActivity({
+          app: 'vajrasetu',
+          uid: verified.uid,
+          userName: verified.name,
+          userEmail: verified.email,
+          actionType: 'published_channel_post',
+          summary: `Published ${post.mediaType} in ${channel.handle}: "${(post.textEn || post.originalFileName || post.mediaType).slice(0, 80)}"`,
           channelId: channel.id,
+          channelName: channel.nameEn,
           channelHandle: channel.handle,
-          postId: post.id,
-          firstLine: postFirstLine,
-          mediaType: post.mediaType,
           mediaUrl: post.mediaUrl,
-        });
-      } else {
-        broadcastSamvadEvent({ type: 'activity', activity: sanitizeActivityForPublicWs(act) });
-        fcmPush = await sendUnifiedBvmFantasyPush({
-          channelId: channel.id,
-          channelHandle: channel.handle,
-          postId: post.id,
-          firstLine: postFirstLine,
           mediaType: post.mediaType,
-          mediaUrl: post.mediaUrl,
-          customTitle: `3 · VajraSetu · ${channel.nameEn}`,
-          customUrl: `/?tab=vajrasetu&channelId=${encodeURIComponent(channel.id)}&postId=${encodeURIComponent(
-            post.id
-          )}`,
-          skipWsRelay: true,
         });
+
+        const postFirstLine = extractFirstLineForNotification(
+          post.textEn || post.textHi || post.pollQuestion,
+          post.mediaType === 'video'
+            ? 'Naya video broadcast aaya hai — dekhne ke liye tap karein.'
+            : post.mediaType === 'photo'
+              ? 'Naya photo broadcast aaya hai — dekhne ke liye tap karein.'
+              : isBvmFantasyChannel(channel)
+                ? 'New broadcast published in BVM Fantasy!'
+                : `New broadcast in ${channel.nameEn}`
+        );
+        if (isBvmFantasyChannel(channel)) {
+          fcmPush = await sendUnifiedBvmFantasyPush({
+            channelId: channel.id,
+            channelHandle: channel.handle,
+            postId: post.id,
+            firstLine: postFirstLine,
+            mediaType: post.mediaType,
+            mediaUrl: post.mediaUrl,
+          });
+        } else {
+          broadcastSamvadEvent({ type: 'activity', activity: sanitizeActivityForPublicWs(act) });
+          fcmPush = await sendUnifiedBvmFantasyPush({
+            channelId: channel.id,
+            channelHandle: channel.handle,
+            postId: post.id,
+            firstLine: postFirstLine,
+            mediaType: post.mediaType,
+            mediaUrl: post.mediaUrl,
+            customTitle: `3 · VajraSetu · ${channel.nameEn}`,
+            customUrl: `/?tab=vajrasetu&channelId=${encodeURIComponent(channel.id)}&postId=${encodeURIComponent(
+              post.id
+            )}`,
+            skipWsRelay: true,
+          });
+        }
+      } catch {
+        // non-blocking telemetry/push
       }
       res.json({ ok: true, post, fcmPush });
     } catch (err) {
@@ -6901,7 +6970,7 @@ async function startServer() {
     app.use(vite.middlewares);
   } else if (fs.existsSync(distDir)) {
     app.use(express.static(distDir));
-    app.get('*', (_req: Request, res: Response) => {
+    app.use((_req: Request, res: Response) => {
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }

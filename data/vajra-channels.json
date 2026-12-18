@@ -63,6 +63,22 @@
       "baseSubscribers": 1120,
       "verified": true,
       "createdAtMs": 1797418735212
+    },
+    {
+      "id": "ch-bvm-fantasy",
+      "handle": "@bvmfantasy",
+      "nameHi": "BVM Fantasy · स्पोर्ट्स ब्रॉडकास्ट",
+      "nameEn": "BVM Fantasy",
+      "descHi": "क्रिकेट फैंटेसी अपडेट्स, पिच विश्लेषण और लाइव मैच ब्रॉडकास्ट सीधे तीनों ऐप्स पर।",
+      "descEn": "Fantasy cricket updates, pitch reports & live match broadcasts across all 3 apps.",
+      "category": "Sports",
+      "accentColor": "#0284C7",
+      "ownerUid": "official_host",
+      "ownerName": "BVM Fantasy Desk",
+      "subscriberUids": [],
+      "baseSubscribers": 540,
+      "verified": true,
+      "createdAtMs": 1797518469828
     }
   ],
   "posts": [

@@ -37,6 +37,11 @@ const firebaseConfig = {
     '1:515047928851:web:e6203faf35827b55a7bbe6',
 };
 
+export const FIREBASE_VAPID_KEY = String(
+  import.meta.env.VITE_FIREBASE_VAPID_KEY ||
+    'BLDFRU68mlv7C2J8ElrkATdYI4hsRDKLFaz8YjtEYiqxQoZRTGzWu3wFtGPViwmI1KDIqwr1jjZ_uRmYo2TbJAM'
+).trim();
+
 export const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 
 function createFirestoreInstance(): Firestore {
