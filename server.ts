@@ -2861,16 +2861,16 @@ async function startServer() {
   // ============================================================================
   // VAJRASETU BROADCAST CHANNELS — CREATE, SUBSCRIBE, VIDEO/POLL POSTS & VIEWS
   // ============================================================================
-  app.get('/api/samvad/channels', async (_req: Request, res: Response) => {
+  const listChannelsHandler = async (_req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const data = readVajraChannelsState();
     res.json({
       channels: data.channels,
       posts: [...data.posts].sort((a, b) => b.createdAtMs - a.createdAtMs),
     });
-  });
+  };
 
-  app.post('/api/samvad/channels', async (req: Request, res: Response) => {
+  const createChannelHandler = async (req: Request, res: Response) => {
     try {
       const verified = await verifySamvadRequestUser(req);
       if (!verified) {
@@ -2952,12 +2952,17 @@ async function startServer() {
         channelHandle: channel.handle,
       });
       broadcastSamvadEvent({ type: 'activity', activity: sanitizeActivityForPublicWs(act) });
-      res.json({ ok: true, channel });
+      res.status(201).json({ ok: true, channel });
     } catch (err) {
       console.error('Create Vajra channel failed:', err);
       res.status(500).json({ error: 'Channel create nahi ho paya.' });
     }
-  });
+  };
+
+  app.get('/api/channels', listChannelsHandler);
+  app.post('/api/channels', createChannelHandler);
+  app.get('/api/samvad/channels', listChannelsHandler);
+  app.post('/api/samvad/channels', createChannelHandler);
 
   app.post('/api/samvad/channels/:id/subscribe', async (req: Request, res: Response) => {
     try {

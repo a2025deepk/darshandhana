@@ -177,7 +177,10 @@ export function VajraSetuView({
   const fetchChannels = useCallback(async () => {
     setLoadingChannels(true);
     try {
-      const res = await fetch('/api/samvad/channels', { cache: 'no-store' });
+      let res = await fetch('/api/channels', { cache: 'no-store' });
+      if (res.status === 404) {
+        res = await fetch('/api/samvad/channels', { cache: 'no-store' });
+      }
       if (!res.ok) return;
       const data = (await res.json()) as {
         channels?: VajraChannel[];

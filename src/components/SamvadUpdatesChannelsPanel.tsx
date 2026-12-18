@@ -450,7 +450,10 @@ export function SamvadUpdatesChannelsPanel({
 
   const loadChannels = useCallback(async () => {
     try {
-      const res = await fetch('/api/samvad/channels', { cache: 'no-store' });
+      let res = await fetch('/api/channels', { cache: 'no-store' });
+      if (res.status === 404) {
+        res = await fetch('/api/samvad/channels', { cache: 'no-store' });
+      }
       if (res.ok) {
         const data = (await res.json()) as {
           channels?: VajraChannel[];
@@ -630,9 +633,9 @@ export function SamvadUpdatesChannelsPanel({
 
     setIsCreatingCh(true);
     try {
-      const submitCreate = async () => {
+      const submitCreate = async (endpoint: '/api/channels' | '/api/samvad/channels') => {
         const headers = await getRequestAuthHeaders(myUid);
-        return fetch('/api/samvad/channels', {
+        return fetch(endpoint, {
           method: 'POST',
           credentials: 'include',
           headers: { 'Content-Type': 'application/json', ...headers },
@@ -646,11 +649,17 @@ export function SamvadUpdatesChannelsPanel({
         });
       };
 
-      let res = await submitCreate();
+      let res = await submitCreate('/api/channels');
+      if (res.status === 404) {
+        res = await submitCreate('/api/samvad/channels');
+      }
       if (res.status === 401 && isVerifiedMember) {
         const recovered = await recoverMemberSessionIfNeeded();
         if (recovered) {
-          res = await submitCreate();
+          res = await submitCreate('/api/channels');
+          if (res.status === 404) {
+            res = await submitCreate('/api/samvad/channels');
+          }
         }
       }
 
@@ -691,16 +700,31 @@ export function SamvadUpdatesChannelsPanel({
         setIsCreatingCh(false);
         return;
       }
-      setChannels((prev) => [data.channel!, ...prev]);
-      setDraftChannelId(data.channel.id);
-      setSelectedChannelId(data.channel.id);
+      const createdChannel = data.channel;
+      setChannels((prev) => {
+        const nextList = [createdChannel, ...prev.filter((c) => c.id !== createdChannel.id)];
+        try {
+          window.localStorage.setItem(
+            VAJRA_CHANNELS_CACHE_KEY,
+            JSON.stringify({ channels: nextList, posts })
+          );
+        } catch {
+          // ignore
+        }
+        return nextList;
+      });
+      setDraftChannelId(createdChannel.id);
+      setSelectedChannelId(createdChannel.id);
+      onFocusedChannelChange?.(createdChannel.id);
       setSelectedCategoryFilter('all');
+      setFilterFollowingOnly(false);
+      setSearchText('');
       setNewChName('');
       setNewChHandle('');
       setNewChDesc('');
       setCreateOpen(false);
       setComposerOpen(true);
-      onToast(t(`नया वज्रसेतु चैनल ${data.channel.handle} तैयार है!`, `Broadcast Channel ${data.channel.handle} created!`));
+      onToast(t(`नया वज्रसेतु चैनल ${createdChannel.handle} तैयार है!`, `Broadcast Channel ${createdChannel.handle} created!`));
     } catch {
       setCreateError(
         t(

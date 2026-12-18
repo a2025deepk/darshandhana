@@ -1,0 +1,131 @@
+{
+  "channels": [
+    {
+      "id": "ch-vajrasetu-official",
+      "handle": "@VajraSetuOfficial",
+      "nameHi": "वज्रसेतु ऑफिशियल न्यूज़",
+      "nameEn": "VajraSetu Official",
+      "descHi": "बिना किसी शोर-शराबे के तेज़ ब्रॉडकास्ट, नए अपडेट्स और कम्युनिटी घोषणाएं।",
+      "descEn": "Lightning-fast broadcasts, app releases, safety rules & community dispatches.",
+      "category": "Official",
+      "accentColor": "#9F1239",
+      "ownerUid": "official_host",
+      "ownerName": "VajraSetu Team",
+      "subscriberUids": [],
+      "baseSubscribers": 2480,
+      "verified": true,
+      "createdAtMs": 1797159535212
+    },
+    {
+      "id": "ch-festivals-royal-cards",
+      "handle": "@RoyalCardsStudio",
+      "nameHi": "त्योहार व रॉयल कार्ड्स गैलरी",
+      "nameEn": "Festivals & Royal Cards",
+      "descHi": "नववर्ष 2027, शादी, जन्मदिन और त्योहारों के नए कार्ड अपडेट्स व वीडियो ग्रीटिंग्स।",
+      "descEn": "New Year 2027, Shaadi, Birthday & festive royal card drops and original greetings.",
+      "category": "Festivals",
+      "accentColor": "#B45309",
+      "ownerUid": "official_host",
+      "ownerName": "Royal Cards Studio",
+      "subscriberUids": [],
+      "baseSubscribers": 1640,
+      "verified": true,
+      "createdAtMs": 1797245935212
+    },
+    {
+      "id": "ch-local-bulletin",
+      "handle": "@BharatRozgarPulse",
+      "nameHi": "लोकल समाचार व अवसर बुलेटिन",
+      "nameEn": "Jobs & Community Bulletin",
+      "descHi": "आस-पास के उपयोगी अवसर, शिक्षा और सकारात्मक समाचार सीधे चैनल पर।",
+      "descEn": "Verified local opportunities, exams, skill alerts & community news.",
+      "category": "Jobs & Alerts",
+      "accentColor": "#065F46",
+      "ownerUid": "official_host",
+      "ownerName": "Rozgar Bulletin",
+      "subscriberUids": [],
+      "baseSubscribers": 1390,
+      "verified": true,
+      "createdAtMs": 1797332335212
+    },
+    {
+      "id": "ch-daily-suvichar",
+      "handle": "@SuvicharShakti",
+      "nameHi": "प्रातःकालीन सुविचार व प्रेरणा",
+      "nameEn": "Daily Suvichar & Motivation",
+      "descHi": "हर सुबह के लिए 100% ओरिजिनल सकारात्मक विचार और प्रेरणादायक संदेश।",
+      "descEn": "100% original uplifting morning thoughts & creative inspiration.",
+      "category": "Inspiration",
+      "accentColor": "#5B21B6",
+      "ownerUid": "official_host",
+      "ownerName": "VajraSetu Suvichar",
+      "subscriberUids": [],
+      "baseSubscribers": 1120,
+      "verified": true,
+      "createdAtMs": 1797418735212
+    }
+  ],
+  "posts": [
+    {
+      "id": "vj-post-1",
+      "channelId": "ch-vajrasetu-official",
+      "authorName": "VajraSetu Team",
+      "authorHandle": "@VajraSetuOfficial",
+      "authorUid": "official_host",
+      "textHi": "VajraSetu में आपका स्वागत है! यहाँ आप अनलिमिटेड ब्रॉडकास्ट चैनल बना सकते हैं, किसी भी कॉन्टैक्ट को वीडियो/फोटो/वॉइस भेज सकते हैं और एक टैप में पोस्ट फॉरवर्ड कर सकते हैं।",
+      "textEn": "Welcome to VajraSetu! Create unlimited Broadcast Channels, share videos, photos & voice notes with saved contacts, organize folders, and forward posts in 1 tap — 100% copyright-free.",
+      "mediaType": "text",
+      "views": 1842,
+      "reactions": {
+        "heart": 142,
+        "like": 98,
+        "fire": 84,
+        "bolt": 116
+      },
+      "pinned": true,
+      "createdAtLabel": "Official · Pinned",
+      "createdAtMs": 1797577135212,
+      "isDefault": true
+    },
+    {
+      "id": "vj-post-2",
+      "channelId": "ch-festivals-royal-cards",
+      "authorName": "Royal Cards Studio",
+      "authorHandle": "@RoyalCardsStudio",
+      "authorUid": "official_host",
+      "textHi": "हैप्पी न्यू ईयर 2027 के 20 नए कलरफुल और शाही कार्ड्स लाइव हो चुके हैं! Royal Cards (60) टैब में जाकर अपनी फोटो व नाम लिखकर सीधे चैट में शेयर करें।",
+      "textEn": "20 brand-new Royal Happy New Year 2027 cards are live! Customize with your photo & name inside Royal Cards (60) and forward straight to chats.",
+      "mediaType": "text",
+      "views": 1290,
+      "reactions": {
+        "heart": 96,
+        "like": 63,
+        "fire": 48,
+        "bolt": 55
+      },
+      "createdAtLabel": "Today",
+      "createdAtMs": 1797584335212,
+      "isDefault": true
+    },
+    {
+      "id": "vj-post-3",
+      "channelId": "ch-daily-suvichar",
+      "authorName": "VajraSetu Suvichar",
+      "authorHandle": "@SuvicharShakti",
+      "authorUid": "official_host",
+      "textHi": "सच्ची मेहनत, विनम्रता और अपनों का साथ — यही जीवन की सबसे बड़ी पूँजी है। आपका आज का दिन मंगलमय और सफल हो!",
+      "textEn": "Honest effort, calm focus, and family warmth are life’s strongest foundation. Wishing you a powerful day ahead!",
+      "mediaType": "text",
+      "views": 940,
+      "reactions": {
+        "heart": 88,
+        "like": 71,
+        "fire": 32,
+        "bolt": 44
+      },
+      "createdAtLabel": "Today",
+      "createdAtMs": 1797587935212,
+      "isDefault": true
+    }
+  ]
+}
