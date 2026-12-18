@@ -69,9 +69,14 @@ export const VIDEO_CATEGORIES = [
   'Cooking',
   'Music',
   'Sports',
+  'Astrology',
   'Comedy',
   'Devotional',
   'Education',
+  'Tech & Science',
+  'Health & Yoga',
+  'Business',
+  'Travel',
   'My Uploads',
 ] as const;
 

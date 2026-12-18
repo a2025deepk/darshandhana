@@ -1319,10 +1319,31 @@ export default function App() {
     void fetch('/api/accounts/session', { credentials: 'include' })
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { account?: CompletedAuthRecord | null } | null) => {
-        if (!active || !data?.account) return;
-        setCompletedAuth((prev) => prev || data.account || null);
-        saveCompletedAuthRecord(data.account);
-        saveKnownMemberHint(data.account);
+        if (!active) return;
+        if (data?.account) {
+          setCompletedAuth((prev) => prev || data.account || null);
+          saveCompletedAuthRecord(data.account);
+          saveKnownMemberHint(data.account);
+          return;
+        }
+        const localSaved = loadCompletedAuthRecord();
+        if (localSaved && (localSaved.email || localSaved.phone)) {
+          void syncCompletedAuthToServer(localSaved).then((synced) => {
+            if (!active || !synced) return;
+            const preservedRole =
+              localSaved.role === 'owner' &&
+              localSaved.email.toLowerCase() === OWNER_EMAIL.toLowerCase()
+                ? 'owner'
+                : synced.role;
+            const mergedRecord: CompletedAuthRecord = {
+              ...synced,
+              role: preservedRole,
+            };
+            setCompletedAuth(mergedRecord);
+            saveCompletedAuthRecord(mergedRecord);
+            saveKnownMemberHint(mergedRecord);
+          });
+        }
       })
       .catch(() => {
         // ignore network hiccup

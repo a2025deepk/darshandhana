@@ -2886,10 +2886,11 @@ async function startServer() {
       const name = String(req.body?.name || '').trim().slice(0, 60);
       const rawHandle = String(req.body?.handle || name)
         .trim()
+        .replace(/^@+/, '')
         .replace(/[^a-zA-Z0-9_]/g, '')
         .slice(0, 28);
       const desc = String(req.body?.description || '').trim().slice(0, 240);
-      const category = String(req.body?.category || 'Community').trim().slice(0, 32);
+      const category = String(req.body?.category || 'Community').trim().slice(0, 48);
       const accentColor = /^#[0-9A-Fa-f]{6}$/.test(String(req.body?.accentColor || ''))
         ? String(req.body.accentColor)
         : '#9F1239';

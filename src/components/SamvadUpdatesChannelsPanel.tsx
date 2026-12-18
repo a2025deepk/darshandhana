@@ -97,6 +97,27 @@ export interface ForwardBroadcastPayload {
 const VAJRA_CHANNELS_CACHE_KEY = 'vajrasetu_channels_cache_v1';
 const VAJRA_CHANNEL_SUBS_KEY = 'vajrasetu_channel_subs_v1';
 
+export const VAJRA_CHANNEL_CATEGORIES: Array<{
+  id: string;
+  labelHi: string;
+  labelEn: string;
+}> = [
+  { id: 'Community', labelHi: 'कम्युनिटी / समाज', labelEn: 'Community' },
+  { id: 'Sports', labelHi: 'खेल व क्रिकेट (Sports)', labelEn: 'Sports & Cricket' },
+  { id: 'Astrology', labelHi: 'ज्योतिष, राशिफल व वास्तु (Astrology)', labelEn: 'Astrology & Kundli' },
+  { id: 'News', labelHi: 'समाचार व लाइव अपडेट्स', labelEn: 'News & Updates' },
+  { id: 'Jobs & Alerts', labelHi: 'नौकरी, परीक्षा व शिक्षा', labelEn: 'Jobs & Education' },
+  { id: 'Business', labelHi: 'व्यापार, दुकान व फाइनेंस', labelEn: 'Business & Finance' },
+  { id: 'Inspiration', labelHi: 'प्रेरणा, सुविचार व भक्ति', labelEn: 'Inspiration & Bhakti' },
+  { id: 'Entertainment', labelHi: 'ओरिजिनल मनोरंजन व कॉमेडी', labelEn: 'Entertainment & Comedy' },
+  { id: 'Tech & Science', labelHi: 'टेक, AI व विज्ञान', labelEn: 'Tech & Science' },
+  { id: 'Health & Yoga', labelHi: 'स्वास्थ्य, योग व आयुर्वेद', labelEn: 'Health & Yoga' },
+  { id: 'Food & Cooking', labelHi: 'खान-पान व रेसिपी', labelEn: 'Food & Cooking' },
+  { id: 'Farming & Village', labelHi: 'खेती-किसानी व गांव', labelEn: 'Farming & Village' },
+  { id: 'Travel & Culture', labelHi: 'यात्रा व भारतीय संस्कृति', labelEn: 'Travel & Culture' },
+  { id: 'Festivals', labelHi: 'त्योहार व रॉयल कार्ड्स', labelEn: 'Festivals & Cards' },
+];
+
 const FALLBACK_CHANNELS: VajraChannel[] = [
   {
     id: 'ch-vajrasetu-official',
@@ -202,7 +223,7 @@ const FALLBACK_POSTS: VajraChannelPost[] = [
   },
 ];
 
-async function getRequestAuthHeaders(): Promise<Record<string, string>> {
+async function getRequestAuthHeaders(fallbackUid?: string): Promise<Record<string, string>> {
   const headers: Record<string, string> = {};
   try {
     const token = await auth?.currentUser?.getIdToken?.();
@@ -223,7 +244,45 @@ async function getRequestAuthHeaders(): Promise<Record<string, string>> {
       // ignore
     }
   }
+  if (!headers['X-App-Account-Uid'] && fallbackUid) {
+    headers['X-App-Account-Uid'] = fallbackUid;
+  }
   return headers;
+}
+
+async function recoverMemberSessionIfNeeded(): Promise<boolean> {
+  if (typeof window === 'undefined') return false;
+  try {
+    const raw = window.localStorage.getItem('darshandhana_completed_auth_v1');
+    if (!raw) return false;
+    const parsed = JSON.parse(raw) as {
+      uid?: string;
+      name?: string;
+      email?: string;
+      phone?: string;
+      role?: string;
+      method?: string;
+      completedAtMs?: number;
+    };
+    if (!parsed?.email && !parsed?.phone) return false;
+    const res = await fetch('/api/accounts/register', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        uid: parsed.uid,
+        name: parsed.name || 'Member',
+        email: parsed.email || '',
+        phone: parsed.phone || '',
+        role: parsed.role === 'owner' ? 'owner' : 'public',
+        method: parsed.method === 'google' ? 'google' : 'signup',
+        completedAtMs: parsed.completedAtMs || Date.now(),
+      }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
 }
 
 async function compressBroadcastPhoto(file: File): Promise<string> {
@@ -354,6 +413,7 @@ export function SamvadUpdatesChannelsPanel({
   });
 
   const [selectedChannelId, setSelectedChannelId] = useState<string>(focusedChannelId || 'all');
+  const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>('all');
   const [filterFollowingOnly, setFilterFollowingOnly] = useState(false);
   const [searchText, setSearchText] = useState('');
 
@@ -535,9 +595,26 @@ export function SamvadUpdatesChannelsPanel({
       return;
     }
     const cleanName = newChName.trim();
-    const cleanHandle = (newChHandle.trim() || cleanName).replace(/[^a-zA-Z0-9_]/g, '').slice(0, 28);
-    if (cleanName.length < 3 || cleanHandle.length < 3) {
-      setCreateError(t('कम से कम 3 अक्षर का चैनल नाम और हैंडल लिखें।', 'Enter at least 3 characters for Name & @handle.'));
+    const normalizedInputHandle = newChHandle.trim().replace(/^@+/, '');
+    const cleanHandle = (normalizedInputHandle || cleanName)
+      .replace(/[^a-zA-Z0-9_]/g, '')
+      .slice(0, 28);
+    if (cleanName.length < 3) {
+      setCreateError(
+        t(
+          'गलती: Box 1 (Channel Name) में कम से कम 3 अक्षर लिखें। जैसे: BVM Sports Desk',
+          'Error: Enter at least 3 characters in Box 1 (Channel Name), e.g. BVM Sports Desk.'
+        )
+      );
+      return;
+    }
+    if (cleanHandle.length < 3) {
+      setCreateError(
+        t(
+          'गलती: Box 2 (@Handle) में कम से कम 3 English अक्षर या नंबर (a-z, 0-9, _) लिखें — बिना स्पेस के। जैसे: bvmsports',
+          'Error: Box 2 (@Handle) needs at least 3 English letters or numbers (a-z, 0-9, _) without spaces, e.g. bvmsports.'
+        )
+      );
       return;
     }
     const illegal = auditSamvadSafety([cleanName, cleanHandle, newChDesc]);
@@ -553,33 +630,71 @@ export function SamvadUpdatesChannelsPanel({
 
     setIsCreatingCh(true);
     try {
-      const headers = await getRequestAuthHeaders();
-      const res = await fetch('/api/samvad/channels', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json', ...headers },
-        body: JSON.stringify({
-          name: cleanName,
-          handle: cleanHandle,
-          description: newChDesc.trim(),
-          category: newChCategory,
-          accentColor: newChColor,
-        }),
-      });
-      const data = (await res.json().catch(() => ({}))) as {
+      const submitCreate = async () => {
+        const headers = await getRequestAuthHeaders(myUid);
+        return fetch('/api/samvad/channels', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json', ...headers },
+          body: JSON.stringify({
+            name: cleanName,
+            handle: cleanHandle,
+            description: newChDesc.trim(),
+            category: newChCategory,
+            accentColor: newChColor,
+          }),
+        });
+      };
+
+      let res = await submitCreate();
+      if (res.status === 401 && isVerifiedMember) {
+        const recovered = await recoverMemberSessionIfNeeded();
+        if (recovered) {
+          res = await submitCreate();
+        }
+      }
+
+      const rawText = await res.text().catch(() => '');
+      let data: {
         ok?: boolean;
         channel?: VajraChannel;
         error?: string;
         reason?: string;
-      };
+      } = {};
+      if (rawText) {
+        try {
+          data = JSON.parse(rawText) as typeof data;
+        } catch {
+          // non-JSON response (e.g. proxy/HTML during restart)
+        }
+      }
+
       if (!res.ok || !data.channel) {
-        setCreateError(data.reason || data.error || t('चैनल नहीं बन पाया।', 'Could not create channel.'));
+        const detail =
+          data.reason ||
+          data.error ||
+          (res.status === 401
+            ? t(
+                'सेशन एक्सपायर हो गया — कृपया ऊपर Profile से एक बार Re-Login करें या पेज रिफ्रेश करके फिर दबाएं।',
+                'Session not recognized on server — please refresh once or sign in again, then retry.'
+              )
+            : res.status >= 500
+              ? t(
+                  `सर्वर अभी रीस्टार्ट/व्यस्त है (HTTP ${res.status})। कृपया 5 सेकंड बाद फिर से Launch Channel दबाएं।`,
+                  `Server is restarting or busy (HTTP ${res.status}). Please tap Launch Channel again in 5 seconds.`
+                )
+              : t(
+                  `चैनल नहीं बन पाया (HTTP ${res.status})। कृपया सभी बॉक्स सही से भरकर दोबारा कोशिश करें।`,
+                  `Could not create channel (HTTP ${res.status}). Please check the fields and try again.`
+                ));
+        setCreateError(detail);
         setIsCreatingCh(false);
         return;
       }
       setChannels((prev) => [data.channel!, ...prev]);
       setDraftChannelId(data.channel.id);
       setSelectedChannelId(data.channel.id);
+      setSelectedCategoryFilter('all');
       setNewChName('');
       setNewChHandle('');
       setNewChDesc('');
@@ -587,7 +702,12 @@ export function SamvadUpdatesChannelsPanel({
       setComposerOpen(true);
       onToast(t(`नया वज्रसेतु चैनल ${data.channel.handle} तैयार है!`, `Broadcast Channel ${data.channel.handle} created!`));
     } catch {
-      setCreateError(t('नेटवर्क त्रुटि। कृपया फिर प्रयास करें।', 'Network error creating channel.'));
+      setCreateError(
+        t(
+          'नेटवर्क कनेक्शन नहीं मिला। इंटरनेट चेक करके दोबारा Launch Channel दबाएं।',
+          'Network error reaching server. Please check connection and tap Launch Channel again.'
+        )
+      );
     } finally {
       setIsCreatingCh(false);
     }
@@ -737,26 +857,36 @@ export function SamvadUpdatesChannelsPanel({
         mediaUrl = draftPhotoUrl;
       }
 
-      const headers = await getRequestAuthHeaders();
-      const res = await fetch(`/api/samvad/channels/${encodeURIComponent(draftChannelId)}/posts`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json', ...headers },
-        body: JSON.stringify({
-          id: postId,
-          text: clean,
-          mediaType,
-          mediaUrl,
-          originalFileName: draftVideoName || draftPhotoName || undefined,
-          fileSizeBytes: draftVideoFile ? draftVideoSize : undefined,
-          pollQuestion: isPoll ? pollQuestion.trim() : undefined,
-          pollOptions: isPoll
-            ? [pollOpt1.trim(), pollOpt2.trim()]
-                .filter(Boolean)
-                .map((label, i) => ({ id: `opt-${i + 1}`, label, votes: 0 }))
-            : undefined,
-        }),
-      });
+      const submitPost = async () => {
+        const headers = await getRequestAuthHeaders(myUid);
+        return fetch(`/api/samvad/channels/${encodeURIComponent(draftChannelId)}/posts`, {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json', ...headers },
+          body: JSON.stringify({
+            id: postId,
+            text: clean,
+            mediaType,
+            mediaUrl,
+            originalFileName: draftVideoName || draftPhotoName || undefined,
+            fileSizeBytes: draftVideoFile ? draftVideoSize : undefined,
+            pollQuestion: isPoll ? pollQuestion.trim() : undefined,
+            pollOptions: isPoll
+              ? [pollOpt1.trim(), pollOpt2.trim()]
+                  .filter(Boolean)
+                  .map((label, i) => ({ id: `opt-${i + 1}`, label, votes: 0 }))
+              : undefined,
+          }),
+        });
+      };
+
+      let res = await submitPost();
+      if (res.status === 401 && isVerifiedMember) {
+        const recovered = await recoverMemberSessionIfNeeded();
+        if (recovered) {
+          res = await submitPost();
+        }
+      }
 
       const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
@@ -905,12 +1035,35 @@ export function SamvadUpdatesChannelsPanel({
   const effectiveFollowing =
     externalFollowingOnly !== undefined ? externalFollowingOnly : filterFollowingOnly;
 
+  const filteredChannels = useMemo(() => {
+    const q = effectiveSearch.trim().toLowerCase();
+    return channels.filter((ch) => {
+      if (selectedCategoryFilter !== 'all' && ch.category !== selectedCategoryFilter) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        ch.nameEn.toLowerCase().includes(q) ||
+        ch.nameHi.toLowerCase().includes(q) ||
+        ch.handle.toLowerCase().includes(q) ||
+        ch.category.toLowerCase().includes(q)
+      );
+    });
+  }, [channels, selectedCategoryFilter, effectiveSearch]);
+
   const visiblePosts = useMemo(() => {
     const q = effectiveSearch.trim().toLowerCase();
     return posts
       .filter((p) => {
         if (selectedChannelId !== 'all' && p.channelId !== selectedChannelId) return false;
         const ch = channels.find((c) => c.id === p.channelId);
+        if (
+          selectedChannelId === 'all' &&
+          selectedCategoryFilter !== 'all' &&
+          ch?.category !== selectedCategoryFilter
+        ) {
+          return false;
+        }
         if (effectiveFollowing && ch && !isSubscribed(ch)) return false;
         if (!q) return true;
         const chName = (lang === 'hi' ? ch?.nameHi : ch?.nameEn) || '';
@@ -918,7 +1071,8 @@ export function SamvadUpdatesChannelsPanel({
         return (
           txt.toLowerCase().includes(q) ||
           chName.toLowerCase().includes(q) ||
-          (ch?.handle || '').toLowerCase().includes(q)
+          (ch?.handle || '').toLowerCase().includes(q) ||
+          (ch?.category || '').toLowerCase().includes(q)
         );
       })
       .sort((a, b) => {
@@ -926,7 +1080,16 @@ export function SamvadUpdatesChannelsPanel({
         if (!a.pinned && b.pinned) return 1;
         return b.createdAtMs - a.createdAtMs;
       });
-  }, [posts, selectedChannelId, effectiveFollowing, effectiveSearch, channels, isSubscribed, lang]);
+  }, [
+    posts,
+    selectedChannelId,
+    selectedCategoryFilter,
+    effectiveFollowing,
+    effectiveSearch,
+    channels,
+    isSubscribed,
+    lang,
+  ]);
 
   const cardSurface = darkMode
     ? 'bg-[#172230] border-white/10 text-slate-100'
@@ -1046,7 +1209,7 @@ export function SamvadUpdatesChannelsPanel({
       {createOpen && isVerifiedMember && (
         <form
           onSubmit={(e) => void handleCreateChannel(e)}
-          className={`rounded-3xl border p-4 sm:p-5 shadow-sm space-y-3 ${cardSurface}`}
+          className={`rounded-3xl border p-4 sm:p-5 shadow-sm space-y-3.5 ${cardSurface}`}
         >
           <div className="flex items-center justify-between gap-2">
             <h4 className={`font-display text-sm sm:text-base font-extrabold flex items-center gap-1.5 ${darkMode ? 'text-sky-300' : 'text-[#4C0519]'}`}>
@@ -1062,45 +1225,120 @@ export function SamvadUpdatesChannelsPanel({
             </button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <input
-              type="text"
-              required
-              value={newChName}
-              onChange={(e) => setNewChName(e.target.value)}
-              placeholder={t('चैनल का नाम * (जैसे: रांची न्यूज़)', 'Channel Name * (e.g. Ranchi News)')}
-              maxLength={60}
-              className={`h-11 px-3 rounded-xl border text-xs sm:text-sm ${inputSurface}`}
-            />
-            <input
-              type="text"
-              value={newChHandle}
-              onChange={(e) => setNewChHandle(e.target.value)}
-              placeholder={t('@हैंडल (जैसे: RanchiPulse)', '@handle (e.g. RanchiPulse)')}
-              maxLength={28}
-              className={`h-11 px-3 rounded-xl border text-xs sm:text-sm font-mono-num ${inputSurface}`}
-            />
-            <select
-              value={newChCategory}
-              onChange={(e) => setNewChCategory(e.target.value)}
-              className={`h-11 px-3 rounded-xl border text-xs sm:text-sm font-bold ${inputSurface}`}
-            >
-              <option value="Community">Community</option>
-              <option value="News">News & Updates</option>
-              <option value="Jobs & Alerts">Jobs & Education</option>
-              <option value="Business">Local Business</option>
-              <option value="Inspiration">Inspiration & Bhakti</option>
-            </select>
+          {/* Step-by-Step Guide: How to Fill Each Field */}
+          <div
+            className={`rounded-2xl border p-3 text-[11px] leading-relaxed space-y-1 ${
+              darkMode
+                ? 'bg-sky-500/10 border-sky-400/25 text-sky-100'
+                : 'bg-[#FFF5F7] border-[#FECDD3] text-[#6B122B]'
+            }`}
+          >
+            <p className="font-extrabold text-xs">
+              {t('कैसे भरें (आसान गाइड):', 'How to Fill (Quick Guide):')}
+            </p>
+            <p>
+              <strong>1. Channel Name:</strong>{' '}
+              {t('चैनल का नाम लिखें (कम से कम 3 अक्षर) — जैसे: BVM Sports Desk', 'Write your channel title (min 3 letters) — e.g. BVM Sports Desk')}
+            </p>
+            <p>
+              <strong>2. @Handle:</strong>{' '}
+              {t('सिर्फ English अक्षर (a-z), नंबर (0-9) व _ बिना स्पेस — जैसे: bvmsports', 'English letters (a-z), numbers (0-9) & _ only, no spaces — e.g. bvmsports')}
+            </p>
+            <p>
+              <strong>3. Category:</strong>{' '}
+              {t('Sports, Astrology, News, Jobs, Business आदि में से चुनें', 'Pick Sports, Astrology, News, Business, Inspiration, etc.')}
+            </p>
+            <p>
+              <strong>4. Description:</strong>{' '}
+              {t('चैनल किस विषय पर है लिखें (100% अपना ओरिजिनल कंटेंट)', 'Short line about your channel (100% original content)')}
+            </p>
           </div>
 
-          <input
-            type="text"
-            value={newChDesc}
-            onChange={(e) => setNewChDesc(e.target.value)}
-            placeholder={t('चैनल के बारे में लिखें (100% ओरिजिनल)...', 'Channel description (100% original)...')}
-            maxLength={240}
-            className={`w-full h-11 px-3 rounded-xl border text-xs sm:text-sm ${inputSurface}`}
-          />
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="space-y-1">
+              <label
+                htmlFor="vajra-ch-name"
+                className={`block text-[11px] font-extrabold ${darkMode ? 'text-sky-200' : 'text-[#881337]'}`}
+              >
+                {t('1. चैनल का नाम (Channel Name) *', '1. Channel Name *')}
+              </label>
+              <input
+                id="vajra-ch-name"
+                type="text"
+                required
+                value={newChName}
+                onChange={(e) => setNewChName(e.target.value)}
+                placeholder={t('जैसे: BVM Sports Desk', 'e.g. BVM Sports Desk')}
+                maxLength={60}
+                className={`w-full h-11 px-3 rounded-xl border text-xs sm:text-sm ${inputSurface}`}
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label
+                htmlFor="vajra-ch-handle"
+                className={`block text-[11px] font-extrabold ${darkMode ? 'text-sky-200' : 'text-[#881337]'}`}
+              >
+                {t('2. @हैंडल / यूजरनेम (Handle ID) *', '2. @Handle (a-z, 0-9, _) *')}
+              </label>
+              <input
+                id="vajra-ch-handle"
+                type="text"
+                value={newChHandle}
+                onChange={(e) => setNewChHandle(e.target.value)}
+                placeholder={t('जैसे: bvmsports (बिना स्पेस)', 'e.g. bvmsports (no spaces)')}
+                maxLength={28}
+                className={`w-full h-11 px-3 rounded-xl border text-xs sm:text-sm font-mono-num ${inputSurface}`}
+              />
+              {(newChHandle.trim() || newChName.trim()) && (
+                <p className={`text-[10px] font-mono-num ${darkMode ? 'text-emerald-300' : 'text-emerald-700'}`}>
+                  {t('बनेगा:', 'Final Handle:')} @
+                  {(newChHandle.trim().replace(/^@+/, '') || newChName.trim())
+                    .replace(/[^a-zA-Z0-9_]/g, '')
+                    .slice(0, 28) || '---'}
+                </p>
+              )}
+            </div>
+
+            <div className="space-y-1">
+              <label
+                htmlFor="vajra-ch-category"
+                className={`block text-[11px] font-extrabold ${darkMode ? 'text-sky-200' : 'text-[#881337]'}`}
+              >
+                {t('3. चैनल कैटेगरी (Category) *', '3. Channel Category *')}
+              </label>
+              <select
+                id="vajra-ch-category"
+                value={newChCategory}
+                onChange={(e) => setNewChCategory(e.target.value)}
+                className={`w-full h-11 px-3 rounded-xl border text-xs sm:text-sm font-bold ${inputSurface}`}
+              >
+                {VAJRA_CHANNEL_CATEGORIES.map((cat) => (
+                  <option key={cat.id} value={cat.id}>
+                    {lang === 'hi' ? cat.labelHi : cat.labelEn}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <label
+              htmlFor="vajra-ch-desc"
+              className={`block text-[11px] font-extrabold ${darkMode ? 'text-sky-200' : 'text-[#881337]'}`}
+            >
+              {t('4. चैनल विवरण (Channel Description)', '4. Channel Description (What is this channel about?)')}
+            </label>
+            <input
+              id="vajra-ch-desc"
+              type="text"
+              value={newChDesc}
+              onChange={(e) => setNewChDesc(e.target.value)}
+              placeholder={t('जैसे: रोज़ाना क्रिकेट मैच स्कोर, पिच रिपोर्ट व स्पोर्ट्स अपडेट्स', 'e.g. Daily original cricket analysis, match updates & sports tips')}
+              maxLength={240}
+              className={`w-full h-11 px-3 rounded-xl border text-xs sm:text-sm ${inputSurface}`}
+            />
+          </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
@@ -1130,17 +1368,93 @@ export function SamvadUpdatesChannelsPanel({
           </div>
 
           {createError && (
-            <div className="rounded-xl bg-red-600 text-white px-3 py-2 text-xs font-bold">
+            <div className="rounded-xl bg-red-600 text-white px-3 py-2.5 text-xs font-bold leading-snug">
               {createError}
             </div>
           )}
         </form>
       )}
 
+      {/* Channel Category Browse Bar */}
+      {!hideChannelDirectoryStrip && (
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedCategoryFilter('all');
+              setSelectedChannelId('all');
+              onFocusedChannelChange?.('all');
+            }}
+            className={`min-h-[34px] px-3 py-1 rounded-xl text-[11px] font-extrabold whitespace-nowrap cursor-pointer transition-colors ${
+              selectedCategoryFilter === 'all'
+                ? darkMode
+                  ? 'bg-sky-500 text-white'
+                  : 'bg-[#4C0519] text-white'
+                : darkMode
+                  ? 'bg-[#172230] border border-white/10 text-slate-300 hover:bg-white/10'
+                  : 'bg-white border border-[#FECDD3] text-[#881337] hover:bg-[#FFF5F7]'
+            }`}
+          >
+            {t(`सभी कैटेगरी (${channels.length})`, `All Categories (${channels.length})`)}
+          </button>
+          {VAJRA_CHANNEL_CATEGORIES.map((cat) => {
+            const count = channels.filter((c) => c.category === cat.id).length;
+            const active = selectedCategoryFilter === cat.id;
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => {
+                  setSelectedCategoryFilter(active ? 'all' : cat.id);
+                  setSelectedChannelId('all');
+                  onFocusedChannelChange?.('all');
+                }}
+                className={`min-h-[34px] px-3 py-1 rounded-xl text-[11px] font-extrabold whitespace-nowrap cursor-pointer transition-colors ${
+                  active
+                    ? darkMode
+                      ? 'bg-sky-500 text-white'
+                      : 'bg-[#4C0519] text-white'
+                    : darkMode
+                      ? 'bg-[#172230] border border-white/10 text-slate-300 hover:bg-white/10'
+                      : 'bg-white border border-[#FECDD3] text-[#881337] hover:bg-[#FFF5F7]'
+                }`}
+              >
+                {cat.id}
+                {count > 0 ? ` (${count})` : ''}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {/* Channel Directory Horizontal Strip */}
       {!hideChannelDirectoryStrip && (
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        {channels.map((ch) => {
+        {filteredChannels.length === 0 ? (
+          <div className={`sm:col-span-2 lg:col-span-4 rounded-2xl border p-5 text-center space-y-2 ${cardSurface}`}>
+            <p className="text-xs font-bold opacity-85">
+              {t(
+                `इस कैटेगरी (${selectedCategoryFilter}) में अभी कोई चैनल नहीं है — आप पहला चैनल लॉन्च करें!`,
+                `No channels in "${selectedCategoryFilter}" yet — launch the first one!`
+              )}
+            </p>
+            {isVerifiedMember && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (selectedCategoryFilter !== 'all') {
+                    setNewChCategory(selectedCategoryFilter);
+                  }
+                  setCreateOpen(true);
+                }}
+                className="min-h-[36px] px-4 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-xs font-extrabold cursor-pointer"
+              >
+                {t(`+ ${selectedCategoryFilter} चैनल बनाएं`, `+ Create ${selectedCategoryFilter} Channel`)}
+              </button>
+            )}
+          </div>
+        ) : (
+        filteredChannels.map((ch) => {
           const subscribed = isSubscribed(ch);
           const active = selectedChannelId === ch.id;
           const subCount =
@@ -1178,7 +1492,7 @@ export function SamvadUpdatesChannelsPanel({
                       {ch.verified && <ShieldCheck className="w-3.5 h-3.5 text-sky-400 shrink-0" />}
                     </p>
                     <p className={`text-[11px] font-mono-num truncate ${darkMode ? 'text-slate-400' : 'text-[#881337]'}`}>
-                      {ch.handle} · {subCount.toLocaleString('en-IN')} {t('सदस्य', 'subs')}
+                      {ch.handle} · {ch.category} · {subCount.toLocaleString('en-IN')} {t('सदस्य', 'subs')}
                     </p>
                   </div>
                 </div>
@@ -1214,7 +1528,8 @@ export function SamvadUpdatesChannelsPanel({
               </button>
             </div>
           );
-        })}
+        })
+        )}
       </div>
       )}
 
