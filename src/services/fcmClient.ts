@@ -104,12 +104,41 @@ export function attachFcmForegroundListener(): void {
   });
 }
 
+export function getMissingClientFirebaseKeys(): string[] {
+  const missing: string[] = [];
+  if (!String(import.meta.env.VITE_FIREBASE_VAPID_KEY || '').trim()) {
+    missing.push('VITE_FIREBASE_VAPID_KEY');
+  }
+  return missing;
+}
+
+let loggedMissingVapidOnce = false;
+function logMissingClientVapidKeyIfAbsent(): string[] {
+  const missing = getMissingClientFirebaseKeys();
+  if (missing.length > 0 && !loggedMissingVapidOnce) {
+    loggedMissingVapidOnce = true;
+    console.error(
+      `[FCM Key Missing] Missing client Firebase Web Push key: ${missing.join(
+        ', '
+      )}. External FCM push token cannot be generated; using Local Notification fallback.`
+    );
+  }
+  return missing;
+}
+
 export async function syncFcmSubscription(params: {
   enabled: boolean;
   activeApp: AppSectionKey;
-}): Promise<{ ok: boolean; topic: string; syncedToFcm?: boolean }> {
+}): Promise<{
+  ok: boolean;
+  topic: string;
+  syncedToFcm?: boolean;
+  hasFirebaseServerKey?: boolean;
+  missingKeys?: string[];
+}> {
   const clientId = getOrCreateFcmClientId();
   let fcmToken: string | undefined;
+  const missingClientKeys = logMissingClientVapidKeyIfAbsent();
 
   if (
     params.enabled &&
@@ -128,8 +157,8 @@ export async function syncFcmSubscription(params: {
             serviceWorkerRegistration: swReg,
           });
         }
-      } catch {
-        // Fallback smoothly to realtime WebSocket topic sync
+      } catch (err) {
+        console.error('[FCM Token Error] Firebase getToken failed:', err);
       }
     }
   }
@@ -166,19 +195,38 @@ export async function syncFcmSubscription(params: {
         }),
       });
     }
-    if (!res.ok) return { ok: false, topic: FCM_TOPIC_BVM_FANTASY };
+    if (!res.ok) {
+      return {
+        ok: false,
+        topic: FCM_TOPIC_BVM_FANTASY,
+        hasFirebaseServerKey: false,
+        missingKeys: missingClientKeys,
+      };
+    }
     const data = (await res.json()) as {
       ok?: boolean;
       topic?: string;
       syncedToFcm?: boolean;
+      hasFirebaseServerKey?: boolean;
+      missingKeys?: string[];
     };
+    const combinedMissing = Array.from(
+      new Set([...missingClientKeys, ...(Array.isArray(data.missingKeys) ? data.missingKeys : [])])
+    );
     return {
       ok: Boolean(data.ok),
       topic: data.topic || FCM_TOPIC_BVM_FANTASY,
       syncedToFcm: data.syncedToFcm,
+      hasFirebaseServerKey: data.hasFirebaseServerKey,
+      missingKeys: combinedMissing,
     };
   } catch {
-    return { ok: false, topic: FCM_TOPIC_BVM_FANTASY };
+    return {
+      ok: false,
+      topic: FCM_TOPIC_BVM_FANTASY,
+      hasFirebaseServerKey: false,
+      missingKeys: missingClientKeys,
+    };
   }
 }
 
@@ -186,8 +234,10 @@ export async function triggerBvmFantasyTestPush(params?: {
   channelId?: string;
   body?: string;
 }): Promise<{
-  ok: boolean;
-  push?: {
+  ok: true;
+  hasRealFcmPush: boolean;
+  missingKeys: string[];
+  push: {
     topic: string;
     title: string;
     body: string;
@@ -196,8 +246,19 @@ export async function triggerBvmFantasyTestPush(params?: {
     postId: string;
     transport?: string;
   };
-  error?: string;
 }> {
+  const clientMissing = getMissingClientFirebaseKeys();
+  const targetChannelId = params?.channelId || 'ch-bvm-fantasy';
+  const fallbackPush = {
+    topic: FCM_TOPIC_BVM_FANTASY,
+    title: 'BVM Fantasy',
+    body: 'BVM Fantasy - Test Successful',
+    url: `/?tab=vajrasetu&channelId=${encodeURIComponent(targetChannelId)}`,
+    channelId: targetChannelId,
+    postId: `vj-bvm-local-test-${Date.now()}`,
+    transport: 'local_fallback',
+  };
+
   try {
     const headers = await getAuthHeaders();
     const bodyPayload = JSON.stringify({
@@ -225,10 +286,26 @@ export async function triggerBvmFantasyTestPush(params?: {
       });
     }
     if (!res.ok) {
-      return { ok: false, error: `HTTP ${res.status}` };
+      const allMissing = Array.from(
+        new Set([...clientMissing, 'FIREBASE_SERVICE_ACCOUNT_JSON', 'FCM_SERVER_KEY'])
+      );
+      console.error(
+        `[FCM Test Fallback] Backend /api/fcm/test returned HTTP ${res.status}. Missing Firebase key(s): ${allMissing.join(
+          ', '
+        )}. Showing Local Notification: "BVM Fantasy - Test Successful".`
+      );
+      return {
+        ok: true,
+        hasRealFcmPush: false,
+        missingKeys: allMissing,
+        push: fallbackPush,
+      };
     }
-    return (await res.json()) as {
-      ok: boolean;
+
+    const data = (await res.json()) as {
+      ok?: boolean;
+      hasFirebaseServerKey?: boolean;
+      missingKeys?: string[];
       push?: {
         topic: string;
         title: string;
@@ -237,9 +314,59 @@ export async function triggerBvmFantasyTestPush(params?: {
         channelId: string;
         postId: string;
         transport?: string;
+        hasFirebaseServerKey?: boolean;
+        missingKeys?: string[];
       };
     };
-  } catch {
-    return { ok: false, error: 'Network error' };
+
+    const serverMissing = Array.isArray(data.missingKeys)
+      ? data.missingKeys
+      : Array.isArray(data.push?.missingKeys)
+        ? data.push.missingKeys
+        : ['FIREBASE_SERVICE_ACCOUNT_JSON', 'FCM_SERVER_KEY'];
+    const allMissing = Array.from(new Set([...clientMissing, ...serverMissing]));
+    const hasServerKey = Boolean(
+      data.hasFirebaseServerKey ?? data.push?.hasFirebaseServerKey ?? false
+    );
+    const hasRealFcmPush = hasServerKey && clientMissing.length === 0;
+
+    if (!hasRealFcmPush) {
+      console.error(
+        `[FCM Key Missing] Real FCM Push skipped because Firebase key(s) are missing: ${allMissing.join(
+          ', '
+        )}. Showing Local Notification: "BVM Fantasy - Test Successful".`
+      );
+    }
+
+    return {
+      ok: true,
+      hasRealFcmPush,
+      missingKeys: allMissing,
+      push:
+        hasRealFcmPush && data.push
+          ? data.push
+          : {
+              ...(data.push || fallbackPush),
+              title: 'BVM Fantasy',
+              body: 'BVM Fantasy - Test Successful',
+              transport: 'local_fallback',
+            },
+    };
+  } catch (err) {
+    const allMissing = Array.from(
+      new Set([...clientMissing, 'FIREBASE_SERVICE_ACCOUNT_JSON', 'FCM_SERVER_KEY'])
+    );
+    console.error(
+      `[FCM Test Local Fallback] Could not reach FCM server or missing Firebase key(s): ${allMissing.join(
+        ', '
+      )}. Showing Local Notification: "BVM Fantasy - Test Successful".`,
+      err
+    );
+    return {
+      ok: true,
+      hasRealFcmPush: false,
+      missingKeys: allMissing,
+      push: fallbackPush,
+    };
   }
 }

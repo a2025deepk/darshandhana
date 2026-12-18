@@ -448,6 +448,13 @@ export async function sendSystemNotification(
     });
     n.onclick = () => {
       window.focus();
+      try {
+        window.dispatchEvent(
+          new CustomEvent('darshandhana_local_notif_click', { detail: { url: targetUrl } })
+        );
+      } catch {
+        // ignore
+      }
       n.close();
     };
     return true;

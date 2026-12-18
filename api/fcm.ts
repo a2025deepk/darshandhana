@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
   FCM_TOPIC_BVM_FANTASY,
   extractFirstLineText,
+  getMissingFcmServerKeys,
   readServerlessFcmSubs,
   sendServerlessBvmFantasyPush,
   syncServerlessFcmTopic,
@@ -60,14 +61,21 @@ export default async function handler(req: ServerlessReq, res: ServerlessRes): P
 
   const body = await readJsonBody(req);
   const action = String(body.action || 'register').trim();
+  const missingKeys = getMissingFcmServerKeys();
+  const hasFirebaseServerKey = missingKeys.length < 2;
 
   if (action === 'test') {
     const channelId = sanitizeId(body.channelId) || 'ch-bvm-fantasy';
     const postId = sanitizeId(body.postId) || 'vj-bvm-test';
-    const firstLine = extractFirstLineText(
-      typeof body.body === 'string' ? body.body : '',
-      'Aaj ka BVM Fantasy Test Broadcast live hai! Tap karke seedha post kholein.'
-    );
+    const requestedBody = typeof body.body === 'string' ? body.body.trim() : '';
+    const firstLine = hasFirebaseServerKey
+      ? extractFirstLineText(
+          requestedBody,
+          'Aaj ka BVM Fantasy Test Broadcast live hai! Tap karke seedha post kholein.'
+        )
+      : requestedBody
+        ? extractFirstLineText(requestedBody)
+        : 'BVM Fantasy - Test Successful';
     const push = await sendServerlessBvmFantasyPush({
       channelId,
       channelHandle: '@bvmfantasy',
@@ -75,7 +83,12 @@ export default async function handler(req: ServerlessReq, res: ServerlessRes): P
       firstLine,
       isTest: true,
     });
-    sendJson(res, 200, { ok: true, push });
+    sendJson(res, 200, {
+      ok: true,
+      hasFirebaseServerKey: push.hasFirebaseServerKey,
+      missingKeys: push.missingKeys,
+      push,
+    });
     return;
   }
 
@@ -114,7 +127,7 @@ export default async function handler(req: ServerlessReq, res: ServerlessRes): P
   writeServerlessFcmSubs(subs);
 
   let syncedToFcm = false;
-  if (resolvedToken) {
+  if (resolvedToken && hasFirebaseServerKey) {
     syncedToFcm = await syncServerlessFcmTopic({ fcmToken: resolvedToken, enabled });
   }
 
@@ -123,6 +136,8 @@ export default async function handler(req: ServerlessReq, res: ServerlessRes): P
     topic: FCM_TOPIC_BVM_FANTASY,
     enabled,
     syncedToFcm,
+    hasFirebaseServerKey,
+    missingKeys,
     activeSubscriberCount: subs.filter((s) => s.enabled).length,
   });
 }

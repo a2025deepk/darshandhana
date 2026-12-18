@@ -1046,6 +1046,8 @@ export function SamvadUpdatesChannelsPanel({
           channelHandle?: string;
           postId?: string;
           transport?: string;
+          hasFirebaseServerKey?: boolean;
+          missingKeys?: string[];
         };
         error?: string;
         reason?: string;
@@ -1083,22 +1085,54 @@ export function SamvadUpdatesChannelsPanel({
       } catch {
         // ignore
       }
-      if (
-        data.fcmPush &&
-        isSystemNotificationPrefEnabled() &&
-        isAppNotificationEnabled('vajrasetu')
-      ) {
-        void sendSystemNotification({
-          title: data.fcmPush.title || 'BVM Fantasy',
-          body: data.fcmPush.body || 'New broadcast published in BVM Fantasy!',
-          tag: `fcm-${data.post!.id}`,
-          source: 'vajrasetu',
-          actionType: 'broadcast',
-          channelLabel: data.fcmPush.channelHandle || '@bvmfantasy',
-          mediaPreview: data.post!.mediaUrl,
-          mediaKind: data.post!.mediaType,
-          url: data.fcmPush.url || `/?tab=vajrasetu&channelId=${encodeURIComponent(data.post!.channelId)}&postId=${encodeURIComponent(data.post!.id)}`,
-        });
+      if (data.fcmPush && data.fcmPush.hasFirebaseServerKey === false) {
+        const missing = Array.isArray(data.fcmPush.missingKeys)
+          ? data.fcmPush.missingKeys.join(', ')
+          : 'FIREBASE_SERVICE_ACCOUNT_JSON, FCM_SERVER_KEY';
+        console.error(
+          `[FCM Key Missing] External FCM push skipped for broadcast (${missing}). Delivered via Local/Realtime Notification.`
+        );
+      }
+      if (isSystemNotificationPrefEnabled() && isAppNotificationEnabled('vajrasetu')) {
+        const targetCh = channels.find((c) => c.id === data.post!.channelId);
+        const isBvmCh =
+          targetCh?.handle?.toLowerCase() === '@bvmfantasy' ||
+          /bvm\s*fantasy/i.test(targetCh?.nameEn || '');
+        if (data.fcmPush && isBvmCh) {
+          void sendSystemNotification({
+            title: data.fcmPush.title || 'BVM Fantasy',
+            body: data.fcmPush.body || 'New broadcast published in BVM Fantasy!',
+            tag: `fcm-${data.post!.id}`,
+            source: 'vajrasetu',
+            actionType: 'broadcast',
+            channelLabel: data.fcmPush.channelHandle || '@bvmfantasy',
+            mediaPreview: data.post!.mediaUrl,
+            mediaKind: data.post!.mediaType,
+            url:
+              data.fcmPush.url ||
+              `/?tab=vajrasetu&channelId=${encodeURIComponent(data.post!.channelId)}&postId=${encodeURIComponent(
+                data.post!.id
+              )}`,
+          });
+        } else {
+          void sendSystemNotification({
+            title: data.fcmPush?.title || `3 · VajraSetu · ${targetCh?.nameEn || 'Channel'}`,
+            body:
+              data.fcmPush?.body ||
+              data.post!.textEn ||
+              data.post!.textHi ||
+              'New broadcast published!',
+            tag: `vj-post-${data.post!.id}`,
+            source: 'vajrasetu',
+            actionType: 'broadcast',
+            channelLabel: targetCh?.handle || '@VajraSetu',
+            mediaPreview: data.post!.mediaUrl,
+            mediaKind: data.post!.mediaType,
+            url: `/?tab=vajrasetu&channelId=${encodeURIComponent(data.post!.channelId)}&postId=${encodeURIComponent(
+              data.post!.id
+            )}`,
+          });
+        }
       }
       setSelectedChannelId(draftChannelId);
       onFocusedChannelChange?.(draftChannelId);

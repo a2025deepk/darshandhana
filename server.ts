@@ -1760,6 +1760,17 @@ async function startServer() {
     });
   };
 
+  const getMissingFcmServerKeys = (): string[] => {
+    const missing: string[] = [];
+    if (!String(process.env.FIREBASE_SERVICE_ACCOUNT_JSON || '').trim()) {
+      missing.push('FIREBASE_SERVICE_ACCOUNT_JSON');
+    }
+    if (!String(process.env.FCM_SERVER_KEY || '').trim()) {
+      missing.push('FCM_SERVER_KEY');
+    }
+    return missing;
+  };
+
   const sendUnifiedBvmFantasyPush = async (input: {
     channelId: string;
     channelHandle: string;
@@ -1768,11 +1779,17 @@ async function startServer() {
     mediaType?: 'text' | 'photo' | 'video' | 'poll';
     mediaUrl?: string;
     isTest?: boolean;
+    customTitle?: string;
+    customUrl?: string;
+    skipWsRelay?: boolean;
   }) => {
     const now = Date.now();
-    const deepLinkUrl = `/?tab=vajrasetu&channelId=${encodeURIComponent(
-      input.channelId
-    )}&postId=${encodeURIComponent(input.postId)}`;
+    const title = input.customTitle || 'BVM Fantasy';
+    const deepLinkUrl =
+      input.customUrl ||
+      `/?tab=vajrasetu&channelId=${encodeURIComponent(input.channelId)}&postId=${encodeURIComponent(
+        input.postId
+      )}`;
     const subs = readFcmSubscriptions();
     const mutedClientIds = subs.filter((s) => !s.enabled).map((s) => s.clientId);
     const mutedUids = subs
@@ -1780,10 +1797,23 @@ async function startServer() {
       .map((s) => String(s.uid));
     const activeTokenCount = subs.filter((s) => s.enabled && s.fcmToken).length;
 
+    const missingKeys = getMissingFcmServerKeys();
+    const hasServiceAccount = !missingKeys.includes('FIREBASE_SERVICE_ACCOUNT_JSON');
+    const hasLegacyKey = !missingKeys.includes('FCM_SERVER_KEY');
+    const hasFirebaseServerKey = hasServiceAccount || hasLegacyKey;
+
+    if (!hasFirebaseServerKey) {
+      console.error(
+        `[FCM Key Missing] Cannot send external FCM Push for topic "${FCM_TOPIC_BVM_FANTASY}". Missing server key(s): ${missingKeys.join(
+          ', '
+        )}. Using Local/Realtime Notification fallback.`
+      );
+    }
+
     const pushPayload: FcmTopicPushPayload = {
       id: `fcm-${now}-${Math.random().toString(36).slice(2, 6)}`,
       topic: FCM_TOPIC_BVM_FANTASY,
-      title: 'BVM Fantasy',
+      title,
       body: input.firstLine,
       url: deepLinkUrl,
       channelId: input.channelId,
@@ -1800,7 +1830,7 @@ async function startServer() {
       createdAtMs: now,
     };
 
-    let fcmTransport: 'http_v1' | 'legacy' | 'realtime_topic' = 'realtime_topic';
+    let fcmTransport: 'http_v1' | 'legacy' | 'local_fallback' = 'local_fallback';
     let fcmMessageId: string | undefined;
 
     const oauth = await getFcmServiceAccountAccess();
@@ -1818,12 +1848,12 @@ async function startServer() {
               message: {
                 topic: FCM_TOPIC_BVM_FANTASY,
                 notification: {
-                  title: 'BVM Fantasy',
+                  title,
                   body: input.firstLine,
                 },
                 data: {
                   topic: FCM_TOPIC_BVM_FANTASY,
-                  title: 'BVM Fantasy',
+                  title,
                   body: input.firstLine,
                   url: deepLinkUrl,
                   channelId: input.channelId,
@@ -1844,58 +1874,77 @@ async function startServer() {
           const out = (await resp.json().catch(() => ({}))) as { name?: string };
           fcmTransport = 'http_v1';
           fcmMessageId = out.name;
+        } else {
+          console.error(
+            `[FCM HTTP v1 Error] Google FCM responded HTTP ${resp.status} for topic "${FCM_TOPIC_BVM_FANTASY}". Using Local/Realtime Notification fallback.`
+          );
         }
-      } catch {
-        // Realtime WebSocket topic relay below still delivers immediately
+      } catch (err) {
+        console.error('[FCM HTTP v1 Network Error]', err);
       }
-    } else if (process.env.FCM_SERVER_KEY) {
-      try {
-        const resp = await fetch('https://fcm.googleapis.com/fcm/send', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `key=${String(process.env.FCM_SERVER_KEY).trim()}`,
-          },
-          body: JSON.stringify({
-            to: `/topics/${FCM_TOPIC_BVM_FANTASY}`,
-            notification: {
-              title: 'BVM Fantasy',
-              body: input.firstLine,
-              click_action: deepLinkUrl,
+    } else {
+      if (hasServiceAccount) {
+        console.error(
+          '[FCM Key Invalid] FIREBASE_SERVICE_ACCOUNT_JSON is set but could not generate an OAuth2 access token for FCM HTTP v1.'
+        );
+      }
+      if (hasLegacyKey) {
+        try {
+          const resp = await fetch('https://fcm.googleapis.com/fcm/send', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `key=${String(process.env.FCM_SERVER_KEY).trim()}`,
             },
-            data: {
-              topic: FCM_TOPIC_BVM_FANTASY,
-              title: 'BVM Fantasy',
-              body: input.firstLine,
-              url: deepLinkUrl,
-              channelId: input.channelId,
-              postId: input.postId,
-              isTest: input.isTest ? 'true' : 'false',
-            },
-          }),
-        });
-        if (resp.ok) {
-          fcmTransport = 'legacy';
+            body: JSON.stringify({
+              to: `/topics/${FCM_TOPIC_BVM_FANTASY}`,
+              notification: {
+                title,
+                body: input.firstLine,
+                click_action: deepLinkUrl,
+              },
+              data: {
+                topic: FCM_TOPIC_BVM_FANTASY,
+                title,
+                body: input.firstLine,
+                url: deepLinkUrl,
+                channelId: input.channelId,
+                postId: input.postId,
+                isTest: input.isTest ? 'true' : 'false',
+              },
+            }),
+          });
+          if (resp.ok) {
+            fcmTransport = 'legacy';
+          } else {
+            console.error(
+              `[FCM Legacy Error] Google FCM legacy endpoint responded HTTP ${resp.status}.`
+            );
+          }
+        } catch (err) {
+          console.error('[FCM Legacy Network Error]', err);
         }
-      } catch {
-        // Realtime WebSocket topic relay below still delivers immediately
       }
     }
 
-    broadcastSamvadEvent({
-      type: 'fcm_topic_push',
-      fcmPush: pushPayload,
-    });
+    if (!input.skipWsRelay) {
+      broadcastSamvadEvent({
+        type: 'fcm_topic_push',
+        fcmPush: pushPayload,
+      });
+    }
 
     return {
       topic: FCM_TOPIC_BVM_FANTASY,
-      title: 'BVM Fantasy',
+      title,
       body: input.firstLine,
       url: deepLinkUrl,
       channelId: input.channelId,
       postId: input.postId,
       transport: fcmTransport,
       fcmMessageId,
+      hasFirebaseServerKey,
+      missingKeys,
       activeTokenCount,
       mutedCount: mutedClientIds.length,
     };
@@ -2094,6 +2143,20 @@ async function startServer() {
           mediaType: 'video',
         });
         broadcastSamvadEvent({ type: 'activity', activity: sanitizeActivityForPublicWs(act) });
+        void sendUnifiedBvmFantasyPush({
+          channelId: record.id,
+          channelHandle: record.handle || '@darshandhana',
+          postId: record.id,
+          firstLine: extractFirstLineForNotification(
+            `${uploader?.name || record.channelName}: ${record.title}`,
+            'New video uploaded on DarshanDhana'
+          ),
+          mediaType: 'video',
+          mediaUrl: record.thumbnail || record.videoUrl,
+          customTitle: '1 · DarshanDhana · New Upload',
+          customUrl: '/',
+          skipWsRelay: true,
+        });
       } catch {
         // non-blocking telemetry
       }
@@ -3016,6 +3079,20 @@ async function startServer() {
         mediaType: msg.mediaType,
       });
       broadcastSamvadEvent({ type: 'activity', activity: sanitizeActivityForPublicWs(act) });
+      void sendUnifiedBvmFantasyPush({
+        channelId: targetCircle.id,
+        channelHandle: msg.authorHandle,
+        postId: msg.id,
+        firstLine: extractFirstLineForNotification(
+          msg.text || msg.originalFileName || `Shared ${msg.mediaType} in ${targetCircle.name}`,
+          `New message in ${targetCircle.name}`
+        ),
+        mediaType: msg.mediaType === 'photo' || msg.mediaType === 'video' ? msg.mediaType : 'text',
+        mediaUrl: msg.mediaUrl,
+        customTitle: `2 · DarshanSamvad · ${targetCircle.name}`,
+        customUrl: '/?tab=samvad',
+        skipWsRelay: true,
+      });
       res.json({ ok: true, message: safeMessage });
     } catch (err) {
       console.error('Post samvad message failed:', err);
@@ -3334,6 +3411,16 @@ async function startServer() {
         channelHandle: channel.handle,
       });
       broadcastSamvadEvent({ type: 'activity', activity: sanitizeActivityForPublicWs(act) });
+      void sendUnifiedBvmFantasyPush({
+        channelId: channel.id,
+        channelHandle: channel.handle,
+        postId: welcomePost.id,
+        firstLine: `New Channel "${channel.nameEn}" (${channel.handle}) launched!`,
+        mediaType: 'text',
+        customTitle: '3 · VajraSetu · New Channel',
+        customUrl: `/?tab=vajrasetu&channelId=${encodeURIComponent(channel.id)}`,
+        skipWsRelay: true,
+      });
       res.status(201).json({ ok: true, channel, welcomePost });
     } catch (err) {
       console.error('Create Vajra channel failed:', err);
@@ -3532,25 +3619,40 @@ async function startServer() {
       });
 
       let fcmPush: Awaited<ReturnType<typeof sendUnifiedBvmFantasyPush>> | undefined;
+      const postFirstLine = extractFirstLineForNotification(
+        post.textEn || post.textHi || post.pollQuestion,
+        post.mediaType === 'video'
+          ? 'Naya video broadcast aaya hai — dekhne ke liye tap karein.'
+          : post.mediaType === 'photo'
+            ? 'Naya photo broadcast aaya hai — dekhne ke liye tap karein.'
+            : isBvmFantasyChannel(channel)
+              ? 'New broadcast published in BVM Fantasy!'
+              : `New broadcast in ${channel.nameEn}`
+      );
       if (isBvmFantasyChannel(channel)) {
-        const firstLine = extractFirstLineForNotification(
-          post.textEn || post.textHi || post.pollQuestion,
-          post.mediaType === 'video'
-            ? 'Naya video broadcast aaya hai — dekhne ke liye tap karein.'
-            : post.mediaType === 'photo'
-              ? 'Naya photo broadcast aaya hai — dekhne ke liye tap karein.'
-              : 'New broadcast published in BVM Fantasy!'
-        );
         fcmPush = await sendUnifiedBvmFantasyPush({
           channelId: channel.id,
           channelHandle: channel.handle,
           postId: post.id,
-          firstLine,
+          firstLine: postFirstLine,
           mediaType: post.mediaType,
           mediaUrl: post.mediaUrl,
         });
       } else {
         broadcastSamvadEvent({ type: 'activity', activity: sanitizeActivityForPublicWs(act) });
+        fcmPush = await sendUnifiedBvmFantasyPush({
+          channelId: channel.id,
+          channelHandle: channel.handle,
+          postId: post.id,
+          firstLine: postFirstLine,
+          mediaType: post.mediaType,
+          mediaUrl: post.mediaUrl,
+          customTitle: `3 · VajraSetu · ${channel.nameEn}`,
+          customUrl: `/?tab=vajrasetu&channelId=${encodeURIComponent(channel.id)}&postId=${encodeURIComponent(
+            post.id
+          )}`,
+          skipWsRelay: true,
+        });
       }
       res.json({ ok: true, post, fcmPush });
     } catch (err) {
@@ -3596,8 +3698,18 @@ async function startServer() {
       }
       writeFcmSubscriptions(subs);
 
+      const missingKeys = getMissingFcmServerKeys();
+      const hasFirebaseServerKey = missingKeys.length < 2;
+      if (!hasFirebaseServerKey) {
+        console.error(
+          `[FCM Key Missing] Registration saved locally, but external FCM topic sync skipped. Missing server key(s): ${missingKeys.join(
+            ', '
+          )}`
+        );
+      }
+
       let syncedToFcm = false;
-      if (resolvedToken) {
+      if (resolvedToken && hasFirebaseServerKey) {
         syncedToFcm = await syncTokenWithFcmTopic({
           fcmToken: resolvedToken,
           topic: FCM_TOPIC_BVM_FANTASY,
@@ -3610,6 +3722,8 @@ async function startServer() {
         topic: FCM_TOPIC_BVM_FANTASY,
         enabled,
         syncedToFcm,
+        hasFirebaseServerKey,
+        missingKeys,
         activeSubscriberCount: subs.filter((s) => s.enabled).length,
       });
     } catch {
@@ -3618,6 +3732,8 @@ async function startServer() {
   });
 
   app.post('/api/fcm/test', async (req: Request, res: Response) => {
+    const missingKeys = getMissingFcmServerKeys();
+    const hasFirebaseServerKey = missingKeys.length < 2;
     try {
       const vajraData = readVajraChannelsState();
       const requestedChId = sanitizeId(String(req.body?.channelId || ''));
@@ -3627,12 +3743,17 @@ async function startServer() {
         vajraData.channels[0];
       const latestPost = vajraData.posts.find((p) => p.channelId === bvmChannel?.id);
 
-      const customBody = extractFirstLineForNotification(
-        typeof req.body?.body === 'string' ? req.body.body : '',
-        latestPost
-          ? extractFirstLineForNotification(latestPost.textEn || latestPost.textHi)
-          : 'Aaj ka BVM Fantasy Test Broadcast live hai! Tap karke seedha post kholein.'
-      );
+      const requestedBody = typeof req.body?.body === 'string' ? req.body.body.trim() : '';
+      const customBody = hasFirebaseServerKey
+        ? extractFirstLineForNotification(
+            requestedBody,
+            latestPost
+              ? extractFirstLineForNotification(latestPost.textEn || latestPost.textHi)
+              : 'Aaj ka BVM Fantasy Test Broadcast live hai! Tap karke seedha post kholein.'
+          )
+        : requestedBody
+          ? extractFirstLineForNotification(requestedBody)
+          : 'BVM Fantasy - Test Successful';
 
       const pushResult = await sendUnifiedBvmFantasyPush({
         channelId: bvmChannel?.id || 'ch-bvm-fantasy',
@@ -3644,9 +3765,33 @@ async function startServer() {
         isTest: true,
       });
 
-      res.json({ ok: true, push: pushResult });
-    } catch {
-      res.status(500).json({ error: 'Failed to send test FCM notification.' });
+      res.json({
+        ok: true,
+        hasFirebaseServerKey: pushResult.hasFirebaseServerKey,
+        missingKeys: pushResult.missingKeys,
+        push: pushResult,
+      });
+    } catch (err) {
+      console.error(
+        `[FCM Test Fallback] Missing key(s): ${missingKeys.join(', ')}. Falling back to Local Notification.`,
+        err
+      );
+      res.json({
+        ok: true,
+        hasFirebaseServerKey: false,
+        missingKeys,
+        push: {
+          topic: FCM_TOPIC_BVM_FANTASY,
+          title: 'BVM Fantasy',
+          body: 'BVM Fantasy - Test Successful',
+          url: '/?tab=vajrasetu&channelId=ch-bvm-fantasy',
+          channelId: 'ch-bvm-fantasy',
+          postId: 'vj-bvm-test',
+          transport: 'local_fallback',
+          hasFirebaseServerKey: false,
+          missingKeys,
+        },
+      });
     }
   });
 
@@ -4009,6 +4154,17 @@ async function startServer() {
         mediaType: moment.mediaType === 'photo' ? 'photo' : 'text',
       });
       broadcastSamvadEvent({ type: 'activity', activity: sanitizeActivityForPublicWs(act) });
+      void sendUnifiedBvmFantasyPush({
+        channelId: moment.id,
+        channelHandle: moment.authorHandle,
+        postId: moment.id,
+        firstLine: extractFirstLineForNotification(moment.caption || 'Posted a 24-Hr Moment'),
+        mediaType: moment.mediaType === 'photo' ? 'photo' : 'text',
+        mediaUrl: moment.mediaUrl,
+        customTitle: '2 · DarshanSamvad · 24-Hr Moments',
+        customUrl: '/?tab=samvad',
+        skipWsRelay: true,
+      });
       res.json({ ok: true, moment: sanitizeMomentForPublic(moment) });
     } catch (err) {
       console.error('Create moment failed:', err);

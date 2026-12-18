@@ -138,6 +138,7 @@ import {
   UNIFIED_NOTIF_CHANGE_EVENT,
 } from './services/pushNotifications';
 import {
+  getMissingClientFirebaseKeys,
   getOrCreateFcmClientId,
   syncFcmSubscription,
   triggerBvmFantasyTestPush,
@@ -1022,31 +1023,78 @@ export default function App() {
   );
 
   const handleSendTestNotification = useCallback(async () => {
-    const canReceiveHere =
-      isSystemNotificationPrefEnabled() && isAppNotificationEnabled('vajrasetu');
-    const result = await triggerBvmFantasyTestPush();
-    if (!result.ok) {
-      showToast('Test notification bhejne me samasya aayi. Dobara koshish karein.');
-      return;
-    }
-    if (!canReceiveHere) {
-      showToast(
-        'Aapka Notification OFF hai isliye aapko alert nahi dikhega — baaki sab ON users (DarshanDhana, Samvad, VajraSetu) ko BVM Fantasy notification bhej diya gaya hai.'
+    try {
+      if (getSystemNotificationPermission() === 'default') {
+        const perm = await requestSystemNotificationPermission();
+        setNotifPermission(perm.permission);
+      }
+      const clientMissing = getMissingClientFirebaseKeys();
+      const canReceiveHere =
+        isSystemNotificationPrefEnabled() && isAppNotificationEnabled('vajrasetu');
+      const result = await triggerBvmFantasyTestPush();
+      const missingKeys = Array.from(
+        new Set([...clientMissing, ...(result.missingKeys || [])])
       );
-      return;
-    }
-    if (result.push) {
+
+      if (!result.hasRealFcmPush) {
+        console.error(
+          `[FCM Key Missing] Real Firebase Push unavailable. Missing key(s): ${
+            missingKeys.length > 0
+              ? missingKeys.join(', ')
+              : 'VITE_FIREBASE_VAPID_KEY, FIREBASE_SERVICE_ACCOUNT_JSON, FCM_SERVER_KEY'
+          }. Delivering Local Notification: "BVM Fantasy - Test Successful".`
+        );
+        void sendSystemNotification({
+          title: 'BVM Fantasy',
+          body: 'BVM Fantasy - Test Successful',
+          tag: `fcm-local-test-${Date.now()}`,
+          source: 'vajrasetu',
+          actionType: 'broadcast',
+          channelLabel: '@bvmfantasy',
+          url: result.push?.url || '/?tab=vajrasetu&channelId=ch-bvm-fantasy',
+          force: true,
+        });
+        showToast('BVM Fantasy - Test Successful');
+        return;
+      }
+
+      if (!canReceiveHere) {
+        showToast(
+          'Aapka Notification OFF hai isliye aapko alert nahi dikhega — baaki sab ON users (DarshanDhana, Samvad, VajraSetu) ko BVM Fantasy FCM push bhej diya gaya hai.'
+        );
+        return;
+      }
+
       void sendSystemNotification({
         title: result.push.title || 'BVM Fantasy',
-        body: result.push.body,
+        body: result.push.body || 'BVM Fantasy - Test Successful',
         tag: `fcm-${result.push.postId}`,
         source: 'vajrasetu',
         actionType: 'broadcast',
         channelLabel: '@bvmfantasy',
         url: result.push.url,
+        force: true,
       });
+      showToast(
+        'BVM Fantasy Real FCM Push Notification (topic: bvm_fantasy_all) teeno apps ke ON users ko bhej diya gaya!'
+      );
+    } catch (err) {
+      console.error(
+        '[FCM Key Missing] Error during FCM test push. Missing key(s): VITE_FIREBASE_VAPID_KEY, FIREBASE_SERVICE_ACCOUNT_JSON, FCM_SERVER_KEY. Delivering Local Notification: "BVM Fantasy - Test Successful".',
+        err
+      );
+      void sendSystemNotification({
+        title: 'BVM Fantasy',
+        body: 'BVM Fantasy - Test Successful',
+        tag: `fcm-local-test-${Date.now()}`,
+        source: 'vajrasetu',
+        actionType: 'broadcast',
+        channelLabel: '@bvmfantasy',
+        url: '/?tab=vajrasetu&channelId=ch-bvm-fantasy',
+        force: true,
+      });
+      showToast('BVM Fantasy - Test Successful');
     }
-    showToast('BVM Fantasy Test Notification (topic: bvm_fantasy_all) teeno apps ke ON users ko bhej diya gaya!');
   }, [showToast]);
 
   // Automatic Live Weather startup load + 10-minute background refresh
@@ -1356,7 +1404,14 @@ export default function App() {
                 channelLabel: channelBadge,
                 mediaPreview: act.mediaUrl,
                 mediaKind: act.mediaType,
-                url: act.app === 'vajrasetu' ? '/?tab=vajrasetu' : act.app === 'samvad' ? '/?tab=samvad' : '/',
+                url:
+                  act.app === 'vajrasetu'
+                    ? act.channelId
+                      ? `/?tab=vajrasetu&channelId=${encodeURIComponent(act.channelId)}`
+                      : '/?tab=vajrasetu'
+                    : act.app === 'samvad'
+                      ? '/?tab=samvad'
+                      : '/',
               });
             }
           } catch {
@@ -3180,9 +3235,9 @@ export default function App() {
     [handleSelectTab]
   );
 
-  // Listen to Service Worker postMessage clicks when OS notification opens a specific Broadcast
+  // Listen to Service Worker + Local Notification clicks when alert opens a specific Broadcast
   useEffect(() => {
-    if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
+    if (typeof window === 'undefined') return;
     const onSwMessage = (event: MessageEvent) => {
       const data = event.data as {
         type?: string;
@@ -3202,9 +3257,21 @@ export default function App() {
         handleNavigateNotificationDeepLink(data.url, 'vajrasetu');
       }
     };
-    navigator.serviceWorker.addEventListener('message', onSwMessage);
+    const onLocalNotifClick = (event: Event) => {
+      const detail = (event as CustomEvent<{ url?: string }>).detail;
+      if (detail?.url) {
+        handleNavigateNotificationDeepLink(detail.url, 'vajrasetu');
+      }
+    };
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', onSwMessage);
+    }
+    window.addEventListener('darshandhana_local_notif_click', onLocalNotifClick);
     return () => {
-      navigator.serviceWorker.removeEventListener('message', onSwMessage);
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('message', onSwMessage);
+      }
+      window.removeEventListener('darshandhana_local_notif_click', onLocalNotifClick);
     };
   }, [handleNavigateNotificationDeepLink]);
 

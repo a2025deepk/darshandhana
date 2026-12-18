@@ -23,11 +23,24 @@ export interface BvmFcmPushSummary {
   channelId: string;
   channelHandle: string;
   postId: string;
-  transport: 'http_v1' | 'legacy' | 'realtime_topic';
+  transport: 'http_v1' | 'legacy' | 'local_fallback';
   fcmMessageId?: string;
+  hasFirebaseServerKey: boolean;
+  missingKeys: string[];
   isTest: boolean;
   mutedClientIds: string[];
   mutedUids: string[];
+}
+
+export function getMissingFcmServerKeys(): string[] {
+  const missing: string[] = [];
+  if (!String(process.env.FIREBASE_SERVICE_ACCOUNT_JSON || '').trim()) {
+    missing.push('FIREBASE_SERVICE_ACCOUNT_JSON');
+  }
+  if (!String(process.env.FCM_SERVER_KEY || '').trim()) {
+    missing.push('FCM_SERVER_KEY');
+  }
+  return missing;
 }
 
 export function isBvmFantasyChannelMatch(ch?: {
@@ -196,15 +209,33 @@ export async function sendServerlessBvmFantasyPush(input: {
   postId: string;
   firstLine: string;
   isTest?: boolean;
+  customTitle?: string;
+  customUrl?: string;
 }): Promise<BvmFcmPushSummary> {
-  const deepLinkUrl = `/?tab=vajrasetu&channelId=${encodeURIComponent(
-    input.channelId
-  )}&postId=${encodeURIComponent(input.postId)}`;
+  const title = input.customTitle || 'BVM Fantasy';
+  const deepLinkUrl =
+    input.customUrl ||
+    `/?tab=vajrasetu&channelId=${encodeURIComponent(input.channelId)}&postId=${encodeURIComponent(
+      input.postId
+    )}`;
   const subs = readServerlessFcmSubs();
   const mutedClientIds = subs.filter((s) => !s.enabled).map((s) => s.clientId);
   const mutedUids = subs.filter((s) => !s.enabled && s.uid).map((s) => String(s.uid));
 
-  let transport: BvmFcmPushSummary['transport'] = 'realtime_topic';
+  const missingKeys = getMissingFcmServerKeys();
+  const hasServiceAccount = !missingKeys.includes('FIREBASE_SERVICE_ACCOUNT_JSON');
+  const hasLegacyKey = !missingKeys.includes('FCM_SERVER_KEY');
+  const hasFirebaseServerKey = hasServiceAccount || hasLegacyKey;
+
+  if (!hasFirebaseServerKey) {
+    console.error(
+      `[FCM Key Missing] Missing Firebase Server Push key(s): ${missingKeys.join(
+        ', '
+      )}. Falling back to Local Notification.`
+    );
+  }
+
+  let transport: BvmFcmPushSummary['transport'] = 'local_fallback';
   let fcmMessageId: string | undefined;
 
   const oauth = await getOAuthAccessToken();
@@ -222,12 +253,12 @@ export async function sendServerlessBvmFantasyPush(input: {
             message: {
               topic: FCM_TOPIC_BVM_FANTASY,
               notification: {
-                title: 'BVM Fantasy',
+                title,
                 body: input.firstLine,
               },
               data: {
                 topic: FCM_TOPIC_BVM_FANTASY,
-                title: 'BVM Fantasy',
+                title,
                 body: input.firstLine,
                 url: deepLinkUrl,
                 channelId: input.channelId,
@@ -248,46 +279,59 @@ export async function sendServerlessBvmFantasyPush(input: {
         const out = (await resp.json().catch(() => ({}))) as { name?: string };
         transport = 'http_v1';
         fcmMessageId = out.name;
+      } else {
+        console.error(`[FCM HTTP v1 Error] Google FCM responded HTTP ${resp.status}.`);
       }
-    } catch {
-      // ignore
+    } catch (err) {
+      console.error('[FCM HTTP v1 Network Error]', err);
     }
-  } else if (process.env.FCM_SERVER_KEY) {
-    try {
-      const resp = await fetch('https://fcm.googleapis.com/fcm/send', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `key=${String(process.env.FCM_SERVER_KEY).trim()}`,
-        },
-        body: JSON.stringify({
-          to: `/topics/${FCM_TOPIC_BVM_FANTASY}`,
-          notification: {
-            title: 'BVM Fantasy',
-            body: input.firstLine,
-            click_action: deepLinkUrl,
+  } else {
+    if (hasServiceAccount) {
+      console.error(
+        '[FCM Key Invalid] FIREBASE_SERVICE_ACCOUNT_JSON could not generate an OAuth access token.'
+      );
+    }
+    if (hasLegacyKey) {
+      try {
+        const resp = await fetch('https://fcm.googleapis.com/fcm/send', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `key=${String(process.env.FCM_SERVER_KEY).trim()}`,
           },
-          data: {
-            topic: FCM_TOPIC_BVM_FANTASY,
-            title: 'BVM Fantasy',
-            body: input.firstLine,
-            url: deepLinkUrl,
-            channelId: input.channelId,
-            channelHandle: input.channelHandle || '@bvmfantasy',
-            postId: input.postId,
-            isTest: input.isTest ? 'true' : 'false',
-          },
-        }),
-      });
-      if (resp.ok) transport = 'legacy';
-    } catch {
-      // ignore
+          body: JSON.stringify({
+            to: `/topics/${FCM_TOPIC_BVM_FANTASY}`,
+            notification: {
+              title,
+              body: input.firstLine,
+              click_action: deepLinkUrl,
+            },
+            data: {
+              topic: FCM_TOPIC_BVM_FANTASY,
+              title,
+              body: input.firstLine,
+              url: deepLinkUrl,
+              channelId: input.channelId,
+              channelHandle: input.channelHandle || '@bvmfantasy',
+              postId: input.postId,
+              isTest: input.isTest ? 'true' : 'false',
+            },
+          }),
+        });
+        if (resp.ok) {
+          transport = 'legacy';
+        } else {
+          console.error(`[FCM Legacy Error] Google FCM legacy endpoint responded HTTP ${resp.status}.`);
+        }
+      } catch (err) {
+        console.error('[FCM Legacy Network Error]', err);
+      }
     }
   }
 
   return {
     topic: FCM_TOPIC_BVM_FANTASY,
-    title: 'BVM Fantasy',
+    title,
     body: input.firstLine,
     url: deepLinkUrl,
     channelId: input.channelId,
@@ -295,6 +339,8 @@ export async function sendServerlessBvmFantasyPush(input: {
     postId: input.postId,
     transport,
     fcmMessageId,
+    hasFirebaseServerKey,
+    missingKeys,
     isTest: Boolean(input.isTest),
     mutedClientIds,
     mutedUids,

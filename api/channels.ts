@@ -424,23 +424,27 @@ export default async function handler(req: ServerlessReq, res: ServerlessRes): P
 
       store.posts = [post, ...store.posts].slice(0, 1200);
       writeStore(store);
-      let fcmPush: Awaited<ReturnType<typeof sendServerlessBvmFantasyPush>> | undefined;
-      if (isBvmFantasyChannelMatch(channel)) {
-        const firstLine = extractFirstLineText(
-          post.textEn || post.textHi || post.pollQuestion,
-          post.mediaType === 'video'
-            ? 'Naya video broadcast aaya hai — dekhne ke liye tap karein.'
-            : post.mediaType === 'photo'
-              ? 'Naya photo broadcast aaya hai — dekhne ke liye tap karein.'
-              : 'New broadcast published in BVM Fantasy!'
-        );
-        fcmPush = await sendServerlessBvmFantasyPush({
-          channelId: channel.id,
-          channelHandle: channel.handle,
-          postId: post.id,
-          firstLine,
-        });
-      }
+      const firstLine = extractFirstLineText(
+        post.textEn || post.textHi || post.pollQuestion,
+        post.mediaType === 'video'
+          ? 'Naya video broadcast aaya hai — dekhne ke liye tap karein.'
+          : post.mediaType === 'photo'
+            ? 'Naya photo broadcast aaya hai — dekhne ke liye tap karein.'
+            : isBvmFantasyChannelMatch(channel)
+              ? 'New broadcast published in BVM Fantasy!'
+              : `New broadcast in ${channel.nameEn}`
+      );
+      const isBvm = isBvmFantasyChannelMatch(channel);
+      const fcmPush = await sendServerlessBvmFantasyPush({
+        channelId: channel.id,
+        channelHandle: channel.handle,
+        postId: post.id,
+        firstLine,
+        customTitle: isBvm ? 'BVM Fantasy' : `3 · VajraSetu · ${channel.nameEn}`,
+        customUrl: `/?tab=vajrasetu&channelId=${encodeURIComponent(channel.id)}&postId=${encodeURIComponent(
+          post.id
+        )}`,
+      });
       sendJson(res, 201, { ok: true, post, channel, fcmPush });
       return;
     }
