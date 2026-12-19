@@ -210,6 +210,8 @@ export interface VideoItem {
   videoUrl?: string;
   audioUrl?: string;
   customMusicTitle?: string;
+  spokenAudioText?: string;
+  spokenLang?: 'hi' | 'en';
   youtubeId?: string;
   publishedAt: string;
   sceneTone: 'sunset' | 'monsoon' | 'hearth' | 'river' | 'courtyard';

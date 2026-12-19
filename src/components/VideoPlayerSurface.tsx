@@ -2,6 +2,7 @@ import {
   ArrowLeft,
   FastForward,
   GripHorizontal,
+  Mic,
   MoveHorizontal,
   Pause,
   PictureInPicture2,
@@ -20,6 +21,15 @@ import { formatTimecode, LOCAL_ADS } from '../data/initialData';
 import { useAutoLandscapePlayer } from '../hooks/useAutoLandscapePlayer';
 import { useAutoNetworkQuality } from '../hooks/useAutoNetworkQuality';
 import { LocalAd, VideoItem, VideoQuality } from '../types';
+import {
+  attachMediaVolumeBoost,
+  buildSpokenWishForItem,
+  getNextVolumeBoost,
+  getSavedVolumeBoost,
+  saveVolumeBoost,
+  speakVoiceText,
+  stopVoiceSpeech,
+} from '../utils/voiceSound';
 
 /** Exact YouTube-style 4-corner Fullscreen icon (enter / exit) */
 function FourCornerFullscreenIcon({ isFullscreen }: { isFullscreen: boolean }) {
@@ -90,6 +100,8 @@ export function VideoPlayerSurface({
   const [rewarded, setRewarded] = useState(false);
   const [playerControlsVisible, setPlayerControlsVisible] = useState(!autoPlay);
   const [isPiPActive, setIsPiPActive] = useState(false);
+  const [volumeBoost, setVolumeBoost] = useState<number>(() => getSavedVolumeBoost());
+  const [isVoiceSpeaking, setIsVoiceSpeaking] = useState(false);
   const [seekToast, setSeekToast] = useState<string | null>(null);
   const seekToastTimerRef = useRef<number | null>(null);
 
@@ -342,26 +354,30 @@ export function VideoPlayerSurface({
     let cleanupUnlock: (() => void) | null = null;
 
     // If a dedicated royalty-free audio track is paired with a silent stock video, mute the video element & drive sound through bgAudio
-    el.muted = externalAudioLink ? true : effectiveMainMuted;
+    el.muted = externalAudioLink || Boolean(video.spokenAudioText) ? true : effectiveMainMuted;
     el.volume = 1;
     el.playbackRate = playbackRate;
+    attachMediaVolumeBoost(el, volumeBoost);
 
     if (bgAudio && externalAudioLink) {
-      bgAudio.muted = effectiveMainMuted;
-      bgAudio.volume = 0.85;
+      bgAudio.muted = Boolean(video.spokenAudioText) ? true : effectiveMainMuted;
+      bgAudio.volume = 1;
       bgAudio.playbackRate = playbackRate;
+      attachMediaVolumeBoost(bgAudio, volumeBoost);
     }
 
     const attachAudioUnlock = () => {
       const unlockAudio = () => {
-        if (videoElRef.current && !externalAudioLink) {
+        if (videoElRef.current && !externalAudioLink && !video.spokenAudioText) {
           videoElRef.current.muted = false;
           videoElRef.current.volume = 1;
+          attachMediaVolumeBoost(videoElRef.current, volumeBoost);
           videoElRef.current.play().catch(() => {});
         }
-        if (bgAudioRef.current && externalAudioLink && !effectiveMainMuted) {
+        if (bgAudioRef.current && externalAudioLink && !video.spokenAudioText && !effectiveMainMuted) {
           bgAudioRef.current.muted = false;
-          bgAudioRef.current.volume = 0.85;
+          bgAudioRef.current.volume = 1;
+          attachMediaVolumeBoost(bgAudioRef.current, volumeBoost);
           bgAudioRef.current.play().catch(() => {});
         }
         window.removeEventListener('pointerdown', unlockAudio);
@@ -386,7 +402,7 @@ export function VideoPlayerSurface({
           attachAudioUnlock();
         }
       });
-      if (bgAudio && externalAudioLink && !effectiveMainMuted) {
+      if (bgAudio && externalAudioLink && !video.spokenAudioText && !effectiveMainMuted) {
         bgAudio.play().catch(() => {
           attachAudioUnlock();
         });
@@ -400,7 +416,7 @@ export function VideoPlayerSurface({
       cleanupUnlock?.();
       if (bgAudio) bgAudio.pause();
     };
-  }, [isPlaying, effectiveMainMuted, playbackRate, externalVideoLink, externalAudioLink]);
+  }, [isPlaying, effectiveMainMuted, playbackRate, externalVideoLink, externalAudioLink, volumeBoost, video.spokenAudioText]);
 
   // Enable Auto Picture-in-Picture + MediaSession when user presses mobile Home/Menu button
   useEffect(() => {
@@ -464,69 +480,57 @@ export function VideoPlayerSurface({
     }
   }, [currentTime, rewarded, onCoinEarned, video.id, video.coinReward]);
 
-  // Main video ambient synth (automatically pauses when effectiveMainMuted is true during mid-roll ad!)
+  // Spoken Voice ("bolne wala sound") instead of instrumental dhun for Moments, Cards, Curated Scenes & attached Voice Wishes!
   useEffect(() => {
-    const cleanupAudio = () => {
-      if (audioIntervalRef.current) {
-        window.clearInterval(audioIntervalRef.current);
-        audioIntervalRef.current = null;
-      }
-      if (audioCtxRef.current) {
-        audioCtxRef.current.close().catch(() => {});
-        audioCtxRef.current = null;
-      }
-    };
+    // Also clean up any legacy audio timer/context
+    if (audioIntervalRef.current) {
+      window.clearInterval(audioIntervalRef.current);
+      audioIntervalRef.current = null;
+    }
+    if (audioCtxRef.current) {
+      audioCtxRef.current.close().catch(() => {});
+      audioCtxRef.current = null;
+    }
 
-    if (externalVideoLink || video.youtubeId || !isPlaying || effectiveMainMuted) {
-      cleanupAudio();
+    const shouldAutoSpeak =
+      Boolean(video.spokenAudioText) ||
+      video.mediaKind === 'moment' ||
+      video.mediaKind === 'card' ||
+      (!externalVideoLink && !externalAudioLink && !video.youtubeId);
+
+    if (!shouldAutoSpeak || !isPlaying || effectiveMainMuted) {
+      stopVoiceSpeech();
+      setIsVoiceSpeaking(false);
       return;
     }
 
-    try {
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      const ctx = new AudioCtx();
-      audioCtxRef.current = ctx;
+    const speechLang = video.spokenLang || (video.language?.toLowerCase().includes('eng') ? 'en' : 'hi');
+    const text = buildSpokenWishForItem(video, speechLang);
+    speakVoiceText(text, {
+      lang: speechLang,
+      loop: Boolean(video.spokenAudioText),
+      onStart: () => setIsVoiceSpeaking(true),
+      onEnd: () => setIsVoiceSpeaking(false),
+    });
 
-      const scaleByTone: Record<VideoItem['sceneTone'], number[]> = {
-        sunset: [261.63, 293.66, 329.63, 392.0, 440.0],
-        monsoon: [220.0, 261.63, 293.66, 329.63, 392.0],
-        hearth: [246.94, 293.66, 329.63, 369.99, 440.0],
-        river: [293.66, 329.63, 392.0, 440.0, 523.25],
-        courtyard: [261.63, 329.63, 392.0, 440.0, 523.25],
-      };
-
-      const notes = scaleByTone[video.sceneTone] || scaleByTone.sunset;
-      let step = 0;
-
-      const playNote = () => {
-        if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') return;
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'triangle';
-        osc.frequency.value = notes[step % notes.length];
-        step += 1;
-
-        const now = ctx.currentTime;
-        gain.gain.setValueAtTime(0.001, now);
-        gain.gain.exponentialRampToValueAtTime(0.045, now + 0.12);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.85);
-
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(now);
-        osc.stop(now + 0.9);
-      };
-
-      playNote();
-      audioIntervalRef.current = window.setInterval(playNote, 920);
-    } catch {
-      // Ignore if browser blocks audio
-    }
-
-    return cleanupAudio;
-  }, [isPlaying, effectiveMainMuted, externalVideoLink, video.youtubeId, video.sceneTone]);
+    return () => {
+      stopVoiceSpeech();
+      setIsVoiceSpeaking(false);
+    };
+  }, [
+    isPlaying,
+    effectiveMainMuted,
+    externalVideoLink,
+    externalAudioLink,
+    video.id,
+    video.youtubeId,
+    video.mediaKind,
+    video.spokenAudioText,
+    video.spokenLang,
+    video.language,
+    video.title,
+    video.caption,
+  ]);
 
   // Drag-to-expand video height handle
   const handleResizePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -1306,6 +1310,61 @@ export function VideoPlayerSurface({
                   ) : (
                     <Volume2 className="w-4 h-4" />
                   )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    const next = getNextVolumeBoost(volumeBoost);
+                    setVolumeBoost(next);
+                    saveVolumeBoost(next);
+                    attachMediaVolumeBoost(videoElRef.current, next);
+                    attachMediaVolumeBoost(bgAudioRef.current, next);
+                    setIsMuted(false);
+                    setSeekToast(`Volume Boost ${Math.round(next * 100)}%`);
+                    if (seekToastTimerRef.current !== null) {
+                      window.clearTimeout(seekToastTimerRef.current);
+                    }
+                    seekToastTimerRef.current = window.setTimeout(() => {
+                      setSeekToast(null);
+                    }, 1200);
+                  }}
+                  title="Volume Boost (mobile volume ke sath tez chalega)"
+                  aria-label={`Volume Boost ${Math.round(volumeBoost * 100)} percent`}
+                  className={`px-1.5 py-0.5 rounded-md font-mono-num text-[10px] font-extrabold cursor-pointer ${
+                    volumeBoost > 1 ? 'bg-amber-400 text-[#2B020B]' : 'bg-white/15 text-white hover:bg-white/25'
+                  }`}
+                >
+                  {Math.round(volumeBoost * 100)}%
+                </button>
+
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (isVoiceSpeaking) {
+                      stopVoiceSpeech();
+                      setIsVoiceSpeaking(false);
+                      return;
+                    }
+                    setIsMuted(false);
+                    const speechLang =
+                      video.spokenLang || (video.language?.toLowerCase().includes('eng') ? 'en' : 'hi');
+                    speakVoiceText(buildSpokenWishForItem(video, speechLang), {
+                      lang: speechLang,
+                      onStart: () => setIsVoiceSpeaking(true),
+                      onEnd: () => setIsVoiceSpeaking(false),
+                    });
+                  }}
+                  title="Bolne Wala Sound"
+                  aria-label="Play spoken voice"
+                  className={`px-1.5 py-0.5 rounded-md text-[10px] font-extrabold flex items-center gap-0.5 cursor-pointer ${
+                    isVoiceSpeaking ? 'bg-[#E11D48] text-white' : 'bg-white/15 text-white hover:bg-white/25'
+                  }`}
+                >
+                  <Mic className="w-3 h-3" />
+                  <span>{isVoiceSpeaking ? 'Stop' : 'Speak'}</span>
                 </button>
 
                 <span className="font-mono-num text-[11px] text-rose-100/95 whitespace-nowrap">

@@ -22,24 +22,33 @@ export interface FreeSoundTrack {
   drumPattern: 'lofi' | 'cinema' | 'folk' | 'upbeat' | 'ambient';
   // Optional exact [freqHz, beats] melody for recognizable copyright-free celebration songs
   melody?: Array<[number, number]>;
+  // Spoken voice ("bolne wala sound") wish scripts — plays real voice instead of instrumental dhun
+  voiceOnly?: boolean;
+  spokenTextEn?: string;
+  spokenTextHi?: string;
 }
 
 export const FREE_SOUND_TRACKS: FreeSoundTrack[] = [
   // ── 1. HAPPY BIRTHDAY (Public Domain / Copyright-Free) ──
   {
     id: 'fs-happy-birthday-classic',
-    title: 'Happy Birthday Classic Melody',
-    artist: 'DarshanDhana Free Studio',
-    sourceLabel: 'Public Domain · 100% Copyright-Free',
+    title: 'Happy Birthday Voice Wish',
+    artist: 'DarshanDhana Voice Studio',
+    sourceLabel: 'Bolne Wala Sound · Copyright-Free',
     mood: 'Happy Birthday',
     occasion: 'birthday',
     durationSec: 17,
     bpm: 112,
-    usesLabel: 'Birthday Song',
+    usesLabel: 'Voice Wish',
     accentFrom: '#EC4899',
     accentTo: '#F59E0B',
     tabs: ['celebrations', 'for_you', 'trending'],
     audioUrl: '',
+    voiceOnly: true,
+    spokenTextEn:
+      'Happy Birthday to you! Wishing you a wonderful day filled with joy, good health, smiles, and endless blessings!',
+    spokenTextHi:
+      'हैप्पी बर्थडे टू यू! आपको जन्मदिन की ढेर सारी हार्दिक शुभकामनाएं। आपका आने वाला साल खुशियों, अच्छी सेहत और कामयाबी से भरा रहे!',
     notesHz: [392.0, 440.0, 523.25, 493.88],
     bassHz: [130.81, 196.0, 174.61, 130.81],
     wave: 'triangle',
@@ -53,18 +62,23 @@ export const FREE_SOUND_TRACKS: FreeSoundTrack[] = [
   },
   {
     id: 'fs-birthday-party-pop',
-    title: 'Birthday Party Celebration Beat',
-    artist: 'DarshanDhana Free Studio',
-    sourceLabel: 'Original Studio · 100% Copyright-Free',
+    title: 'Birthday Party Greeting Voice',
+    artist: 'DarshanDhana Voice Studio',
+    sourceLabel: 'Bolne Wala Sound · Copyright-Free',
     mood: 'Birthday Party',
     occasion: 'birthday',
     durationSec: 16,
     bpm: 124,
-    usesLabel: 'Birthday Beat',
+    usesLabel: 'Voice Wish',
     accentFrom: '#F43F5E',
     accentTo: '#FB923C',
     tabs: ['celebrations', 'trending'],
     audioUrl: '',
+    voiceOnly: true,
+    spokenTextEn:
+      'Many many happy returns of the day! Happy Birthday! May all your dreams come true and may your life shine bright every single day!',
+    spokenTextHi:
+      'जन्मदिन मुबारक हो! आज का दिन बेहद खास है। आपके सारे सपने पूरे हों और जीवन में हमेशा खुशियां और सफलता बनी रहे!',
     notesHz: [523.25, 659.25, 783.99, 659.25],
     bassHz: [130.81, 164.81, 174.61, 196.0],
     wave: 'triangle',
@@ -77,21 +91,26 @@ export const FREE_SOUND_TRACKS: FreeSoundTrack[] = [
     ],
   },
 
-  // ── 2. ANNIVERSARY (Original Copyright-Free Romantic Melodies) ──
+  // ── 2. ANNIVERSARY (Spoken Copyright-Free Wishes) ──
   {
     id: 'fs-anniversary-romantic-piano',
-    title: 'Happy Anniversary Romantic Piano',
-    artist: 'DarshanDhana Free Studio',
-    sourceLabel: 'Original Studio · 100% Copyright-Free',
-    mood: 'Romantic Anniversary',
+    title: 'Happy Anniversary Voice Wish',
+    artist: 'DarshanDhana Voice Studio',
+    sourceLabel: 'Bolne Wala Sound · Copyright-Free',
+    mood: 'Happy Anniversary',
     occasion: 'anniversary',
     durationSec: 19,
     bpm: 86,
-    usesLabel: 'Anniversary Song',
+    usesLabel: 'Voice Wish',
     accentFrom: '#E11D48',
     accentTo: '#9333EA',
     tabs: ['celebrations', 'for_you'],
     audioUrl: '',
+    voiceOnly: true,
+    spokenTextEn:
+      'Happy Anniversary! Wishing you both a lifetime of love, trust, laughter, and beautiful memories together!',
+    spokenTextHi:
+      'शादी की सालगिरह की हार्दिक शुभकामनाएं! आप दोनों का प्यार, विश्वास और साथ ऐसे ही जीवन भर बना रहे!',
     notesHz: [523.25, 493.88, 440.0, 392.0],
     bassHz: [130.81, 110.0, 174.61, 196.0],
     wave: 'sine',
@@ -105,18 +124,23 @@ export const FREE_SOUND_TRACKS: FreeSoundTrack[] = [
   },
   {
     id: 'fs-golden-years-love',
-    title: 'Golden Years Anniversary Love',
-    artist: 'DarshanDhana Free Studio',
-    sourceLabel: 'Original Studio · 100% Copyright-Free',
-    mood: 'Anniversary Ballad',
+    title: 'Golden Anniversary Blessing Voice',
+    artist: 'DarshanDhana Voice Studio',
+    sourceLabel: 'Bolne Wala Sound · Copyright-Free',
+    mood: 'Anniversary Greeting',
     occasion: 'anniversary',
     durationSec: 18,
     bpm: 82,
-    usesLabel: 'Couple Melody',
+    usesLabel: 'Voice Wish',
     accentFrom: '#BE123C',
     accentTo: '#D97706',
     tabs: ['celebrations'],
     audioUrl: '',
+    voiceOnly: true,
+    spokenTextEn:
+      'Congratulations on your special Anniversary! May your bond grow stronger and sweeter with every passing year!',
+    spokenTextHi:
+      'आप दोनों को एनिवर्सरी की ढेर सारी बधाई! भगवान करे हर आने वाला साल आपके रिश्ते में और भी प्यार और खुशियां लेकर आए!',
     notesHz: [392.0, 493.88, 587.33, 493.88],
     bassHz: [196.0, 146.83, 130.81, 146.83],
     wave: 'triangle',
@@ -128,21 +152,26 @@ export const FREE_SOUND_TRACKS: FreeSoundTrack[] = [
     ],
   },
 
-  // ── 3. HAPPY NEW YEAR (Public Domain Auld Lang Syne + Festive Countdown) ──
+  // ── 3. HAPPY NEW YEAR (Spoken Copyright-Free Wishes) ──
   {
     id: 'fs-new-year-auld-lang-syne',
-    title: 'Happy New Year Classic Chimes',
-    artist: 'DarshanDhana Free Studio',
-    sourceLabel: 'Public Domain · 100% Copyright-Free',
+    title: 'Happy New Year Voice Wish',
+    artist: 'DarshanDhana Voice Studio',
+    sourceLabel: 'Bolne Wala Sound · Copyright-Free',
     mood: 'Happy New Year',
     occasion: 'new_year',
     durationSec: 20,
     bpm: 100,
-    usesLabel: 'New Year Song',
+    usesLabel: 'Voice Wish',
     accentFrom: '#7C3AED',
     accentTo: '#F59E0B',
     tabs: ['celebrations', 'for_you', 'trending'],
     audioUrl: '',
+    voiceOnly: true,
+    spokenTextEn:
+      'Happy New Year! May this brand new year bring peace, prosperity, good health, and great success to you and your family!',
+    spokenTextHi:
+      'नव वर्ष की हार्दिक शुभकामनाएं! नया साल आपके और आपके परिवार के लिए सुख, शांति, समृद्धि और ढेर सारी कामयाबी लेकर आए!',
     notesHz: [261.63, 349.23, 440.0, 523.25],
     bassHz: [174.61, 130.81, 146.83, 174.61],
     wave: 'sine',
@@ -158,18 +187,23 @@ export const FREE_SOUND_TRACKS: FreeSoundTrack[] = [
   },
   {
     id: 'fs-new-year-countdown-party',
-    title: 'New Year Countdown Party Beats',
-    artist: 'DarshanDhana Free Studio',
-    sourceLabel: 'Original Studio · 100% Copyright-Free',
-    mood: 'New Year Party',
+    title: 'New Year Countdown Voice Greeting',
+    artist: 'DarshanDhana Voice Studio',
+    sourceLabel: 'Bolne Wala Sound · Copyright-Free',
+    mood: 'New Year Countdown',
     occasion: 'new_year',
     durationSec: 16,
     bpm: 128,
-    usesLabel: 'Countdown Beat',
+    usesLabel: 'Voice Wish',
     accentFrom: '#2563EB',
     accentTo: '#EC4899',
     tabs: ['celebrations', 'trending'],
     audioUrl: '',
+    voiceOnly: true,
+    spokenTextEn:
+      'Three, two, one! Happy New Year! Celebrate fresh beginnings, bold dreams, and joyful moments all year long!',
+    spokenTextHi:
+      'तीन, दो, एक! हैप्पी न्यू ईयर! नई उम्मीदों, नए जोश और नई कामयाबी के साथ नए साल का शानदार स्वागत करें!',
     notesHz: [523.25, 659.25, 783.99, 1046.5],
     bassHz: [130.81, 146.83, 164.81, 196.0],
     wave: 'sawtooth',
@@ -182,21 +216,26 @@ export const FREE_SOUND_TRACKS: FreeSoundTrack[] = [
     ],
   },
 
-  // ── 4. HAPPY MARRIAGE / WEDDING (Public Domain Wedding March + Shubh Vivah Tune) ──
+  // ── 4. HAPPY MARRIAGE / WEDDING (Spoken Copyright-Free Wishes) ──
   {
     id: 'fs-happy-marriage-wedding-march',
-    title: 'Happy Marriage Wedding March',
-    artist: 'DarshanDhana Free Studio',
-    sourceLabel: 'Public Domain · 100% Copyright-Free',
-    mood: 'Wedding March',
+    title: 'Happy Marriage Voice Wish',
+    artist: 'DarshanDhana Voice Studio',
+    sourceLabel: 'Bolne Wala Sound · Copyright-Free',
+    mood: 'Happy Marriage',
     occasion: 'marriage',
     durationSec: 18,
     bpm: 102,
-    usesLabel: 'Marriage Song',
+    usesLabel: 'Voice Wish',
     accentFrom: '#B45309',
     accentTo: '#DC2626',
     tabs: ['celebrations', 'for_you'],
     audioUrl: '',
+    voiceOnly: true,
+    spokenTextEn:
+      'Happy Marriage! Heartiest congratulations to the wonderful couple on starting this beautiful new journey of life together!',
+    spokenTextHi:
+      'शुभ विवाह की हार्दिक शुभकामनाएं! नए वैवाहिक जीवन की इस खूबसूरत शुरुआत के लिए आप दोनों को दिल से ढेर सारी बधाई!',
     notesHz: [261.63, 349.23, 392.0, 440.0],
     bassHz: [174.61, 130.81, 146.83, 174.61],
     wave: 'triangle',
@@ -211,18 +250,23 @@ export const FREE_SOUND_TRACKS: FreeSoundTrack[] = [
   },
   {
     id: 'fs-shubh-vivah-festive',
-    title: 'Shubh Vivah Festive Bells & Beat',
-    artist: 'DarshanDhana Free Studio',
-    sourceLabel: 'Original Studio · 100% Copyright-Free',
-    mood: 'Indian Wedding',
+    title: 'Shubh Vivah Blessing Voice',
+    artist: 'DarshanDhana Voice Studio',
+    sourceLabel: 'Bolne Wala Sound · Copyright-Free',
+    mood: 'Shubh Vivah',
     occasion: 'marriage',
     durationSec: 17,
     bpm: 116,
-    usesLabel: 'Shubh Vivah',
+    usesLabel: 'Voice Wish',
     accentFrom: '#EA580C',
     accentTo: '#BE123C',
     tabs: ['celebrations', 'trending'],
     audioUrl: '',
+    voiceOnly: true,
+    spokenTextEn:
+      'Shubh Vivah! Wishing the bride and groom endless love, harmony, happiness, and blessings for a glorious future together!',
+    spokenTextHi:
+      'मंगलमय विवाह की शुभकामनाएं! वर और वधू का जीवन हमेशा प्रेम, सम्मान, सुख और समृद्धि से भरा रहे!',
     notesHz: [523.25, 587.33, 659.25, 783.99],
     bassHz: [130.81, 146.83, 196.0, 130.81],
     wave: 'triangle',
@@ -596,7 +640,7 @@ export function renderFreeSoundWavBlob(track: FreeSoundTrack, durationSec = trac
     const edgeFade =
       t < 0.15 ? t / 0.15 : t > totalDur - 0.35 ? Math.max(0, (totalDur - t) / 0.35) : 1;
 
-    out[i] = Math.tanh((melody + pad + bass + perc) * 1.1) * 0.86 * edgeFade;
+    out[i] = Math.tanh((melody + pad + bass + perc) * 1.35) * 0.96 * edgeFade;
   }
 
   return encodeWavFromFloat32(out, sampleRate);

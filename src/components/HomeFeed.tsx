@@ -33,6 +33,7 @@ import {
 } from '../types';
 import { HomeYouTubeHub, HubSectionChoice } from './HomeYouTubeHub';
 import { AllHomeExtrasShowcase, WallpapersView } from './WallpapersView';
+import { SevenWondersBanner } from './SevenWondersBanner';
 import { AllJharkhandShopsShowcase } from './ShopView';
 import { AllDiscoverNewsShowcase } from './NewsView';
 import { KidsSubSection } from './KidsZoneView';
@@ -743,7 +744,7 @@ export function HomeFeed({
                     </p>
                   </div>
                 ) : null
-          ) : (
+              ) : (
             pairs.map((pair, pairIdx) => {
               const ad = ads[pairIdx % ads.length];
               return (
@@ -1135,9 +1136,16 @@ export function HomeFeed({
                       </article>
                     );
                   })}
+                  {/* 7 Ajuba Darshan Auto-Sliding Banner RIGHT IN THE MIDDLE ("beach me") of Home -> All */}
+                  {selectedCategory === 'All' && pairIdx === 0 && (
+                    <SevenWondersBanner onToast={onToast} />
+                  )}
                 </Fragment>
               );
             })
+          )}
+          {selectedCategory === 'All' && sortedVideos.length === 0 && (
+            <SevenWondersBanner onToast={onToast} />
           )}
         </div>
 

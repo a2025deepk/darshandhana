@@ -70,6 +70,13 @@ import {
 } from '../utils/copyrightGuard';
 import { CelebrationSongsGallery } from './CelebrationSongsGallery';
 import { FreeSoundLibraryModal } from './FreeSoundLibraryModal';
+import {
+  VoiceLang,
+  attachMediaVolumeBoost,
+  getSavedVolumeBoost,
+  speakVoiceText,
+  stopVoiceSpeech,
+} from '../utils/voiceSound';
 
 interface CreateViewProps {
   userChannels: CreatorChannel[];
@@ -452,15 +459,19 @@ export function CreateView({
     flashNotice(next === 0 ? 'Timer Off' : `Timer set to ${next}s countdown`);
   };
 
+  const [selectedVoiceLang, setSelectedVoiceLang] = useState<VoiceLang>('hi');
+
   const handleSelectFreeSound = (
     track: FreeSoundTrack,
-    asset: { blob: Blob; url: string }
+    asset: { blob: Blob; url: string },
+    voiceLang?: VoiceLang
   ) => {
     setSelectedFreeSound(track);
+    setSelectedVoiceLang(voiceLang || 'hi');
     setAudioBlob(asset.blob);
     setAudioFileUrl(asset.url);
-    setAudioFileName(`${track.title} (Copyright-Free)`);
-    flashNotice(`Added Copyright-Free Sound: ${track.title}`);
+    setAudioFileName(`${track.title} (Bolne Wala Sound)`);
+    flashNotice(`Added Voice Wish: ${track.title}`);
   };
 
   // Re-attach live MediaStream whenever inline vs Full-Screen camera or facingMode updates
@@ -478,11 +489,15 @@ export function CreateView({
       v.playbackRate = editConfig.speed;
       v.volume = editConfig.videoMuted ? 0 : editConfig.videoVolume;
       v.muted = editConfig.videoMuted;
+      if (!editConfig.videoMuted) {
+        attachMediaVolumeBoost(v, getSavedVolumeBoost());
+      }
     }
     const a = audioTrackRef.current;
     if (a) {
       a.playbackRate = editConfig.speed;
       a.volume = editConfig.audioVolume;
+      attachMediaVolumeBoost(a, getSavedVolumeBoost());
     }
   }, [editConfig, videoFileUrl, audioFileUrl]);
 
@@ -955,6 +970,14 @@ export function CreateView({
     const v = previewVideoRef.current;
     const a = audioTrackRef.current;
 
+    const selectedVoiceLine = selectedFreeSound?.voiceOnly
+      ? (selectedVoiceLang === 'hi'
+          ? selectedFreeSound.spokenTextHi
+          : selectedFreeSound.spokenTextEn) ||
+        selectedFreeSound.spokenTextEn ||
+        selectedFreeSound.spokenTextHi
+      : undefined;
+
     if (v) {
       if (v.paused) {
         const start = editConfig.trimStart;
@@ -964,24 +987,43 @@ export function CreateView({
         }
         v.playbackRate = editConfig.speed;
         v.volume = editConfig.videoMuted ? 0 : editConfig.videoVolume;
-        v.muted = editConfig.videoMuted;
+        v.muted = selectedVoiceLine ? true : editConfig.videoMuted;
+        if (!v.muted) attachMediaVolumeBoost(v, getSavedVolumeBoost());
         v.play().catch(() => {});
-        if (a && audioFileUrl) {
+        if (selectedVoiceLine) {
+          speakVoiceText(selectedVoiceLine, { lang: selectedVoiceLang, loop: true });
+        } else if (a && audioFileUrl) {
           a.currentTime = Math.max(0, editConfig.audioOffset + (v.currentTime - start));
           a.playbackRate = editConfig.speed;
           a.volume = editConfig.audioVolume;
+          attachMediaVolumeBoost(a, getSavedVolumeBoost());
           a.play().catch(() => {});
         }
         setIsPreviewPlaying(true);
       } else {
         v.pause();
+        stopVoiceSpeech();
         if (a) a.pause();
         setIsPreviewPlaying(false);
       }
       return;
     }
 
-    // Audio-only preview
+    // Audio-only preview (spoken voice wish if selected, otherwise uploaded audio)
+    if (selectedVoiceLine) {
+      if (!isPreviewPlaying) {
+        setIsPreviewPlaying(true);
+        speakVoiceText(selectedVoiceLine, {
+          lang: selectedVoiceLang,
+          onEnd: () => setIsPreviewPlaying(false),
+        });
+      } else {
+        stopVoiceSpeech();
+        setIsPreviewPlaying(false);
+      }
+      return;
+    }
+
     if (a && audioFileUrl) {
       if (a.paused) {
         if (a.currentTime < editConfig.audioOffset) {
@@ -989,6 +1031,7 @@ export function CreateView({
         }
         a.playbackRate = editConfig.speed;
         a.volume = editConfig.audioVolume;
+        attachMediaVolumeBoost(a, getSavedVolumeBoost());
         a.play().catch(() => {});
         setIsPreviewPlaying(true);
       } else {
@@ -1243,6 +1286,14 @@ export function CreateView({
       videoUrl: videoFileUrl || undefined,
       audioUrl: audioFileUrl || undefined,
       customMusicTitle: selectedFreeSound?.title || (isAudioOnly ? audioFileName || finalTitle : undefined),
+      spokenAudioText: selectedFreeSound
+        ? (selectedVoiceLang === 'hi'
+            ? selectedFreeSound.spokenTextHi
+            : selectedFreeSound.spokenTextEn) ||
+          selectedFreeSound.spokenTextEn ||
+          selectedFreeSound.spokenTextHi
+        : undefined,
+      spokenLang: selectedFreeSound ? selectedVoiceLang : undefined,
       publishedAt: 'Just now',
       sceneTone: cover.tone,
       coinReward: isShort ? 10 : 20,

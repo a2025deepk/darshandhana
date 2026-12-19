@@ -37,7 +37,7 @@ export const DEFAULT_EDIT_CONFIG: VideoEditConfig = {
   filter: 'none',
   videoVolume: 1,
   videoMuted: false,
-  audioVolume: 0.85,
+  audioVolume: 1,
   audioOffset: 0,
   brightness: 100,
   contrast: 100,

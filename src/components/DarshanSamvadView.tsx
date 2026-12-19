@@ -724,6 +724,7 @@ function speakMessage(text: string, lang: 'dual' | 'hi' | 'en'): void {
     window.speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
     u.lang = lang === 'en' ? 'en-IN' : 'hi-IN';
+    u.volume = 1;
     u.rate = 0.96;
     window.speechSynthesis.speak(u);
   } catch {

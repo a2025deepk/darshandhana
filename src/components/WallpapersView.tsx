@@ -358,6 +358,7 @@ export function WallpapersView({
         : `${item.name} said: ${item.quoteEn}`;
     const utter = new SpeechSynthesisUtterance(text);
     utter.lang = quoteLang === 'hi' ? 'hi-IN' : 'en-US';
+    utter.volume = 1;
     utter.rate = 0.94;
     utter.onend = () => setSpeakingId(null);
     utter.onerror = () => setSpeakingId(null);
@@ -834,6 +835,7 @@ export function AllHomeExtrasShowcase({
     window.speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(`${item.hindiName}: ${item.quoteHi}`);
     u.lang = 'hi-IN';
+    u.volume = 1;
     u.rate = 0.94;
     u.onend = () => setSpeakingId(null);
     u.onerror = () => setSpeakingId(null);

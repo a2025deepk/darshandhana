@@ -440,6 +440,7 @@ export function HomeYouTubeHub({
     window.speechSynthesis.cancel();
     const utter = new SpeechSynthesisUtterance(text);
     utter.lang = 'hi-IN';
+    utter.volume = 1;
     utter.rate = 0.92;
     utter.onend = () => setSpeakingShayariId(null);
     utter.onerror = () => setSpeakingShayariId(null);

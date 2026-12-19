@@ -1,15 +1,16 @@
-import { Cake, Check, Download, Heart, Music, Pause, Play, Sparkles, X } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Cake, Check, Heart, Pause, Play, Sparkles, Volume2, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   CelebrationOccasion,
   FREE_SOUND_TRACKS,
   FreeSoundTrack,
   getFreeSoundAudioAsset,
 } from '../services/royaltyFreeAudio';
+import { VoiceLang, speakVoiceText, stopVoiceSpeech } from '../utils/voiceSound';
 
 interface CelebrationSongsGalleryProps {
   selectedSoundId?: string | null;
-  onSelectSong: (track: FreeSoundTrack, asset: { blob: Blob; url: string }) => void;
+  onSelectSong: (track: FreeSoundTrack, asset: { blob: Blob; url: string }, voiceLang?: VoiceLang) => void;
   onOpenFullLibrary?: () => void;
 }
 
@@ -30,8 +31,8 @@ export function CelebrationSongsGallery({
   onOpenFullLibrary,
 }: CelebrationSongsGalleryProps) {
   const [occasion, setOccasion] = useState<'all' | CelebrationOccasion>('all');
+  const [voiceLang, setVoiceLang] = useState<VoiceLang>('hi');
   const [playingId, setPlayingId] = useState<string | null>(null);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
 
   const celebrationTracks = useMemo(
     () =>
@@ -42,10 +43,7 @@ export function CelebrationSongsGallery({
   );
 
   const stopPreview = () => {
-    if (audioRef.current) {
-      audioRef.current.pause();
-      audioRef.current.currentTime = 0;
-    }
+    stopVoiceSpeech();
     setPlayingId(null);
   };
 
@@ -53,51 +51,34 @@ export function CelebrationSongsGallery({
     return () => stopPreview();
   }, []);
 
+  const getSpokenLine = (track: FreeSoundTrack, lang: VoiceLang = voiceLang) =>
+    (lang === 'hi' ? track.spokenTextHi : track.spokenTextEn) ||
+    track.spokenTextEn ||
+    track.spokenTextHi ||
+    track.title;
+
   const handleTogglePlay = (track: FreeSoundTrack) => {
     if (playingId === track.id) {
       stopPreview();
       return;
     }
-    const asset = getFreeSoundAudioAsset(track);
-    if (!audioRef.current) {
-      audioRef.current = new Audio();
-      audioRef.current.loop = true;
+    const line = getSpokenLine(track, voiceLang);
+    setPlayingId(track.id);
+    const started = speakVoiceText(line, {
+      lang: voiceLang,
+      loop: false,
+      onStart: () => setPlayingId(track.id),
+      onEnd: () => setPlayingId(null),
+    });
+    if (!started) {
+      setPlayingId(null);
     }
-    audioRef.current.src = track.audioUrl || asset.url;
-    audioRef.current.volume = 1;
-    audioRef.current
-      .play()
-      .then(() => setPlayingId(track.id))
-      .catch(() => {
-        if (audioRef.current) {
-          audioRef.current.src = asset.url;
-          audioRef.current
-            .play()
-            .then(() => setPlayingId(track.id))
-            .catch(() => setPlayingId(null));
-        }
-      });
   };
 
   const handleUseSong = (track: FreeSoundTrack) => {
     stopPreview();
     const asset = getFreeSoundAudioAsset(track);
-    onSelectSong(track, { blob: asset.blob, url: track.audioUrl || asset.url });
-  };
-
-  const handleDownloadSong = (track: FreeSoundTrack) => {
-    const asset = getFreeSoundAudioAsset(track);
-    const safeName =
-      track.title
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-|-$/g, '') || 'celebration-song';
-    const a = document.createElement('a');
-    a.href = asset.url;
-    a.download = `${safeName}.wav`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
+    onSelectSong(track, { blob: asset.blob, url: track.audioUrl || asset.url }, voiceLang);
   };
 
   const getOccasionIcon = (occ?: CelebrationOccasion) => {
@@ -111,30 +92,59 @@ export function CelebrationSongsGallery({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-[#E11D48] to-[#9333EA] text-white flex items-center justify-center shrink-0 shadow-sm">
-            <Music className="w-4 h-4" />
+            <Volume2 className="w-4 h-4" />
           </span>
           <div className="min-w-0">
             <h3 className="font-display text-xs sm:text-sm font-extrabold text-[#4C0519] truncate">
-              Celebration Songs Gallery (100% Copyright-Free)
+              Celebration Voice Wishes (Bolne Wala Sound)
             </h3>
             <p className="text-[11px] text-[#881337] truncate">
-              Happy Birthday · Anniversary · New Year · Happy Marriage
+              Real Spoken Voice · No Dhun · Happy Birthday · Anniversary · New Year · Marriage
             </p>
           </div>
         </div>
 
-        {onOpenFullLibrary && (
-          <button
-            type="button"
-            onClick={() => {
-              stopPreview();
-              onOpenFullLibrary();
-            }}
-            className="min-h-[32px] px-2.5 py-1 rounded-lg bg-[#4C0519] hover:bg-[#881337] text-white text-[11px] font-extrabold cursor-pointer shrink-0"
-          >
-            All Free Songs
-          </button>
-        )}
+        <div className="flex items-center gap-1.5 shrink-0">
+          <div className="inline-flex rounded-lg bg-white border border-[#FDA4AF] p-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                stopPreview();
+                setVoiceLang('hi');
+              }}
+              className={`px-2 py-1 rounded-md text-[10px] font-extrabold cursor-pointer transition-colors ${
+                voiceLang === 'hi' ? 'bg-[#E11D48] text-white' : 'text-[#881337]'
+              }`}
+            >
+              हिंदी
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                stopPreview();
+                setVoiceLang('en');
+              }}
+              className={`px-2 py-1 rounded-md text-[10px] font-extrabold cursor-pointer transition-colors ${
+                voiceLang === 'en' ? 'bg-[#E11D48] text-white' : 'text-[#881337]'
+              }`}
+            >
+              EN
+            </button>
+          </div>
+
+          {onOpenFullLibrary && (
+            <button
+              type="button"
+              onClick={() => {
+                stopPreview();
+                onOpenFullLibrary();
+              }}
+              className="min-h-[32px] px-2.5 py-1 rounded-lg bg-[#4C0519] hover:bg-[#881337] text-white text-[11px] font-extrabold cursor-pointer shrink-0"
+            >
+              All Free Voices
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Occasion Filter Tabs */}
@@ -168,11 +178,12 @@ export function CelebrationSongsGallery({
         )}
       </div>
 
-      {/* Celebration Songs Cards Grid */}
+      {/* Celebration Spoken Voice Wish Cards Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
         {celebrationTracks.map((track) => {
           const isPlaying = playingId === track.id;
           const isSelected = selectedSoundId === track.id;
+          const line = getSpokenLine(track, voiceLang);
 
           return (
             <div
@@ -186,7 +197,7 @@ export function CelebrationSongsGallery({
               <button
                 type="button"
                 onClick={() => handleTogglePlay(track)}
-                aria-label={isPlaying ? `Pause ${track.title}` : `Play ${track.title}`}
+                aria-label={isPlaying ? `Stop ${track.title}` : `Speak ${track.title}`}
                 style={{
                   backgroundImage: `linear-gradient(135deg, ${track.accentFrom}, ${track.accentTo})`,
                 }}
@@ -205,20 +216,11 @@ export function CelebrationSongsGallery({
                 </div>
                 <div className="text-[10px] font-semibold text-[#881337] flex items-center gap-1 truncate mt-0.5">
                   {getOccasionIcon(track.occasion)}
-                  <span className="truncate">{track.mood} · No Copyright</span>
+                  <span className="truncate">{line}</span>
                 </div>
               </div>
 
               <div className="flex items-center gap-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => handleDownloadSong(track)}
-                  title="Download Free Song"
-                  aria-label={`Download ${track.title}`}
-                  className="w-8 h-8 rounded-lg bg-[#FFF5F7] hover:bg-[#FFE4E8] border border-[#FECDD3] text-[#881337] flex items-center justify-center cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                </button>
                 <button
                   type="button"
                   onClick={() => handleUseSong(track)}
@@ -234,7 +236,7 @@ export function CelebrationSongsGallery({
                       <span>Added</span>
                     </>
                   ) : (
-                    <span>Use</span>
+                    <span>Use Voice</span>
                   )}
                 </button>
               </div>

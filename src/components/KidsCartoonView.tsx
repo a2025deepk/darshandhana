@@ -221,6 +221,7 @@ function speakHindiCharacterLine(text: string, speaker: CartoonCharacterId) {
       voices.find((v) => v.lang.toLowerCase().includes('in'));
     if (hindiVoice) utter.voice = hindiVoice;
     utter.lang = 'hi-IN';
+    utter.volume = 1;
 
     if (speaker === 'chintu') {
       utter.pitch = 1.3;

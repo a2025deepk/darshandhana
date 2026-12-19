@@ -26,6 +26,13 @@ import {
 } from '../services/royaltyFreeAudio';
 import { SongItem } from '../types';
 import { hasCopyrightRisk } from '../utils/copyrightGuard';
+import {
+  VoiceLang,
+  attachMediaVolumeBoost,
+  getSavedVolumeBoost,
+  speakVoiceText,
+  stopVoiceSpeech,
+} from '../utils/voiceSound';
 
 interface FreeSoundLibraryModalProps {
   open: boolean;
@@ -33,7 +40,7 @@ interface FreeSoundLibraryModalProps {
   targetVideoTitle?: string | null;
   actionLabel?: string;
   onClose: () => void;
-  onSelectSound: (track: FreeSoundTrack, asset: { blob: Blob; url: string }) => void;
+  onSelectSound: (track: FreeSoundTrack, asset: { blob: Blob; url: string }, voiceLang?: VoiceLang) => void;
 }
 
 function mapPixabaySongToFreeTrack(song: SongItem, idx: number): FreeSoundTrack {
@@ -75,6 +82,7 @@ export function FreeSoundLibraryModal({
 }: FreeSoundLibraryModalProps) {
   const [activeTab, setActiveTab] = useState<FreeSoundTab>('celebrations');
   const [occasionFilter, setOccasionFilter] = useState<'all' | CelebrationOccasion>('all');
+  const [voiceLang, setVoiceLang] = useState<VoiceLang>('hi');
   const [query, setQuery] = useState('');
   const [savedIds, setSavedIds] = useState<string[]>(() => loadSavedFreeSoundIds());
   const [playingId, setPlayingId] = useState<string | null>(null);
@@ -83,6 +91,7 @@ export function FreeSoundLibraryModal({
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   const stopPreview = () => {
+    stopVoiceSpeech();
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current.currentTime = 0;
@@ -144,6 +153,22 @@ export function FreeSoundLibraryModal({
       stopPreview();
       return;
     }
+    stopPreview();
+    if (track.voiceOnly || track.spokenTextHi || track.spokenTextEn) {
+      const spoken =
+        (voiceLang === 'hi' ? track.spokenTextHi : track.spokenTextEn) ||
+        track.spokenTextEn ||
+        track.spokenTextHi ||
+        track.title;
+      setPlayingId(track.id);
+      const ok = speakVoiceText(spoken, {
+        lang: voiceLang,
+        onStart: () => setPlayingId(track.id),
+        onEnd: () => setPlayingId(null),
+      });
+      if (!ok) setPlayingId(null);
+      return;
+    }
     const previewUrl = track.audioUrl || getFreeSoundAudioAsset(track).url;
     if (!audioRef.current) {
       audioRef.current = new Audio();
@@ -152,31 +177,36 @@ export function FreeSoundLibraryModal({
     audioRef.current.src = previewUrl;
     audioRef.current.volume = 1;
     audioRef.current.muted = false;
+    attachMediaVolumeBoost(audioRef.current, getSavedVolumeBoost());
     audioRef.current
       .play()
       .then(() => {
         setPlayingId(track.id);
       })
       .catch(() => {
-        // Fallback to local synthesized royalty-free asset if browser blocks external audio
-        const fallback = getFreeSoundAudioAsset(track);
-        if (audioRef.current) {
-          audioRef.current.src = fallback.url;
-          audioRef.current
-            .play()
-            .then(() => setPlayingId(track.id))
-            .catch(() => setPlayingId(null));
-        }
+        const spokenFallback =
+          voiceLang === 'hi'
+            ? `${track.title}. यह कॉपीराइट फ्री साउंड है।`
+            : `${track.title}. Copyright free audio track.`;
+        setPlayingId(track.id);
+        speakVoiceText(spokenFallback, {
+          lang: voiceLang,
+          onEnd: () => setPlayingId(null),
+        });
       });
   };
 
   const handleUseTrack = (track: FreeSoundTrack) => {
     stopPreview();
     const asset = getFreeSoundAudioAsset(track);
-    onSelectSound(track, {
-      blob: asset.blob,
-      url: track.audioUrl || asset.url,
-    });
+    onSelectSound(
+      track,
+      {
+        blob: asset.blob,
+        url: track.audioUrl || asset.url,
+      },
+      voiceLang
+    );
     onClose();
   };
 
@@ -364,29 +394,57 @@ export function FreeSoundLibraryModal({
           </div>
 
           {activeTab === 'celebrations' && (
-            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-              {(
-                [
-                  { id: 'all', label: 'All' },
-                  { id: 'birthday', label: 'Birthday' },
-                  { id: 'anniversary', label: 'Anniversary' },
-                  { id: 'new_year', label: 'New Year' },
-                  { id: 'marriage', label: 'Marriage' },
-                ] as const
-              ).map((chip) => (
+            <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { id: 'all', label: 'All' },
+                    { id: 'birthday', label: 'Birthday' },
+                    { id: 'anniversary', label: 'Anniversary' },
+                    { id: 'new_year', label: 'New Year' },
+                    { id: 'marriage', label: 'Marriage' },
+                  ] as const
+                ).map((chip) => (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    onClick={() => setOccasionFilter(chip.id)}
+                    className={`h-7 px-2.5 rounded-lg text-[10px] font-extrabold cursor-pointer transition-colors ${
+                      occasionFilter === chip.id
+                        ? 'bg-amber-400 text-[#2B020B]'
+                        : 'bg-white/10 text-white/85 hover:bg-white/20'
+                    }`}
+                  >
+                    {chip.label}
+                  </button>
+                ))}
+              </div>
+              <div className="inline-flex rounded-lg bg-white/10 p-0.5 shrink-0">
                 <button
-                  key={chip.id}
                   type="button"
-                  onClick={() => setOccasionFilter(chip.id)}
-                  className={`h-7 px-2.5 rounded-lg text-[10px] font-extrabold cursor-pointer transition-colors ${
-                    occasionFilter === chip.id
-                      ? 'bg-amber-400 text-[#2B020B]'
-                      : 'bg-white/10 text-white/85 hover:bg-white/20'
+                  onClick={() => {
+                    stopPreview();
+                    setVoiceLang('hi');
+                  }}
+                  className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold cursor-pointer ${
+                    voiceLang === 'hi' ? 'bg-[#E11D48] text-white' : 'text-white/80'
                   }`}
                 >
-                  {chip.label}
+                  हिंदी Voice
                 </button>
-              ))}
+                <button
+                  type="button"
+                  onClick={() => {
+                    stopPreview();
+                    setVoiceLang('en');
+                  }}
+                  className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold cursor-pointer ${
+                    voiceLang === 'en' ? 'bg-[#E11D48] text-white' : 'text-white/80'
+                  }`}
+                >
+                  EN Voice
+                </button>
+              </div>
             </div>
           )}
         </div>
