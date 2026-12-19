@@ -1,4 +1,5 @@
-export type FreeSoundTab = 'for_you' | 'saved' | 'trending';
+export type FreeSoundTab = 'for_you' | 'celebrations' | 'saved' | 'trending';
+export type CelebrationOccasion = 'birthday' | 'anniversary' | 'new_year' | 'marriage';
 
 export interface FreeSoundTrack {
   id: string;
@@ -6,21 +7,234 @@ export interface FreeSoundTrack {
   artist: string;
   sourceLabel: string;
   mood: string;
+  occasion?: CelebrationOccasion;
   durationSec: number;
   bpm: number;
   usesLabel: string;
   accentFrom: string;
   accentTo: string;
-  tabs: Array<'for_you' | 'trending'>;
+  tabs: Array<'for_you' | 'celebrations' | 'trending'>;
   audioUrl: string;
   // Synthesis fallback recipe for Create Studio offline WAV export
   notesHz: number[];
   bassHz: number[];
   wave: OscillatorType;
   drumPattern: 'lofi' | 'cinema' | 'folk' | 'upbeat' | 'ambient';
+  // Optional exact [freqHz, beats] melody for recognizable copyright-free celebration songs
+  melody?: Array<[number, number]>;
 }
 
 export const FREE_SOUND_TRACKS: FreeSoundTrack[] = [
+  // ── 1. HAPPY BIRTHDAY (Public Domain / Copyright-Free) ──
+  {
+    id: 'fs-happy-birthday-classic',
+    title: 'Happy Birthday Classic Melody',
+    artist: 'DarshanDhana Free Studio',
+    sourceLabel: 'Public Domain · 100% Copyright-Free',
+    mood: 'Happy Birthday',
+    occasion: 'birthday',
+    durationSec: 17,
+    bpm: 112,
+    usesLabel: 'Birthday Song',
+    accentFrom: '#EC4899',
+    accentTo: '#F59E0B',
+    tabs: ['celebrations', 'for_you', 'trending'],
+    audioUrl: '',
+    notesHz: [392.0, 440.0, 523.25, 493.88],
+    bassHz: [130.81, 196.0, 174.61, 130.81],
+    wave: 'triangle',
+    drumPattern: 'upbeat',
+    melody: [
+      [392.0, 0.75], [392.0, 0.25], [440.0, 1], [392.0, 1], [523.25, 1], [493.88, 2],
+      [392.0, 0.75], [392.0, 0.25], [440.0, 1], [392.0, 1], [587.33, 1], [523.25, 2],
+      [392.0, 0.75], [392.0, 0.25], [783.99, 1], [659.25, 1], [523.25, 1], [493.88, 1], [440.0, 1.5],
+      [698.46, 0.75], [698.46, 0.25], [659.25, 1], [523.25, 1], [587.33, 1], [523.25, 2.5],
+    ],
+  },
+  {
+    id: 'fs-birthday-party-pop',
+    title: 'Birthday Party Celebration Beat',
+    artist: 'DarshanDhana Free Studio',
+    sourceLabel: 'Original Studio · 100% Copyright-Free',
+    mood: 'Birthday Party',
+    occasion: 'birthday',
+    durationSec: 16,
+    bpm: 124,
+    usesLabel: 'Birthday Beat',
+    accentFrom: '#F43F5E',
+    accentTo: '#FB923C',
+    tabs: ['celebrations', 'trending'],
+    audioUrl: '',
+    notesHz: [523.25, 659.25, 783.99, 659.25],
+    bassHz: [130.81, 164.81, 174.61, 196.0],
+    wave: 'triangle',
+    drumPattern: 'upbeat',
+    melody: [
+      [523.25, 0.5], [659.25, 0.5], [783.99, 1], [659.25, 0.5], [523.25, 0.5], [587.33, 1],
+      [659.25, 0.5], [783.99, 0.5], [880.0, 1], [783.99, 1], [659.25, 1],
+      [523.25, 0.5], [587.33, 0.5], [659.25, 0.5], [783.99, 0.5], [1046.5, 1.5], [0, 0.5],
+      [783.99, 0.5], [659.25, 0.5], [587.33, 0.5], [523.25, 0.5], [587.33, 1], [523.25, 2],
+    ],
+  },
+
+  // ── 2. ANNIVERSARY (Original Copyright-Free Romantic Melodies) ──
+  {
+    id: 'fs-anniversary-romantic-piano',
+    title: 'Happy Anniversary Romantic Piano',
+    artist: 'DarshanDhana Free Studio',
+    sourceLabel: 'Original Studio · 100% Copyright-Free',
+    mood: 'Romantic Anniversary',
+    occasion: 'anniversary',
+    durationSec: 19,
+    bpm: 86,
+    usesLabel: 'Anniversary Song',
+    accentFrom: '#E11D48',
+    accentTo: '#9333EA',
+    tabs: ['celebrations', 'for_you'],
+    audioUrl: '',
+    notesHz: [523.25, 493.88, 440.0, 392.0],
+    bassHz: [130.81, 110.0, 174.61, 196.0],
+    wave: 'sine',
+    drumPattern: 'ambient',
+    melody: [
+      [329.63, 1], [392.0, 0.5], [523.25, 1.5], [493.88, 0.5], [440.0, 1.5],
+      [392.0, 1], [440.0, 0.5], [349.23, 1.5], [329.63, 2],
+      [392.0, 1], [523.25, 0.5], [659.25, 1.5], [587.33, 0.5], [523.25, 1.5],
+      [440.0, 1], [493.88, 1], [587.33, 1], [523.25, 3],
+    ],
+  },
+  {
+    id: 'fs-golden-years-love',
+    title: 'Golden Years Anniversary Love',
+    artist: 'DarshanDhana Free Studio',
+    sourceLabel: 'Original Studio · 100% Copyright-Free',
+    mood: 'Anniversary Ballad',
+    occasion: 'anniversary',
+    durationSec: 18,
+    bpm: 82,
+    usesLabel: 'Couple Melody',
+    accentFrom: '#BE123C',
+    accentTo: '#D97706',
+    tabs: ['celebrations'],
+    audioUrl: '',
+    notesHz: [392.0, 493.88, 587.33, 493.88],
+    bassHz: [196.0, 146.83, 130.81, 146.83],
+    wave: 'triangle',
+    drumPattern: 'ambient',
+    melody: [
+      [392.0, 1], [493.88, 1], [587.33, 2], [659.25, 1], [587.33, 1], [493.88, 2],
+      [440.0, 1], [523.25, 1], [659.25, 2], [587.33, 1], [493.88, 1], [440.0, 2],
+      [392.0, 1], [493.88, 1], [523.25, 1], [587.33, 1], [493.88, 1], [440.0, 1], [392.0, 2.5],
+    ],
+  },
+
+  // ── 3. HAPPY NEW YEAR (Public Domain Auld Lang Syne + Festive Countdown) ──
+  {
+    id: 'fs-new-year-auld-lang-syne',
+    title: 'Happy New Year Classic Chimes',
+    artist: 'DarshanDhana Free Studio',
+    sourceLabel: 'Public Domain · 100% Copyright-Free',
+    mood: 'Happy New Year',
+    occasion: 'new_year',
+    durationSec: 20,
+    bpm: 100,
+    usesLabel: 'New Year Song',
+    accentFrom: '#7C3AED',
+    accentTo: '#F59E0B',
+    tabs: ['celebrations', 'for_you', 'trending'],
+    audioUrl: '',
+    notesHz: [261.63, 349.23, 440.0, 523.25],
+    bassHz: [174.61, 130.81, 146.83, 174.61],
+    wave: 'sine',
+    drumPattern: 'folk',
+    melody: [
+      [261.63, 1], [349.23, 1.5], [349.23, 0.5], [349.23, 1], [440.0, 1],
+      [392.0, 1.5], [349.23, 0.5], [392.0, 1], [440.0, 1],
+      [349.23, 1.5], [349.23, 0.5], [440.0, 1], [523.25, 1], [587.33, 2.5],
+      [587.33, 0.5], [523.25, 1.5], [440.0, 0.5], [440.0, 1], [349.23, 1],
+      [392.0, 1.5], [349.23, 0.5], [392.0, 1], [440.0, 1],
+      [349.23, 1.5], [293.66, 0.5], [293.66, 1], [261.63, 1], [349.23, 2.5],
+    ],
+  },
+  {
+    id: 'fs-new-year-countdown-party',
+    title: 'New Year Countdown Party Beats',
+    artist: 'DarshanDhana Free Studio',
+    sourceLabel: 'Original Studio · 100% Copyright-Free',
+    mood: 'New Year Party',
+    occasion: 'new_year',
+    durationSec: 16,
+    bpm: 128,
+    usesLabel: 'Countdown Beat',
+    accentFrom: '#2563EB',
+    accentTo: '#EC4899',
+    tabs: ['celebrations', 'trending'],
+    audioUrl: '',
+    notesHz: [523.25, 659.25, 783.99, 1046.5],
+    bassHz: [130.81, 146.83, 164.81, 196.0],
+    wave: 'sawtooth',
+    drumPattern: 'upbeat',
+    melody: [
+      [523.25, 0.5], [523.25, 0.5], [659.25, 0.5], [783.99, 0.5], [1046.5, 1], [783.99, 1],
+      [659.25, 0.5], [659.25, 0.5], [783.99, 0.5], [880.0, 0.5], [1046.5, 1.5], [0, 0.5],
+      [880.0, 0.5], [783.99, 0.5], [659.25, 0.5], [587.33, 0.5], [659.25, 1], [783.99, 1],
+      [1046.5, 0.75], [987.77, 0.25], [880.0, 0.5], [783.99, 0.5], [1046.5, 2],
+    ],
+  },
+
+  // ── 4. HAPPY MARRIAGE / WEDDING (Public Domain Wedding March + Shubh Vivah Tune) ──
+  {
+    id: 'fs-happy-marriage-wedding-march',
+    title: 'Happy Marriage Wedding March',
+    artist: 'DarshanDhana Free Studio',
+    sourceLabel: 'Public Domain · 100% Copyright-Free',
+    mood: 'Wedding March',
+    occasion: 'marriage',
+    durationSec: 18,
+    bpm: 102,
+    usesLabel: 'Marriage Song',
+    accentFrom: '#B45309',
+    accentTo: '#DC2626',
+    tabs: ['celebrations', 'for_you'],
+    audioUrl: '',
+    notesHz: [261.63, 349.23, 392.0, 440.0],
+    bassHz: [174.61, 130.81, 146.83, 174.61],
+    wave: 'triangle',
+    drumPattern: 'folk',
+    melody: [
+      [261.63, 1], [349.23, 1.5], [349.23, 0.5], [349.23, 2],
+      [261.63, 1], [392.0, 1.5], [329.63, 0.5], [349.23, 2],
+      [261.63, 1], [349.23, 1.5], [440.0, 0.5], [523.25, 1], [466.16, 1], [440.0, 1], [392.0, 1], [349.23, 2],
+      [261.63, 1], [349.23, 1.5], [349.23, 0.5], [349.23, 2],
+      [261.63, 1], [392.0, 1.5], [329.63, 0.5], [349.23, 2.5],
+    ],
+  },
+  {
+    id: 'fs-shubh-vivah-festive',
+    title: 'Shubh Vivah Festive Bells & Beat',
+    artist: 'DarshanDhana Free Studio',
+    sourceLabel: 'Original Studio · 100% Copyright-Free',
+    mood: 'Indian Wedding',
+    occasion: 'marriage',
+    durationSec: 17,
+    bpm: 116,
+    usesLabel: 'Shubh Vivah',
+    accentFrom: '#EA580C',
+    accentTo: '#BE123C',
+    tabs: ['celebrations', 'trending'],
+    audioUrl: '',
+    notesHz: [523.25, 587.33, 659.25, 783.99],
+    bassHz: [130.81, 146.83, 196.0, 130.81],
+    wave: 'triangle',
+    drumPattern: 'upbeat',
+    melody: [
+      [523.25, 0.5], [587.33, 0.5], [659.25, 1], [783.99, 1], [659.25, 0.5], [587.33, 0.5],
+      [523.25, 0.5], [587.33, 0.5], [659.25, 1], [587.33, 1], [523.25, 1],
+      [659.25, 0.5], [783.99, 0.5], [880.0, 1], [783.99, 0.5], [659.25, 0.5], [587.33, 1],
+      [783.99, 0.5], [659.25, 0.5], [587.33, 0.5], [523.25, 0.5], [587.33, 0.75], [523.25, 2],
+    ],
+  },
+
   {
     id: 'fs-ranchi-rain-lofi',
     title: 'Lofi Study Calm Beats',
@@ -298,33 +512,69 @@ function synthWaveSample(wave: OscillatorType, phase: number): number {
  */
 export function renderFreeSoundWavBlob(track: FreeSoundTrack, durationSec = track.durationSec): Blob {
   const sampleRate = 22050;
-  const totalSamples = Math.floor(sampleRate * durationSec);
-  const out = new Float32Array(totalSamples);
-
   const beatDur = 60 / track.bpm;
+
+  // Build exact note timeline when track defines a recognizable melody
+  let melodyEvents: Array<{ start: number; end: number; freq: number }> | null = null;
+  let totalDur = durationSec;
+  if (track.melody && track.melody.length > 0) {
+    melodyEvents = [];
+    let cursor = 0.08;
+    for (const [freq, beats] of track.melody) {
+      const len = Math.max(0.08, beats * beatDur);
+      melodyEvents.push({ start: cursor, end: cursor + len, freq });
+      cursor += len;
+    }
+    totalDur = Math.max(durationSec, cursor + 0.5);
+  }
+
+  const totalSamples = Math.floor(sampleRate * totalDur);
+  const out = new Float32Array(totalSamples);
   const stepDur = beatDur / 2; // eighth notes
   const barDur = beatDur * 2;
+  let evIdx = 0;
 
   for (let i = 0; i < totalSamples; i += 1) {
     const t = i / sampleRate;
-    const stepIdx = Math.floor(t / stepDur);
-    const stepPos = (t % stepDur) / stepDur;
 
-    const noteHz = track.notesHz[stepIdx % track.notesHz.length];
+    let noteHz = 0;
+    let env = 0;
+    if (melodyEvents) {
+      while (evIdx < melodyEvents.length - 1 && t >= melodyEvents[evIdx].end) {
+        evIdx += 1;
+      }
+      const ev = melodyEvents[evIdx];
+      if (t >= ev.start && t < ev.end && ev.freq > 0) {
+        const localT = t - ev.start;
+        const localDur = ev.end - ev.start;
+        const rel = localT / localDur;
+        noteHz = ev.freq;
+        env = Math.min(1, localT * 45) * Math.exp(-rel * 2.1);
+      }
+    } else {
+      const stepIdx = Math.floor(t / stepDur);
+      const stepPos = (t % stepDur) / stepDur;
+      noteHz = track.notesHz[stepIdx % track.notesHz.length];
+      env = Math.min(1, stepPos * 12) * Math.exp(-stepPos * 3.2);
+    }
+
     const bassIdx = Math.floor(t / barDur);
     const bassHz = track.bassHz[bassIdx % track.bassHz.length];
 
-    // Smooth melody envelope
-    const env = Math.min(1, stepPos * 12) * Math.exp(-stepPos * 3.2);
-    const melody = synthWaveSample(track.wave, 2 * Math.PI * noteHz * t) * 0.24 * env;
-
-    // Warm harmonic fifth
-    const pad = Math.sin(2 * Math.PI * (noteHz * 0.5) * t) * 0.11;
+    // Warm melody + delicate chime overtone
+    let melody = 0;
+    let pad = 0;
+    if (noteHz > 0) {
+      melody = synthWaveSample(track.wave, 2 * Math.PI * noteHz * t) * 0.28 * env;
+      const bell = Math.sin(2 * Math.PI * (noteHz * 2) * t) * 0.08 * env;
+      melody += bell;
+      pad = Math.sin(2 * Math.PI * (noteHz * 0.5) * t) * 0.12 * Math.max(0.25, env);
+    }
 
     // Deep sub/bass foundation
     const bassPos = (t % barDur) / barDur;
     const bassEnv = Math.min(1, bassPos * 16) * Math.exp(-bassPos * 1.6);
-    const bass = Math.sin(2 * Math.PI * bassHz * t) * 0.24 * bassEnv;
+    const bass = Math.sin(2 * Math.PI * bassHz * t) * 0.22 * bassEnv;
 
     // Soft rhythmic pulse depending on pattern
     let perc = 0;
@@ -332,7 +582,7 @@ export function renderFreeSoundWavBlob(track: FreeSoundTrack, durationSec = trac
     if (track.drumPattern !== 'ambient') {
       const kickEnv = Math.exp(-beatPos * 22);
       const kickFreq = 110 * Math.exp(-beatPos * 14) + 42;
-      perc += Math.sin(2 * Math.PI * kickFreq * (t % beatDur)) * 0.22 * kickEnv;
+      perc += Math.sin(2 * Math.PI * kickFreq * (t % beatDur)) * 0.2 * kickEnv;
     }
     if (track.drumPattern === 'upbeat' || track.drumPattern === 'lofi') {
       const hatPos = (t % (beatDur / 2)) / (beatDur / 2);
@@ -344,9 +594,9 @@ export function renderFreeSoundWavBlob(track: FreeSoundTrack, durationSec = trac
 
     // Gentle fade-in and fade-out at edges
     const edgeFade =
-      t < 0.15 ? t / 0.15 : t > durationSec - 0.35 ? Math.max(0, (durationSec - t) / 0.35) : 1;
+      t < 0.15 ? t / 0.15 : t > totalDur - 0.35 ? Math.max(0, (totalDur - t) / 0.35) : 1;
 
-    out[i] = Math.tanh((melody + pad + bass + perc) * 1.1) * 0.85 * edgeFade;
+    out[i] = Math.tanh((melody + pad + bass + perc) * 1.1) * 0.86 * edgeFade;
   }
 
   return encodeWavFromFloat32(out, sampleRate);

@@ -68,6 +68,7 @@ import {
   ORIGINAL_UPLOAD_WARNING,
   recordBlockedCopyrightAttempt,
 } from '../utils/copyrightGuard';
+import { CelebrationSongsGallery } from './CelebrationSongsGallery';
 import { FreeSoundLibraryModal } from './FreeSoundLibraryModal';
 
 interface CreateViewProps {
@@ -310,8 +311,12 @@ export function CreateView({
   const audioRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const recordSecondsRef = useRef(0);
+  const audioRecSecondsRef = useRef(0);
+  const discardRecordingRef = useRef(false);
+  const countdownTimerRef = useRef<number | null>(null);
   const nativeBackCameraRef = useRef<HTMLInputElement | null>(null);
   const nativeFrontCameraRef = useRef<HTMLInputElement | null>(null);
+  const mobileVideoPickerRef = useRef<HTMLInputElement | null>(null);
 
   const openNativeMobileCamera = useCallback((lens: 'user' | 'environment') => {
     setFacingMode(lens);
@@ -345,13 +350,26 @@ export function CreateView({
     void refreshDrafts();
   }, [refreshDrafts]);
 
-  const stopCameraStream = useCallback(() => {
+  const stopCameraStream = useCallback((discard = false) => {
+    if (countdownTimerRef.current !== null) {
+      window.clearInterval(countdownTimerRef.current);
+      countdownTimerRef.current = null;
+    }
+    setCountdownSec(0);
+    discardRecordingRef.current = discard;
     if (recorderRef.current && recorderRef.current.state !== 'inactive') {
-      recorderRef.current.stop();
+      try {
+        recorderRef.current.stop();
+      } catch {
+        // Ignore stop errors on already-closed streams
+      }
     }
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
+    }
+    if (audioTrackRef.current) {
+      audioTrackRef.current.pause();
     }
     setCameraActive(false);
     setCameraFullscreen(false);
@@ -415,6 +433,10 @@ export function CreateView({
   useEffect(() => {
     recordSecondsRef.current = recordSeconds;
   }, [recordSeconds]);
+
+  useEffect(() => {
+    audioRecSecondsRef.current = audioRecSeconds;
+  }, [audioRecSeconds]);
 
   const cycleStudioSpeed = () => {
     const speeds = [0.5, 1, 1.5, 2];
@@ -547,10 +569,24 @@ export function CreateView({
   };
 
   const startRecording = () => {
-    if (!streamRef.current) return;
+    const stream = streamRef.current;
+    if (!stream || stream.getTracks().every((t) => t.readyState === 'ended')) {
+      setCameraStatus('Camera ready nahi hai. Pehle camera open karein ya "Upload from Mobile" use karein.');
+      return;
+    }
+    if (typeof MediaRecorder === 'undefined') {
+      setCameraStatus(
+        'Live recording is browser me supported nahi hai. "Mobile Back / Front Camera" ya "Upload from Mobile" use karein.'
+      );
+      return;
+    }
+
+    discardRecordingRef.current = false;
     chunksRef.current = [];
     setRecordSeconds(0);
     recordSecondsRef.current = 0;
+    setError(null);
+    setCameraStatus(null);
 
     // If user uploaded/selected copyright-free background audio, start playing it during recording
     if (audioTrackRef.current && audioFileUrl) {
@@ -559,25 +595,74 @@ export function CreateView({
     }
 
     try {
-      const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp8,opus')
-        ? 'video/webm;codecs=vp8,opus'
-        : MediaRecorder.isTypeSupported('video/mp4')
-          ? 'video/mp4'
+      const candidateTypes = [
+        'video/webm;codecs=vp9,opus',
+        'video/webm;codecs=vp8,opus',
+        'video/webm;codecs=vp8',
+        'video/webm',
+        'video/mp4;codecs=avc1,mp4a.40.2',
+        'video/mp4',
+      ];
+      const mimeType =
+        typeof MediaRecorder.isTypeSupported === 'function'
+          ? candidateTypes.find((t) => MediaRecorder.isTypeSupported(t)) ?? ''
           : '';
-      const recorder = mimeType
-        ? new MediaRecorder(streamRef.current, { mimeType })
-        : new MediaRecorder(streamRef.current);
+
+      let recorder: MediaRecorder;
+      try {
+        recorder = mimeType
+          ? new MediaRecorder(stream, { mimeType })
+          : new MediaRecorder(stream);
+      } catch {
+        recorder = new MediaRecorder(stream);
+      }
 
       recorder.ondataavailable = (ev) => {
-        if (ev.data.size > 0) chunksRef.current.push(ev.data);
+        if (ev.data && ev.data.size > 0) {
+          chunksRef.current.push(ev.data);
+        }
       };
+
+      recorder.onerror = () => {
+        setIsRecording(false);
+        setCameraStatus(
+          'Recording me dikkat aayi. Kripya "Mobile Back / Front Camera" ya "Upload from Mobile" use karein.'
+        );
+      };
+
       recorder.onstop = () => {
         if (audioTrackRef.current) {
           audioTrackRef.current.pause();
         }
-        const blob = new Blob(chunksRef.current, {
-          type: mimeType || 'video/webm',
-        });
+        const wasDiscarded = discardRecordingRef.current;
+        discardRecordingRef.current = false;
+
+        if (streamRef.current) {
+          streamRef.current.getTracks().forEach((t) => t.stop());
+          streamRef.current = null;
+        }
+        setCameraActive(false);
+        setCameraFullscreen(false);
+        setIsRecording(false);
+
+        if (wasDiscarded) {
+          chunksRef.current = [];
+          return;
+        }
+
+        const actualType =
+          chunksRef.current[0]?.type || recorder.mimeType || mimeType || 'video/webm';
+        const blob = new Blob(chunksRef.current, { type: actualType });
+        chunksRef.current = [];
+
+        if (blob.size === 0) {
+          setCameraStatus(
+            'Recording save nahi ho paya (empty video). Kam se kam 2 second record karein ya "Upload from Mobile" use karein.'
+          );
+          return;
+        }
+
+        const ext = actualType.includes('mp4') ? 'mp4' : 'webm';
         const url = URL.createObjectURL(blob);
         setVideoBlob(blob);
         setVideoFileUrl(url);
@@ -585,33 +670,42 @@ export function CreateView({
         void capturePosterFromVideoUrl(url).then((poster) => {
           if (poster) setCustomThumbnail(poster);
         });
-        setVideoDuration(Math.max(1, recordSecondsRef.current));
+        const dur = Math.max(1, recordSecondsRef.current);
+        setVideoDuration(dur);
         setEditConfig((prev) => ({
           ...prev,
           trimStart: 0,
           trimEnd: 0,
         }));
-        setFileName(`Camera_${facingMode === 'user' ? 'Front' : 'Back'}_${formatTimecode(recordSecondsRef.current)}.webm`);
-        if (streamRef.current) {
-          streamRef.current.getTracks().forEach((t) => t.stop());
-          streamRef.current = null;
+        const label = `Camera_${facingMode === 'user' ? 'Front' : 'Back'}_${formatTimecode(dur)}.${ext}`;
+        setFileName(label);
+        if (!title.trim()) {
+          setTitle(`My ${format === 'short' ? 'Short' : 'Video'} (${new Date().toLocaleDateString('en-IN')})`);
         }
-        setCameraActive(false);
-        setCameraFullscreen(false);
-        setCameraStatus('Video ban gaya! Aap ise Edit, Delete, Save Draft ya Publish kar sakte hain.');
+        setCameraStatus('Video record ho gaya! Ab Edit, Save Draft (Later Upload), ya Now Upload karein.');
+        flashNotice('Video successfully record ho gaya!');
       };
+
       recorderRef.current = recorder;
-      recorder.start();
+      recorder.start(250);
       setIsRecording(true);
     } catch {
       setCameraStatus(
-        'Live recording is browser me supported nahi hai. Niche "Phone Front / Back Camera" button use karein.'
+        'Live recording is browser me supported nahi hai. "Mobile Back / Front Camera" ya "Upload from Mobile" use karein.'
       );
     }
   };
 
   const stopRecording = () => {
+    discardRecordingRef.current = false;
     if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+      try {
+        if (typeof recorderRef.current.requestData === 'function') {
+          recorderRef.current.requestData();
+        }
+      } catch {
+        // Ignore
+      }
       recorderRef.current.stop();
     }
     if (audioTrackRef.current) {
@@ -654,7 +748,7 @@ export function CreateView({
       return;
     }
 
-    // Clone Android content:// File bytes into a rock-solid in-memory Blob BEFORE clearing input!
+    // Clone only small Android content:// Files (<= 25 MB) into RAM; larger HD videos load directly as Blob!
     let stableBlob: Blob = file;
     const guessedMime =
       file.type && file.type !== 'application/octet-stream'
@@ -664,13 +758,15 @@ export function CreateView({
           : /\.mov$/i.test(file.name)
             ? 'video/quicktime'
             : 'video/mp4';
-    try {
-      const bytes = await file.arrayBuffer();
-      if (bytes.byteLength > 0) {
-        stableBlob = new Blob([bytes], { type: guessedMime });
+    if (file.size > 0 && file.size <= 25 * 1024 * 1024) {
+      try {
+        const bytes = await file.arrayBuffer();
+        if (bytes.byteLength > 0) {
+          stableBlob = new Blob([bytes], { type: guessedMime });
+        }
+      } catch {
+        // Fallback to original file if arrayBuffer fails
       }
-    } catch {
-      // Fallback to original file if arrayBuffer fails
     }
 
     const url = URL.createObjectURL(stableBlob);
@@ -686,7 +782,7 @@ export function CreateView({
     void capturePosterFromVideoUrl(url).then((poster) => {
       if (poster) setCustomThumbnail(poster);
     });
-    flashNotice('Original Video scan pass ho gaya! Ab Admin Approval ke liye submit karein.');
+    flashNotice('Video ready! Tap "Now Upload" or "Save Draft (Later Upload)".');
     inputEl.value = '';
   };
 
@@ -741,8 +837,8 @@ export function CreateView({
       return;
     }
     setError(null);
-    if (!navigator.mediaDevices?.getUserMedia) {
-      setError('Live mic recording unavailable. Please upload an audio file instead.');
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setError('Live mic recording unavailable. Please upload an audio file from your mobile instead.');
       return;
     }
     try {
@@ -750,28 +846,72 @@ export function CreateView({
       audioStreamRef.current = stream;
       audioChunksRef.current = [];
       setAudioRecSeconds(0);
-      const recorder = new MediaRecorder(stream);
+      audioRecSecondsRef.current = 0;
+
+      const audioCandidates = [
+        'audio/webm;codecs=opus',
+        'audio/webm',
+        'audio/mp4',
+        'audio/ogg;codecs=opus',
+        'audio/ogg',
+      ];
+      const audioMime =
+        typeof MediaRecorder.isTypeSupported === 'function'
+          ? audioCandidates.find((t) => MediaRecorder.isTypeSupported(t)) ?? ''
+          : '';
+
+      let recorder: MediaRecorder;
+      try {
+        recorder = audioMime
+          ? new MediaRecorder(stream, { mimeType: audioMime })
+          : new MediaRecorder(stream);
+      } catch {
+        recorder = new MediaRecorder(stream);
+      }
+
       recorder.ondataavailable = (ev) => {
-        if (ev.data.size > 0) audioChunksRef.current.push(ev.data);
+        if (ev.data && ev.data.size > 0) audioChunksRef.current.push(ev.data);
       };
-      recorder.onstop = () => {
-        const blob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
-        const url = URL.createObjectURL(blob);
-        setAudioBlob(blob);
-        setAudioFileUrl(url);
-        setAudioFileName(`Voiceover_${formatTimecode(Math.max(1, audioRecSeconds))}.webm`);
+      recorder.onerror = () => {
         if (audioStreamRef.current) {
           audioStreamRef.current.getTracks().forEach((t) => t.stop());
           audioStreamRef.current = null;
         }
         setIsRecordingAudio(false);
-        flashNotice('Voiceover audio record ho gaya!');
+        setError('Audio recording error. Please try again or upload an audio file.');
+      };
+      recorder.onstop = () => {
+        const finalType =
+          audioChunksRef.current[0]?.type || recorder.mimeType || audioMime || 'audio/webm';
+        const blob = new Blob(audioChunksRef.current, { type: finalType });
+        audioChunksRef.current = [];
+        if (audioStreamRef.current) {
+          audioStreamRef.current.getTracks().forEach((t) => t.stop());
+          audioStreamRef.current = null;
+        }
+        setIsRecordingAudio(false);
+
+        if (blob.size === 0) {
+          setError('Audio recording was empty. Please speak for at least 1 second and try again.');
+          return;
+        }
+
+        const ext = finalType.includes('mp4') ? 'm4a' : finalType.includes('ogg') ? 'ogg' : 'webm';
+        const dur = Math.max(1, audioRecSecondsRef.current);
+        const url = URL.createObjectURL(blob);
+        setAudioBlob(blob);
+        setAudioFileUrl(url);
+        setAudioFileName(`Voiceover_${formatTimecode(dur)}.${ext}`);
+        if (!title.trim() && !videoFileUrl) {
+          setTitle(`My Audio (${new Date().toLocaleDateString('en-IN')})`);
+        }
+        flashNotice('Audio successfully record ho gaya!');
       };
       audioRecorderRef.current = recorder;
-      recorder.start();
+      recorder.start(250);
       setIsRecordingAudio(true);
     } catch {
-      setError('Microphone permission allow karein ya audio file upload karein.');
+      setError('Microphone permission allow karein ya mobile se audio file upload karein.');
     }
   };
 
@@ -1471,7 +1611,7 @@ export function CreateView({
             <div className="flex items-center justify-around max-w-sm mx-auto">
               <button
                 type="button"
-                onClick={stopCameraStream}
+                onClick={() => stopCameraStream(true)}
                 className="min-h-[46px] px-3.5 rounded-2xl bg-white/15 hover:bg-white/25 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -1483,6 +1623,9 @@ export function CreateView({
                   type="button"
                   onClick={() => {
                     if (timerDelaySec > 0) {
+                      if (countdownTimerRef.current !== null) {
+                        window.clearInterval(countdownTimerRef.current);
+                      }
                       let rem = timerDelaySec;
                       setCountdownSec(rem);
                       const t = window.setInterval(() => {
@@ -1490,9 +1633,11 @@ export function CreateView({
                         setCountdownSec(rem);
                         if (rem <= 0) {
                           window.clearInterval(t);
+                          countdownTimerRef.current = null;
                           startRecording();
                         }
                       }, 1000);
+                      countdownTimerRef.current = t;
                     } else {
                       startRecording();
                     }
@@ -1834,10 +1979,10 @@ export function CreateView({
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h2 className="font-display text-sm font-extrabold text-[#4C0519]">
-                  Saved Drafts (Baad Me Upload Karein)
+                  Saved Drafts (Later Upload)
                 </h2>
                 <p className="text-xs text-[#881337]">
-                  Yahan save kiye gaye videos ko kabhi bhi Edit, Delete ya Upload kar sakte hain.
+                  Edit, Delete, or tap Now Upload anytime.
                 </p>
               </div>
               <button
@@ -1851,8 +1996,8 @@ export function CreateView({
 
             {drafts.length === 0 ? (
               <div className="rounded-xl bg-[#FFF5F7] border border-[#FECDD3] p-4 text-center text-xs text-[#881337]">
-                Abhi koi saved draft nahi hai. Video banakar niche{' '}
-                <strong>&ldquo;Save Draft&rdquo;</strong> button dabayein.
+                No saved drafts yet. Tap{' '}
+                <strong>&ldquo;Save Draft (Later Upload)&rdquo;</strong> below to save for later.
               </div>
             ) : (
               <div className="space-y-2.5 max-h-80 overflow-y-auto pr-1">
@@ -1895,7 +2040,7 @@ export function CreateView({
                         className="min-h-[36px] px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer shadow-sm"
                       >
                         <Upload className="w-3.5 h-3.5" />
-                        <span>Upload Now</span>
+                        <span>Now Upload</span>
                       </button>
                       <button
                         type="button"
@@ -2013,12 +2158,12 @@ export function CreateView({
             </button>
           </div>
 
-          {/* 2 Direct Source Tabs: Phone Gallery (Default) | Phone Camera — Zero URL / Link */}
+          {/* 2 Direct Source Tabs: Upload from Mobile (Default) | Record Video */}
           <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-[#FFE4E8] border border-[#FECDD3]">
             <button
               type="button"
               onClick={() => {
-                stopCameraStream();
+                stopCameraStream(true);
                 setSourceMode('upload');
               }}
               className={`min-h-[44px] py-2 px-3 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
@@ -2028,7 +2173,7 @@ export function CreateView({
               }`}
             >
               <Upload className="w-4 h-4 shrink-0" />
-              <span className="whitespace-nowrap">Phone Gallery</span>
+              <span className="whitespace-nowrap">Upload from Mobile</span>
             </button>
             <button
               type="button"
@@ -2040,7 +2185,7 @@ export function CreateView({
               }`}
             >
               <Camera className="w-4 h-4 shrink-0" />
-              <span className="whitespace-nowrap">Phone Camera</span>
+              <span className="whitespace-nowrap">Record Video</span>
             </button>
           </div>
 
@@ -2179,7 +2324,7 @@ export function CreateView({
                 )}
               </div>
 
-              {/* Hidden Direct Native Mobile Camera Inputs (Back & Front) */}
+              {/* Hidden Direct Native Mobile Camera & Gallery Inputs */}
               <input
                 ref={nativeBackCameraRef}
                 type="file"
@@ -2196,6 +2341,13 @@ export function CreateView({
                 onChange={handleVideoFileChange}
                 className="hidden"
               />
+              <input
+                ref={mobileVideoPickerRef}
+                type="file"
+                accept="video/*"
+                onChange={handleVideoFileChange}
+                className="hidden"
+              />
 
               {/* Camera Action Controls */}
               <div className="flex flex-wrap items-center justify-center gap-2">
@@ -2203,11 +2355,20 @@ export function CreateView({
                   <>
                     <button
                       type="button"
+                      onClick={() => mobileVideoPickerRef.current?.click()}
+                      className="min-h-[46px] px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center gap-1.5 shadow cursor-pointer"
+                    >
+                      <Upload className="w-4 h-4" />
+                      <span>Upload Video from Mobile</span>
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={() => openNativeMobileCamera('environment')}
                       className="min-h-[46px] px-4 py-2.5 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] text-white text-xs font-extrabold flex items-center gap-1.5 shadow cursor-pointer"
                     >
                       <SwitchCamera className="w-4 h-4" />
-                      <span>Mobile Back Camera (Direct)</span>
+                      <span>Back Camera</span>
                     </button>
 
                     <button
@@ -2216,7 +2377,7 @@ export function CreateView({
                       className="min-h-[46px] px-4 py-2.5 rounded-xl bg-[#BE123C] hover:bg-[#9F1239] text-white text-xs font-extrabold flex items-center gap-1.5 shadow cursor-pointer"
                     >
                       <Camera className="w-4 h-4" />
-                      <span>Mobile Front Camera (Direct)</span>
+                      <span>Front Camera</span>
                     </button>
 
                     <button
@@ -2225,7 +2386,7 @@ export function CreateView({
                       className="min-h-[42px] px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                     >
                       <Maximize2 className="w-4 h-4" />
-                      <span>In-App Filter Camera</span>
+                      <span>In-App Recorder</span>
                     </button>
                   </>
                 ) : (
@@ -2272,7 +2433,7 @@ export function CreateView({
 
                     <button
                       type="button"
-                      onClick={stopCameraStream}
+                      onClick={() => stopCameraStream(true)}
                       className="min-h-[44px] px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-rose-200 text-xs font-bold cursor-pointer"
                     >
                       Close
@@ -2296,10 +2457,10 @@ export function CreateView({
                   <Film className="w-7 h-7" />
                 </span>
                 <span className="text-sm sm:text-base font-extrabold text-[#4C0519]">
-                  {fileName ? `Selected: ${fileName}` : 'Phone Gallery se Video Chunein'}
+                  {fileName ? `Selected: ${fileName}` : 'Upload Video from Mobile Gallery'}
                 </span>
                 <span className="text-xs text-[#881337]">
-                  Yahan tap karein aur seedha phone gallery se video chunein · Max {MAX_VIDEO_UPLOAD_MB} MB (5–7 min HD video aaram se)
+                  Tap to choose a video directly from your mobile · Max {MAX_VIDEO_UPLOAD_MB} MB
                 </span>
                 <input
                   type="file"
@@ -2507,6 +2668,13 @@ export function CreateView({
                 </p>
               )}
           </div>
+
+          {/* COPYRIGHT-FREE CELEBRATION SONGS GALLERY (Birthday, Anniversary, New Year, Happy Marriage) */}
+          <CelebrationSongsGallery
+            selectedSoundId={selectedFreeSound?.id ?? null}
+            onSelectSong={handleSelectFreeSound}
+            onOpenFullLibrary={() => setSoundModalOpen(true)}
+          />
 
           {/* BAD VIDEO? QUICK EDIT / RETAKE / DELETE ACTION BAR */}
           {(videoFileUrl || audioFileUrl) && (
@@ -3184,7 +3352,7 @@ export function CreateView({
             </div>
           )}
 
-          {/* Save Draft (Upload Later) + Instant Publish Video / Audio CTA Row */}
+          {/* Save Draft (Later Upload) + Instant Now Upload CTA Row */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
             <button
               type="button"
@@ -3192,7 +3360,7 @@ export function CreateView({
               className="w-full h-12 rounded-xl bg-[#4C0519] hover:bg-[#881337] text-white font-display font-extrabold text-sm flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer"
             >
               <Save className="w-4 h-4" />
-              <span>Save Draft (Baad Me Upload)</span>
+              <span>Save Draft (Later Upload)</span>
             </button>
 
             <button
@@ -3205,8 +3373,8 @@ export function CreateView({
                 {isPublishing
                   ? 'Uploading...'
                   : !videoFileUrl && audioFileUrl
-                    ? 'Turant Upload Audio'
-                    : `Turant Upload ${format === 'short' ? '9:16 Short' : '16:9 Video'}`}
+                    ? 'Now Upload Audio'
+                    : `Now Upload ${format === 'short' ? '9:16 Short' : '16:9 Video'}`}
               </span>
             </button>
           </div>

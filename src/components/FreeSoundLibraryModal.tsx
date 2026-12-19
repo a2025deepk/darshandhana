@@ -1,5 +1,6 @@
 import {
   Bookmark,
+  Cake,
   Check,
   Download,
   Loader2,
@@ -15,6 +16,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { searchLiveSongs } from '../services/liveSongsApi';
 import {
+  CelebrationOccasion,
   FREE_SOUND_TRACKS,
   FreeSoundTab,
   FreeSoundTrack,
@@ -71,7 +73,8 @@ export function FreeSoundLibraryModal({
   onClose,
   onSelectSound,
 }: FreeSoundLibraryModalProps) {
-  const [activeTab, setActiveTab] = useState<FreeSoundTab>('for_you');
+  const [activeTab, setActiveTab] = useState<FreeSoundTab>('celebrations');
+  const [occasionFilter, setOccasionFilter] = useState<'all' | CelebrationOccasion>('all');
   const [query, setQuery] = useState('');
   const [savedIds, setSavedIds] = useState<string[]>(() => loadSavedFreeSoundIds());
   const [playingId, setPlayingId] = useState<string | null>(null);
@@ -224,6 +227,10 @@ export function FreeSoundLibraryModal({
     const q = query.trim().toLowerCase();
     return mergedCatalog.filter((track) => {
       if (activeTab === 'saved' && !savedIds.includes(track.id)) return false;
+      if (activeTab === 'celebrations') {
+        if (!track.occasion) return false;
+        if (occasionFilter !== 'all' && track.occasion !== occasionFilter) return false;
+      }
       if (activeTab === 'for_you' && !track.tabs.includes('for_you')) return false;
       if (activeTab === 'trending' && !track.tabs.includes('trending')) return false;
       if (!q) return true;
@@ -233,7 +240,7 @@ export function FreeSoundLibraryModal({
         track.artist.toLowerCase().includes(q)
       );
     });
-  }, [mergedCatalog, activeTab, query, savedIds]);
+  }, [mergedCatalog, activeTab, occasionFilter, query, savedIds]);
 
   if (!open) return null;
 
@@ -305,11 +312,23 @@ export function FreeSoundLibraryModal({
             ) : null}
           </div>
 
-          <div className="grid grid-cols-3 gap-1.5">
+          <div className="grid grid-cols-4 gap-1">
+            <button
+              type="button"
+              onClick={() => setActiveTab('celebrations')}
+              className={`h-9 rounded-xl text-[11px] font-extrabold flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+                activeTab === 'celebrations'
+                  ? 'bg-[#E11D48] text-white shadow'
+                  : 'bg-white/10 text-emerald-100 hover:bg-white/15'
+              }`}
+            >
+              <Cake className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Celebrations</span>
+            </button>
             <button
               type="button"
               onClick={() => setActiveTab('for_you')}
-              className={`h-9 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+              className={`h-9 rounded-xl text-[11px] font-extrabold flex items-center justify-center gap-1 cursor-pointer transition-colors ${
                 activeTab === 'for_you'
                   ? 'bg-emerald-600 text-white shadow'
                   : 'bg-white/10 text-emerald-100 hover:bg-white/15'
@@ -321,7 +340,7 @@ export function FreeSoundLibraryModal({
             <button
               type="button"
               onClick={() => setActiveTab('saved')}
-              className={`h-9 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+              className={`h-9 rounded-xl text-[11px] font-extrabold flex items-center justify-center gap-1 cursor-pointer transition-colors ${
                 activeTab === 'saved'
                   ? 'bg-emerald-600 text-white shadow'
                   : 'bg-white/10 text-emerald-100 hover:bg-white/15'
@@ -333,16 +352,43 @@ export function FreeSoundLibraryModal({
             <button
               type="button"
               onClick={() => setActiveTab('trending')}
-              className={`h-9 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+              className={`h-9 rounded-xl text-[11px] font-extrabold flex items-center justify-center gap-1 cursor-pointer transition-colors ${
                 activeTab === 'trending'
                   ? 'bg-emerald-600 text-white shadow'
                   : 'bg-white/10 text-emerald-100 hover:bg-white/15'
               }`}
             >
               <TrendingUp className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">Trending Free</span>
+              <span className="truncate">Trending</span>
             </button>
           </div>
+
+          {activeTab === 'celebrations' && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+              {(
+                [
+                  { id: 'all', label: 'All' },
+                  { id: 'birthday', label: 'Birthday' },
+                  { id: 'anniversary', label: 'Anniversary' },
+                  { id: 'new_year', label: 'New Year' },
+                  { id: 'marriage', label: 'Marriage' },
+                ] as const
+              ).map((chip) => (
+                <button
+                  key={chip.id}
+                  type="button"
+                  onClick={() => setOccasionFilter(chip.id)}
+                  className={`h-7 px-2.5 rounded-lg text-[10px] font-extrabold cursor-pointer transition-colors ${
+                    occasionFilter === chip.id
+                      ? 'bg-amber-400 text-[#2B020B]'
+                      : 'bg-white/10 text-white/85 hover:bg-white/20'
+                  }`}
+                >
+                  {chip.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Sound List */}
