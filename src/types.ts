@@ -221,6 +221,8 @@ export interface VideoItem {
   city?: string;
   state?: string;
   country?: string;
+  language?: string;
+  mediaKind?: 'video' | 'audio' | 'card' | 'moment';
   ownerUid?: string;
 }
 

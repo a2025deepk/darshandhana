@@ -39,6 +39,7 @@ import {
   Timer,
   Trash2,
   Unlock,
+  Upload,
   UserPlus,
   UserX,
   Users,
@@ -742,6 +743,18 @@ interface DarshanSamvadViewProps {
   onSignIn: () => void;
   onToast: (msg: string) => void;
   onSwitchToDarshanDhana?: () => void;
+  onPostCardToFeed?: (card: {
+    title: string;
+    caption: string;
+    imageUrl: string;
+    language?: string;
+  }) => void;
+  onPostMomentToFeed?: (moment: {
+    title: string;
+    caption: string;
+    imageUrl: string;
+    language?: string;
+  }) => void;
   activeSection?: SamvadSectionId;
   onSectionChange?: (section: SamvadSectionId) => void;
 }
@@ -753,6 +766,8 @@ export function DarshanSamvadView({
   onSignIn,
   onToast,
   onSwitchToDarshanDhana,
+  onPostCardToFeed,
+  onPostMomentToFeed,
   activeSection,
   onSectionChange,
 }: DarshanSamvadViewProps) {
@@ -5332,6 +5347,28 @@ export function DarshanSamvadView({
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
+                    {onPostMomentToFeed && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const caption = getMomentCaption(m) || 'Original DarshanSamvad Moment';
+                          onPostMomentToFeed({
+                            title: caption.slice(0, 72),
+                            caption,
+                            imageUrl:
+                              m.mediaType === 'photo' && m.mediaUrl
+                                ? m.mediaUrl
+                                : '/assets/darshandhana-logo-512.png?v=2',
+                            language: lang === 'hi' ? 'Hindi' : 'English',
+                          });
+                        }}
+                        title={t('दर्शनधना फीड में अपलोड करें', 'Upload to DarshanDhana Feed')}
+                        className="min-h-[38px] px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-[#E11D48] to-[#9333EA] hover:brightness-105 text-white text-[11px] font-extrabold flex items-center gap-1 cursor-pointer"
+                      >
+                        <Upload className="w-3.5 h-3.5 shrink-0" />
+                        <span className="hidden sm:inline">{t('अपलोड', 'Upload')}</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => void handleLikeMoment(m)}
@@ -5407,6 +5444,7 @@ export function DarshanSamvadView({
       {currentSection === 'cards' && (
         <SamvadRoyalCardsGallery
           onToast={onToast}
+          onPostCardToFeed={onPostCardToFeed}
           onShareCardToMoment={(cardDataUrl, caption) => {
             if (isBannedUser) {
               onToast(

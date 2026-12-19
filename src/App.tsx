@@ -45,7 +45,13 @@ import {
   INITIAL_CHANNELS,
   INITIAL_VIDEOS,
   LOCAL_ADS,
+  VIDEO_CATEGORIES,
 } from './data/initialData';
+import {
+  COUNTRY_OPTIONS,
+  INDIA_STATES,
+  UPLOAD_LANGUAGES,
+} from './data/studioOptions';
 import { FreeSoundTrack } from './services/royaltyFreeAudio';
 import { searchLiveYouTubeVideos } from './services/youtubeSearchApi';
 import {
@@ -405,6 +411,14 @@ export default function App() {
   const [pendingCreateSound, setPendingCreateSound] = useState<FreeSoundTrack | null>(null);
   const [miniPlayerVideo, setMiniPlayerVideo] = useState<VideoItem | null>(null);
   const [musicPickerVideo, setMusicPickerVideo] = useState<VideoItem | null>(null);
+  const [editingOwnVideo, setEditingOwnVideo] = useState<VideoItem | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editCaption, setEditCaption] = useState('');
+  const [editCategory, setEditCategory] = useState('Village Life');
+  const [editLanguage, setEditLanguage] = useState('Hindi');
+  const [editCountry, setEditCountry] = useState('India');
+  const [editState, setEditState] = useState('Jharkhand');
+  const [editCity, setEditCity] = useState('');
   const [videoAudioOverrides, setVideoAudioOverrides] = useState<
     Record<string, { audioUrl: string; trackTitle: string; artist: string }>
   >(() =>
@@ -1612,6 +1626,7 @@ export default function App() {
         .map((v) => ({
           ...v,
           videoUrl: v.videoUrl?.startsWith('blob:') ? undefined : v.videoUrl,
+          audioUrl: v.audioUrl?.startsWith('blob:') ? undefined : v.audioUrl,
         }));
       try {
         window.localStorage.setItem(STORAGE_KEYS.uploadedVideos, JSON.stringify(userUploadsToSave));
@@ -1709,6 +1724,8 @@ export default function App() {
       if (isCodeGeneratedVideoId(v.id)) continue;
       if (!mergedMap.has(v.id)) {
         const isUpload = v.id.startsWith('upload-');
+        const hydratedBlobUrl =
+          localBlobUrlsRef.current.get(v.id) ?? publishedMediaUrls[v.id];
         mergedMap.set(v.id, {
           ...v,
           thumbnail: isUpload
@@ -1716,10 +1733,8 @@ export default function App() {
               ? v.thumbnail
               : ''
             : v.thumbnail || ASSET_IMAGES.villageDance,
-          videoUrl:
-            localBlobUrlsRef.current.get(v.id) ??
-            publishedMediaUrls[v.id] ??
-            v.videoUrl,
+          videoUrl: v.mediaKind === 'audio' ? v.videoUrl : hydratedBlobUrl ?? v.videoUrl,
+          audioUrl: v.mediaKind === 'audio' ? hydratedBlobUrl ?? v.audioUrl : v.audioUrl,
         });
       }
     }
@@ -1731,7 +1746,12 @@ export default function App() {
     const natureTechVideos = (ytSectionsMap.all_trailers ?? []).map(youtubeSectionItemToVideoItem);
     const shayariVideos = (ytSectionsMap.shayari ?? []).map(youtubeSectionItemToVideoItem);
 
+    const motivationalStockVideos = INITIAL_VIDEOS.filter((v) =>
+      v.id.startsWith('pxb-motiv-')
+    );
+
     const pools = [
+      motivationalStockVideos,
       liveSongVideos,
       freeCinemaVideos,
       shortSectionVideos,
@@ -2727,6 +2747,162 @@ export default function App() {
       showToast('Video delete ho gaya');
     },
     [videos, latestPublishedId, watchingVideoId, cloudVideoIdSet, effectiveAuthUser, showToast]
+  );
+
+  const handleOpenEditOwnVideo = useCallback((video: VideoItem) => {
+    setEditingOwnVideo(video);
+    setEditTitle(video.title || '');
+    setEditCaption(video.caption || '');
+    setEditCategory(video.category || 'Village Life');
+    setEditLanguage(video.language || 'Hindi');
+    setEditCountry(video.country || 'India');
+    setEditState(video.state || 'Jharkhand');
+    setEditCity(video.city || '');
+  }, []);
+
+  const handleSaveOwnVideoEdit = useCallback(
+    (e: React.FormEvent) => {
+      e.preventDefault();
+      if (!editingOwnVideo) return;
+      const cleanTitle = editTitle.trim();
+      if (!cleanTitle) {
+        showToast('Title zaruri hai.');
+        return;
+      }
+      const updated: VideoItem = {
+        ...editingOwnVideo,
+        title: cleanTitle,
+        caption: editCaption.trim() || cleanTitle,
+        category: editCategory,
+        language: editLanguage,
+        country: editCountry,
+        state: editState.trim() || editCountry,
+        city: editCity.trim(),
+      };
+      setLocalVideos((prev) => {
+        const exists = prev.some((v) => v.id === updated.id);
+        return exists
+          ? prev.map((v) => (v.id === updated.id ? { ...v, ...updated } : v))
+          : [updated, ...prev];
+      });
+      setServerVideos((prev) =>
+        prev.map((v) => (v.id === updated.id ? { ...v, ...updated } : v))
+      );
+      setCloudVideos((prev) =>
+        prev.map((v) => (v.id === updated.id ? { ...v, ...updated } : v))
+      );
+      void savePublishedVideoRecord(updated, null);
+      setEditingOwnVideo(null);
+      showToast('Aapka audio/video update ho gaya!');
+    },
+    [
+      editingOwnVideo,
+      editTitle,
+      editCaption,
+      editCategory,
+      editLanguage,
+      editCountry,
+      editState,
+      editCity,
+      showToast,
+    ]
+  );
+
+  const handleDeleteOwnVideo = useCallback(
+    (videoId: string) => {
+      const target = videos.find((v) => v.id === videoId);
+      const isMine =
+        videoId.startsWith('upload-') ||
+        Boolean(effectiveAuthUser?.uid && target?.ownerUid === effectiveAuthUser.uid);
+      if (!isMine && !isOwnerAuthenticated) {
+        showToast('Sirf aapka apna uploaded audio/video delete ho sakta hai.');
+        return;
+      }
+      handleDeleteVideo(videoId);
+    },
+    [videos, effectiveAuthUser, isOwnerAuthenticated, handleDeleteVideo, showToast]
+  );
+
+  const handlePostCardToFeed = useCallback(
+    (card: { title: string; caption: string; imageUrl: string; language?: string }) => {
+      const activeCh =
+        userChannels.find((c) => c.id === activeChannelId) ?? userChannels[0] ?? INITIAL_CHANNELS[0];
+      const newItem: VideoItem = {
+        id: `upload-card-${Date.now()}`,
+        ownerUid: effectiveAuthUser?.uid,
+        title: card.title || 'Royal Card',
+        caption: card.caption || card.title || 'Royal Card shared from DarshanSamvad',
+        channelName: activeCh?.name || effectiveAuthUser?.displayName || 'DarshanDhana Creator',
+        handle: activeCh?.handle || '@creator',
+        avatarBg: activeCh?.avatarBg || '#9F1239',
+        avatarInitials: activeCh?.avatarInitials || 'DD',
+        category: 'Festivals',
+        language: card.language || 'Hinglish',
+        mediaKind: 'card',
+        format: 'full',
+        durationSec: 15,
+        durationLabel: 'Card',
+        thumbnail: card.imageUrl,
+        publishedAt: 'Just now',
+        sceneTone: 'sunset',
+        coinReward: 0,
+        views: 1,
+        likes: 0,
+        subscribers: activeCh?.subscribers ?? 0,
+        hashtags: ['#RoyalCard', '#DarshanDhana'],
+        comments: [],
+        country: 'India',
+        state: 'Jharkhand',
+        city: weather.city || '',
+        moderationStatus: 'approved',
+      };
+      setLocalVideos((prev) => [newItem, ...prev]);
+      setLatestPublishedId(newItem.id);
+      void savePublishedVideoRecord(newItem, null);
+      showToast('Royal Card DarshanDhana feed me upload ho gaya!');
+    },
+    [userChannels, activeChannelId, effectiveAuthUser, weather.city, showToast]
+  );
+
+  const handlePostMomentToFeed = useCallback(
+    (moment: { title: string; caption: string; imageUrl: string; language?: string }) => {
+      const activeCh =
+        userChannels.find((c) => c.id === activeChannelId) ?? userChannels[0] ?? INITIAL_CHANNELS[0];
+      const newItem: VideoItem = {
+        id: `upload-moment-${Date.now()}`,
+        ownerUid: effectiveAuthUser?.uid,
+        title: moment.title || 'Original Moment',
+        caption: moment.caption || moment.title || 'Original Moment from DarshanSamvad',
+        channelName: activeCh?.name || effectiveAuthUser?.displayName || 'DarshanDhana Creator',
+        handle: activeCh?.handle || '@creator',
+        avatarBg: activeCh?.avatarBg || '#BE123C',
+        avatarInitials: activeCh?.avatarInitials || 'DD',
+        category: 'Short Video',
+        language: moment.language || 'Hindi',
+        mediaKind: 'moment',
+        format: 'short',
+        durationSec: 15,
+        durationLabel: 'Moment',
+        thumbnail: moment.imageUrl,
+        publishedAt: 'Just now',
+        sceneTone: 'sunset',
+        coinReward: 0,
+        views: 1,
+        likes: 0,
+        subscribers: activeCh?.subscribers ?? 0,
+        hashtags: ['#Moment', '#DarshanDhana'],
+        comments: [],
+        country: 'India',
+        state: 'Jharkhand',
+        city: weather.city || '',
+        moderationStatus: 'approved',
+      };
+      setLocalVideos((prev) => [newItem, ...prev]);
+      setLatestPublishedId(newItem.id);
+      void savePublishedVideoRecord(newItem, null);
+      showToast('Moment DarshanDhana feed me upload ho gaya!');
+    },
+    [userChannels, activeChannelId, effectiveAuthUser, weather.city, showToast]
   );
 
   const handleWarnChannel = useCallback(
@@ -3796,6 +3972,7 @@ export default function App() {
             likedIds={likedIds}
             subscribedHandles={subscribedHandles}
             savedIds={savedIds}
+            currentUserUid={effectiveAuthUser?.uid}
             currentUserName={
               effectiveAuthUser?.displayName ||
               userChannels.find((c) => c.id === activeChannelId)?.name ||
@@ -3822,6 +3999,8 @@ export default function App() {
             onOpenChannel={handleOpenChannel}
             onOpenGiveaway={() => handleSelectTab('shop')}
             onDeleteVideo={handleDeleteVideo}
+            onEditOwnVideo={handleOpenEditOwnVideo}
+            onDeleteOwnVideo={handleDeleteOwnVideo}
             isOwnerAuthenticated={isOwnerAuthenticated}
             onModerateVideo={handleModerateVideo}
             shopAds={mergedShopAds}
@@ -3880,6 +4059,8 @@ export default function App() {
             ownerApiToken={ownerApiToken}
             onSignIn={handleSignIn}
             onSwitchToDarshanDhana={() => handleSelectTab('home')}
+            onPostCardToFeed={handlePostCardToFeed}
+            onPostMomentToFeed={handlePostMomentToFeed}
             activeSection={samvadSection}
             onSectionChange={setSamvadSection}
             onToast={showToast}
@@ -4016,6 +4197,8 @@ export default function App() {
             onWatchVideo={handleWatchVideo}
             onOpenWeather={() => setWeatherModalOpen(true)}
             onOpenOwner={() => handleSelectTab('owner')}
+            onEditOwnVideo={handleOpenEditOwnVideo}
+            onDeleteOwnVideo={handleDeleteOwnVideo}
             onToast={showToast}
           />
         )}
@@ -4196,6 +4379,170 @@ export default function App() {
         onSelectPage={setActiveLegalPage}
         onClose={() => setActiveLegalPage(null)}
       />
+
+      {/* Lightweight Edit Own Audio / Video Modal */}
+      {editingOwnVideo && (
+        <div
+          className="fixed inset-0 z-[9996] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setEditingOwnVideo(null)}
+        >
+          <form
+            onSubmit={handleSaveOwnVideoEdit}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg rounded-3xl bg-[#FFFDFB] border border-[#FECDD3] p-5 shadow-2xl space-y-4 max-h-[90dvh] overflow-y-auto"
+          >
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#FECDD3]">
+              <div>
+                <h3 className="font-display text-base font-extrabold text-[#4C0519]">
+                  Edit Your Upload
+                </h3>
+                <p className="text-[11px] text-[#881337]">
+                  Sirf aap apna audio/video edit ya delete kar sakte hain.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingOwnVideo(null)}
+                className="w-9 h-9 rounded-xl bg-[#FFE4E8] text-[#4C0519] flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-bold text-[#881337] mb-1">Title *</label>
+                <input
+                  type="text"
+                  required
+                  value={editTitle}
+                  onChange={(e) => setEditTitle(e.target.value)}
+                  className="w-full h-10 px-3 rounded-xl bg-white border border-[#FDA4AF] text-sm text-[#4C0519]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-[#881337] mb-1">Caption / Description</label>
+                <textarea
+                  rows={2}
+                  value={editCaption}
+                  onChange={(e) => setEditCaption(e.target.value)}
+                  className="w-full p-3 rounded-xl bg-white border border-[#FDA4AF] text-sm text-[#4C0519]"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-[#881337] mb-1">Category</label>
+                  <select
+                    value={editCategory}
+                    onChange={(e) => setEditCategory(e.target.value)}
+                    className="w-full h-10 px-3 rounded-xl bg-white border border-[#FDA4AF] text-xs font-bold text-[#4C0519]"
+                  >
+                    {VIDEO_CATEGORIES.filter((c) => c !== 'All' && c !== 'My Uploads').map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-[#881337] mb-1">Language *</label>
+                  <select
+                    value={editLanguage}
+                    onChange={(e) => setEditLanguage(e.target.value)}
+                    className="w-full h-10 px-3 rounded-xl bg-white border border-[#FDA4AF] text-xs font-bold text-[#4C0519]"
+                  >
+                    {UPLOAD_LANGUAGES.map((l) => (
+                      <option key={l} value={l}>
+                        {l}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-[#881337] mb-1">Country (India / Foreign)</label>
+                  <select
+                    value={editCountry}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setEditCountry(next);
+                      if (next === 'India' && !(INDIA_STATES as readonly string[]).includes(editState)) {
+                        setEditState('Jharkhand');
+                      } else if (next !== 'India') {
+                        setEditState('');
+                      }
+                    }}
+                    className="w-full h-10 px-3 rounded-xl bg-white border border-[#FDA4AF] text-xs font-bold text-[#4C0519]"
+                  >
+                    {COUNTRY_OPTIONS.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-[#881337] mb-1">
+                    {editCountry === 'India' ? 'State' : 'State / Province'}
+                  </label>
+                  {editCountry === 'India' ? (
+                    <select
+                      value={editState}
+                      onChange={(e) => setEditState(e.target.value)}
+                      className="w-full h-10 px-3 rounded-xl bg-white border border-[#FDA4AF] text-xs font-bold text-[#4C0519]"
+                    >
+                      {INDIA_STATES.map((st) => (
+                        <option key={st} value={st}>
+                          {st}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      type="text"
+                      value={editState}
+                      onChange={(e) => setEditState(e.target.value)}
+                      placeholder="e.g. Ontario, Dubai, London"
+                      className="w-full h-10 px-3 rounded-xl bg-white border border-[#FDA4AF] text-xs text-[#4C0519]"
+                    />
+                  )}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-[#881337] mb-1">City / District</label>
+                <input
+                  type="text"
+                  value={editCity}
+                  onChange={(e) => setEditCity(e.target.value)}
+                  placeholder="e.g. Ranchi, Mumbai, New York, Dubai"
+                  className="w-full h-10 px-3 rounded-xl bg-white border border-[#FDA4AF] text-sm text-[#4C0519]"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#FECDD3]">
+              <button
+                type="button"
+                onClick={() => setEditingOwnVideo(null)}
+                className="px-4 py-2 rounded-xl bg-[#FFE4E8] text-[#881337] text-xs font-bold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-5 py-2 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] text-white text-xs font-extrabold cursor-pointer"
+              >
+                Save Changes
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

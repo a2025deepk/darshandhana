@@ -119,6 +119,12 @@ function saveCardLangMode(mode: RoyalCardLanguageMode): void {
 interface SamvadRoyalCardsGalleryProps {
   onToast: (msg: string) => void;
   onShareCardToMoment: (cardDataUrl: string, caption: string) => void;
+  onPostCardToFeed?: (card: {
+    title: string;
+    caption: string;
+    imageUrl: string;
+    language?: string;
+  }) => void;
 }
 
 interface ResolvedRoyalCard {
@@ -1181,6 +1187,7 @@ function RoyalCardPreview({
 export function SamvadRoyalCardsGallery({
   onToast,
   onShareCardToMoment,
+  onPostCardToFeed,
 }: SamvadRoyalCardsGalleryProps) {
   const { lang, t } = useAppLanguage();
 
@@ -1898,6 +1905,38 @@ export function SamvadRoyalCardsGallery({
     }
   };
 
+  const handlePostCardToFeed = async (resolved: ResolvedRoyalCard) => {
+    if (!onPostCardToFeed) return;
+    if (!validateDraftSafety(resolved.text, resolved.customImageName)) return;
+    setBusyAction('share');
+    try {
+      const dataUrl = await renderRoyalCardToDataUrl(resolved, 720, 960, 'image/jpeg');
+      const title = (resolved.text.title || 'Royal Card').slice(0, 90);
+      const caption = [resolved.text.title, resolved.text.subtitle, resolved.text.message, resolved.text.sender]
+        .filter(Boolean)
+        .join(' — ')
+        .slice(0, 260);
+      const languageLabel =
+        resolved.cardLangMode === 'hi'
+          ? 'Hindi'
+          : resolved.cardLangMode === 'en'
+            ? 'English'
+            : 'Hinglish';
+      setEditingCardId(null);
+      setPreviewCardId(null);
+      onPostCardToFeed({
+        title,
+        caption,
+        imageUrl: dataUrl,
+        language: languageLabel,
+      });
+    } catch {
+      onToast(t('कार्ड दर्शनधना में अपलोड नहीं हो सका।', 'Could not prepare royal card for DarshanDhana upload.'));
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
   const getCategoryLabel = (cat: RoyalCardCategory) => {
     const found = ROYAL_CARD_CATEGORIES.find((c) => c.id === cat);
     if (!found) return cat;
@@ -2178,7 +2217,7 @@ export function SamvadRoyalCardsGallery({
                 type="button"
                 disabled={busyAction !== null}
                 onClick={() => handleShareToMoments(previewResolved)}
-                className="sm:col-span-2 min-h-[46px] px-4 py-2.5 rounded-xl bg-[#FFF1F3] hover:bg-[#FFE4E8] border border-[#FECDD3] text-[#4C0519] text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
+                className={`${onPostCardToFeed ? '' : 'sm:col-span-2 '}min-h-[46px] px-4 py-2.5 rounded-xl bg-[#FFF1F3] hover:bg-[#FFE4E8] border border-[#FECDD3] text-[#4C0519] text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer`}
               >
                 <Sparkles className="w-4 h-4 shrink-0" />
                 <span>
@@ -2187,6 +2226,22 @@ export function SamvadRoyalCardsGallery({
                     : t('संवाद मोमेंट में डालें', 'Post to Samvad Moments')}
                 </span>
               </button>
+
+              {onPostCardToFeed && (
+                <button
+                  type="button"
+                  disabled={busyAction !== null}
+                  onClick={() => handlePostCardToFeed(previewResolved)}
+                  className="min-h-[46px] px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#E11D48] to-[#9333EA] hover:brightness-105 text-white text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 whitespace-nowrap shadow-sm cursor-pointer"
+                >
+                  <Upload className="w-4 h-4 shrink-0" />
+                  <span>
+                    {busyAction === 'share'
+                      ? t('अपलोड हो रहा...', 'Uploading...')
+                      : t('दर्शनधना में अपलोड करें', 'Upload to DarshanDhana')}
+                  </span>
+                </button>
+              )}
             </div>
 
             {(previewResolved.isCustomized || previewResolved.template.isUserCreated) && (
@@ -2318,6 +2373,18 @@ export function SamvadRoyalCardsGallery({
                     <Sparkles className="w-4 h-4 shrink-0" />
                     <span>{t('संवाद मोमेंट में डालें', 'Post to Samvad Moments')}</span>
                   </button>
+
+                  {onPostCardToFeed && (
+                    <button
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={() => handlePostCardToFeed(liveEditorResolved)}
+                      className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-gradient-to-r from-[#E11D48] to-[#9333EA] hover:brightness-105 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap shadow-sm cursor-pointer"
+                    >
+                      <Upload className="w-4 h-4 shrink-0" />
+                      <span>{t('दर्शनधना में अपलोड करें', 'Upload to DarshanDhana')}</span>
+                    </button>
+                  )}
                 </div>
               </div>
 

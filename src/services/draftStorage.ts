@@ -18,6 +18,16 @@ export interface VideoEditConfig {
   videoMuted: boolean;
   audioVolume: number; // 0..1
   audioOffset: number; // seconds
+  brightness?: number; // 50..150
+  contrast?: number; // 50..150
+  saturation?: number; // 0..200
+  aspectRatio?: '16:9' | '9:16' | '1:1';
+  textOverlay?: string;
+  textOverlayColor?: string;
+  textOverlayPos?: 'top' | 'center' | 'bottom';
+  audioPreset?: 'normal' | 'bass' | 'clarity' | 'echo';
+  audioFade?: boolean;
+  designBgUrl?: string;
 }
 
 export const DEFAULT_EDIT_CONFIG: VideoEditConfig = {
@@ -29,12 +39,23 @@ export const DEFAULT_EDIT_CONFIG: VideoEditConfig = {
   videoMuted: false,
   audioVolume: 0.85,
   audioOffset: 0,
+  brightness: 100,
+  contrast: 100,
+  saturation: 100,
+  aspectRatio: '9:16',
+  textOverlay: '',
+  textOverlayColor: '#FFFFFF',
+  textOverlayPos: 'bottom',
+  audioPreset: 'normal',
+  audioFade: false,
+  designBgUrl: '',
 };
 
 export interface CreatorDraft {
   id: string;
   savedAt: string;
   format: VideoFormat;
+  mediaKind?: 'video' | 'audio';
   title: string;
   caption: string;
   category: string;
@@ -42,6 +63,7 @@ export interface CreatorDraft {
   city: string;
   stateName: string;
   country: string;
+  language?: string;
   coverIdx: number;
   customThumbnail?: string;
   fileName?: string | null;

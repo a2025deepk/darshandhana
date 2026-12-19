@@ -1,6 +1,7 @@
 import {
   Ban,
   CheckCircle2,
+  Edit3,
   Flame,
   Heart,
   Loader2,
@@ -57,6 +58,7 @@ interface HomeFeedProps {
   likedIds: Set<string>;
   subscribedHandles: Set<string>;
   savedIds: Set<string>;
+  currentUserUid?: string;
   currentUserName?: string;
   currentUserEmail?: string;
   uiVisible: boolean;
@@ -72,6 +74,8 @@ interface HomeFeedProps {
   onOpenChannel: (handle: string) => void;
   onOpenGiveaway: () => void;
   onDeleteVideo?: (videoId: string) => void;
+  onEditOwnVideo?: (video: VideoItem) => void;
+  onDeleteOwnVideo?: (videoId: string) => void;
   isOwnerAuthenticated?: boolean;
   onModerateVideo?: (videoId: string, status: ModerationStatus, reason?: string) => void;
   shopAds?: ShopAdItem[];
@@ -102,6 +106,7 @@ export function HomeFeed({
   likedIds,
   subscribedHandles,
   savedIds,
+  currentUserUid,
   uiVisible,
   onWatchVideo,
   onToggleLike,
@@ -112,6 +117,8 @@ export function HomeFeed({
   onOpenChannel,
   onOpenGiveaway,
   onDeleteVideo,
+  onEditOwnVideo,
+  onDeleteOwnVideo,
   isOwnerAuthenticated = false,
   onModerateVideo,
   shopAds = [],
@@ -799,36 +806,48 @@ export function HomeFeed({
                                 className={`font-mono-num text-[11px] font-bold text-white backdrop-blur-sm px-2.5 py-1 rounded-lg ${
                                   isAutoPreview
                                     ? 'bg-[#E11D48]/95'
-                                    : video.id.startsWith('pxb-song-')
-                                      ? 'bg-purple-600/95'
-                                      : video.id.startsWith('pxb-shorts-')
-                                        ? 'bg-rose-600/95'
-                                        : video.id.startsWith('pxb-movie_trailers-')
-                                          ? 'bg-fuchsia-700/95'
-                                          : video.id.startsWith('pxb-all_trailers-')
-                                            ? 'bg-blue-600/95'
-                                            : video.id.startsWith('pxb-shayari-')
-                                              ? 'bg-amber-600/95'
-                                              : 'bg-emerald-700/85'
+                                    : video.mediaKind === 'audio'
+                                      ? 'bg-purple-700/95'
+                                      : video.mediaKind === 'card'
+                                        ? 'bg-amber-600/95'
+                                        : video.mediaKind === 'moment'
+                                          ? 'bg-pink-600/95'
+                                          : video.id.startsWith('pxb-song-')
+                                            ? 'bg-purple-600/95'
+                                            : video.id.startsWith('pxb-shorts-')
+                                              ? 'bg-rose-600/95'
+                                              : video.id.startsWith('pxb-movie_trailers-')
+                                                ? 'bg-fuchsia-700/95'
+                                                : video.id.startsWith('pxb-all_trailers-')
+                                                  ? 'bg-blue-600/95'
+                                                  : video.id.startsWith('pxb-shayari-')
+                                                    ? 'bg-amber-600/95'
+                                                    : 'bg-emerald-700/85'
                                 }`}
                               >
                                 {isAutoPreview
                                   ? video.format === 'short'
                                     ? 'SHORT · AUTO-PLAY'
                                     : 'AUTO-PLAY · TOUCH FOR PLAY MODE'
-                                  : video.format === 'short'
-                                    ? `SHORT · ${video.durationLabel} · ${video.channelName}`
-                                    : video.id.startsWith('pxb-song-')
-                                      ? `FREE MUSIC · ${video.channelName}`
-                                      : video.id.startsWith('pxb-shorts-')
-                                        ? `PIXABAY FREE · ${video.channelName}`
-                                        : video.id.startsWith('pxb-movie_trailers-')
-                                          ? `FREE CINEMA · ${video.channelName}`
-                                          : video.id.startsWith('pxb-all_trailers-')
-                                            ? `NATURE & TECH · ${video.channelName}`
-                                            : video.id.startsWith('pxb-shayari-')
-                                              ? `FREE SHAYARI · ${video.channelName}`
-                                              : `${video.category} · ${video.durationLabel} · Pixabay Free`}
+                                  : video.mediaKind === 'audio'
+                                    ? `AUDIO / DHUN${video.language ? ` · ${video.language}` : ''}`
+                                    : video.mediaKind === 'card'
+                                      ? `ROYAL CARD${video.language ? ` · ${video.language}` : ''}`
+                                      : video.mediaKind === 'moment'
+                                        ? `MOMENT${video.language ? ` · ${video.language}` : ''}`
+                                        : video.format === 'short'
+                                          ? `SHORT · ${video.durationLabel} · ${video.channelName}`
+                                          : video.id.startsWith('pxb-song-')
+                                            ? `FREE MUSIC · ${video.channelName}`
+                                            : video.id.startsWith('pxb-shorts-')
+                                              ? `PIXABAY FREE · ${video.channelName}`
+                                              : video.id.startsWith('pxb-movie_trailers-')
+                                                ? `FREE CINEMA · ${video.channelName}`
+                                                : video.id.startsWith('pxb-all_trailers-')
+                                                  ? `NATURE & TECH · ${video.channelName}`
+                                                  : video.id.startsWith('pxb-shayari-')
+                                                    ? `FREE SHAYARI · ${video.channelName}`
+                                                    : `${video.category}${video.language ? ` · ${video.language}` : ''} · ${video.durationLabel}`}
                               </span>
 
                               <div className="flex items-center gap-1.5">
@@ -882,14 +901,41 @@ export function HomeFeed({
                                     </button>
                                   </>
                                 )}
-                                {isOwnerAuthenticated && onDeleteVideo && (
+                                {((video.id.startsWith('upload-') ||
+                                  (currentUserUid && video.ownerUid === currentUserUid)) &&
+                                  onEditOwnVideo) && (
                                   <button
                                     type="button"
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      onDeleteVideo(video.id);
+                                      onEditOwnVideo(video);
                                     }}
-                                    title="Delete Video / हटाएं"
+                                    title="Edit your upload"
+                                    className="px-2 py-1 rounded-lg bg-white/90 hover:bg-white text-[#4C0519] text-[10px] font-extrabold flex items-center gap-1 cursor-pointer shadow"
+                                  >
+                                    <Edit3 className="w-3 h-3" />
+                                    <span className="hidden sm:inline">Edit</span>
+                                  </button>
+                                )}
+                                {((isOwnerAuthenticated && onDeleteVideo) ||
+                                  ((video.id.startsWith('upload-') ||
+                                    (currentUserUid && video.ownerUid === currentUserUid)) &&
+                                    onDeleteOwnVideo)) && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      if (
+                                        (video.id.startsWith('upload-') ||
+                                          (currentUserUid && video.ownerUid === currentUserUid)) &&
+                                        onDeleteOwnVideo
+                                      ) {
+                                        onDeleteOwnVideo(video.id);
+                                      } else if (isOwnerAuthenticated && onDeleteVideo) {
+                                        onDeleteVideo(video.id);
+                                      }
+                                    }}
+                                    title="Delete / हटाएं"
                                     className="w-7 h-7 rounded-lg bg-red-600/90 hover:bg-red-700 text-white flex items-center justify-center cursor-pointer shadow"
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
@@ -1014,6 +1060,20 @@ export function HomeFeed({
                                   <p className="text-xs sm:text-sm text-rose-50/95 line-clamp-2 drop-shadow mt-0.5">
                                     {video.caption}
                                   </p>
+                                  {(video.language || video.country) && (
+                                    <div className="flex flex-wrap items-center gap-1 mt-1">
+                                      {video.language && (
+                                        <span className="px-1.5 py-0.5 rounded bg-black/55 text-[10px] font-bold text-amber-200">
+                                          {video.language}
+                                        </span>
+                                      )}
+                                      {video.country && (
+                                        <span className="px-1.5 py-0.5 rounded bg-black/55 text-[10px] font-bold text-emerald-200">
+                                          {video.city ? `${video.city}, ` : ''}{video.country}
+                                        </span>
+                                      )}
+                                    </div>
+                                  )}
                                 </button>
                               </div>
                             </div>

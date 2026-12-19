@@ -3,10 +3,13 @@ import {
   Camera,
   Check,
   Clapperboard,
+  Download,
   Film,
   FolderOpen,
   Gauge,
+  Globe,
   Image as ImageIcon,
+  Languages,
   Maximize2,
   Mic,
   MicOff,
@@ -25,6 +28,7 @@ import {
   SwitchCamera,
   Timer,
   Trash2,
+  Type,
   Upload,
   Video,
   Volume2,
@@ -34,11 +38,18 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ASSET_IMAGES,
   checkContentSafety,
   formatTimecode,
   VIDEO_CATEGORIES,
 } from '../data/initialData';
+import {
+  AUDIO_EQ_PRESETS,
+  COUNTRY_OPTIONS,
+  INDIA_STATES,
+  STUDIO_DESIGN_BACKDROPS,
+  TEXT_OVERLAY_COLORS,
+  UPLOAD_LANGUAGES,
+} from '../data/studioOptions';
 import {
   CreatorDraft,
   DEFAULT_EDIT_CONFIG,
@@ -70,13 +81,7 @@ interface CreateViewProps {
   onPolicyViolation: (channelHandle: string, reason: string) => void;
 }
 
-const COVER_OPTIONS = [
-  { label: 'Ranchi Sunset', url: ASSET_IMAGES.villageDance, tone: 'sunset' as const },
-  { label: 'Monsoon Farm', url: ASSET_IMAGES.monsoonFarming, tone: 'monsoon' as const },
-  { label: 'Clay Chulha', url: ASSET_IMAGES.villageKitchen, tone: 'hearth' as const },
-  { label: 'River Bansuri', url: ASSET_IMAGES.templeFlute, tone: 'river' as const },
-  { label: 'Courtyard Cricket', url: ASSET_IMAGES.cricketGully, tone: 'courtyard' as const },
-];
+const COVER_OPTIONS = STUDIO_DESIGN_BACKDROPS;
 
 const FILTER_PRESETS: Array<{
   id: VideoEditConfig['filter'];
@@ -139,8 +144,16 @@ function formatFileSize(bytes: number): string {
 
 type SourceMode = 'upload' | 'camera';
 
-function getFilterCss(filter: VideoEditConfig['filter']): string {
-  return FILTER_PRESETS.find((f) => f.id === filter)?.css ?? 'none';
+function getFilterCss(
+  filter: VideoEditConfig['filter'],
+  brightness = 100,
+  contrast = 100,
+  saturation = 100
+): string {
+  const base = FILTER_PRESETS.find((f) => f.id === filter)?.css ?? '';
+  const extra = `brightness(${brightness}%) contrast(${contrast}%) saturate(${saturation}%)`;
+  if (!base || base === 'none') return extra;
+  return `${base} ${extra}`;
 }
 
 function capturePosterFromVideoUrl(url: string): Promise<string | null> {
@@ -226,8 +239,11 @@ export function CreateView({
   const [city, setCity] = useState<string>('Ranchi');
   const [stateName, setStateName] = useState<string>('Jharkhand');
   const [country, setCountry] = useState<string>('India');
+  const [language, setLanguage] = useState<string>('Hindi');
   const [coverIdx, setCoverIdx] = useState(0);
   const [customThumbnail, setCustomThumbnail] = useState<string | null>(null);
+  const [customBgUrl, setCustomBgUrl] = useState<string | null>(null);
+  const [isPublishing, setIsPublishing] = useState(false);
 
   // Media Blobs + Object URLs
   const [videoFileUrl, setVideoFileUrl] = useState<string | undefined>(undefined);
@@ -873,13 +889,15 @@ export function CreateView({
         minute: '2-digit',
       }),
       format,
-      title: title.trim() || fileName || audioFileName || 'Untitled Video Draft',
+      mediaKind: videoBlob ? 'video' : 'audio',
+      title: title.trim() || fileName || audioFileName || 'Untitled Media Draft',
       caption: caption.trim(),
       category,
       creatorAge,
       city,
       stateName,
       country,
+      language,
       coverIdx,
       customThumbnail: customThumbnail ?? undefined,
       fileName,
@@ -911,9 +929,10 @@ export function CreateView({
     setCity(draft.city);
     setStateName(draft.stateName);
     setCountry(draft.country || 'India');
+    setLanguage(draft.language || 'Hindi');
     setCoverIdx(draft.coverIdx);
     setCustomThumbnail(draft.customThumbnail ?? null);
-    setEditConfig(draft.editConfig ?? DEFAULT_EDIT_CONFIG);
+    setEditConfig({ ...DEFAULT_EDIT_CONFIG, ...(draft.editConfig ?? {}) });
     setVideoDuration(draft.durationSec || 0);
 
     if (draft.videoBlob) {
@@ -1054,8 +1073,10 @@ export function CreateView({
     stopCameraStream();
     stopVoiceoverRecorder();
 
-    const cover = COVER_OPTIONS[coverIdx];
+    const cover = COVER_OPTIONS[coverIdx] ?? COVER_OPTIONS[0];
     const isShort = format === 'short';
+    const isAudioOnly = !videoFileUrl && Boolean(audioFileUrl);
+    setIsPublishing(true);
 
     const newVideo: VideoItem = {
       id: `upload-${Date.now()}`,
@@ -1065,25 +1086,33 @@ export function CreateView({
       channelName: activeChannel?.name ?? 'DarshanDhana Studio',
       subscribers: activeChannel?.subscribers ?? 120,
       caption: finalCaption,
-      hashtags: ['#DarshanDhana', isShort ? '#shorts' : '#fullvideo'],
-      category: finalCategory,
+      hashtags: [
+        '#DarshanDhana',
+        isAudioOnly ? '#audio' : isShort ? '#shorts' : '#fullvideo',
+        `#${language.split(' ')[0].replace(/[^a-zA-Z0-9]/g, '') || 'Hindi'}`,
+      ],
+      category: isAudioOnly && finalCategory === 'Short Video' ? 'Audio & Dhun' : finalCategory,
       durationSec: effectiveDuration,
       durationLabel: formatTimecode(effectiveDuration),
       views: 1,
       likes: 1,
       comments: [],
-      thumbnail: customThumbnail || '',
+      thumbnail: customThumbnail || customBgUrl || editConfig.designBgUrl || cover.url,
       avatarBg: activeChannel?.avatarBg ?? '#E11D48',
       avatarInitials: activeChannel?.avatarInitials ?? 'DD',
-      videoUrl: videoFileUrl || audioFileUrl,
+      videoUrl: videoFileUrl || undefined,
+      audioUrl: audioFileUrl || undefined,
+      customMusicTitle: selectedFreeSound?.title || (isAudioOnly ? audioFileName || finalTitle : undefined),
       publishedAt: 'Just now',
       sceneTone: cover.tone,
       coinReward: isShort ? 10 : 20,
-      moderationStatus: isOwnerAuthenticated ? 'approved' : 'pending',
+      moderationStatus: 'approved',
       creatorAge: parsedAge,
       city: finalCity,
       state: finalState,
       country: finalCountry,
+      language,
+      mediaKind: isAudioOnly ? 'audio' : 'video',
     };
 
     const mediaBlobToSave = videoBlob ?? audioBlob;
@@ -1100,6 +1129,116 @@ export function CreateView({
     }
 
     onPublish(newVideo, mediaBlobToSave);
+    setIsPublishing(false);
+  };
+
+  const handleInstantPublishDraft = (draft: CreatorDraft) => {
+    const cover = COVER_OPTIONS[draft.coverIdx] ?? COVER_OPTIONS[0];
+    const isShort = draft.format === 'short';
+    const isAudioOnly = !draft.videoBlob && Boolean(draft.audioBlob);
+    const vUrl = draft.videoBlob ? URL.createObjectURL(draft.videoBlob) : undefined;
+    const aUrl = draft.audioBlob ? URL.createObjectURL(draft.audioBlob) : undefined;
+    const mediaBlob = draft.videoBlob ?? draft.audioBlob ?? null;
+    const newVideo: VideoItem = {
+      id: `upload-${Date.now()}`,
+      format: draft.format,
+      title: draft.title || 'My Upload',
+      handle: activeChannel?.handle ?? '@darshandhana_you',
+      channelName: activeChannel?.name ?? 'DarshanDhana Studio',
+      subscribers: activeChannel?.subscribers ?? 120,
+      caption: draft.caption || `${draft.title} #DarshanDhana`,
+      hashtags: ['#DarshanDhana', isAudioOnly ? '#audio' : isShort ? '#shorts' : '#fullvideo'],
+      category: draft.category || (isAudioOnly ? 'Audio & Dhun' : 'Short Video'),
+      durationSec: Math.max(1, draft.durationSec || 30),
+      durationLabel: formatTimecode(Math.max(1, draft.durationSec || 30)),
+      views: 1,
+      likes: 1,
+      comments: [],
+      thumbnail: draft.customThumbnail || draft.editConfig?.designBgUrl || cover.url,
+      avatarBg: activeChannel?.avatarBg ?? '#E11D48',
+      avatarInitials: activeChannel?.avatarInitials ?? 'DD',
+      videoUrl: vUrl,
+      audioUrl: aUrl,
+      publishedAt: 'Just now',
+      sceneTone: cover.tone,
+      coinReward: isShort ? 10 : 20,
+      moderationStatus: 'approved',
+      creatorAge: Number(draft.creatorAge) || 21,
+      city: draft.city || 'Ranchi',
+      state: draft.stateName || 'Jharkhand',
+      country: draft.country || 'India',
+      language: draft.language || 'Hindi',
+      mediaKind: isAudioOnly ? 'audio' : 'video',
+    };
+    if (mediaBlob) {
+      void savePublishedMediaBlob(newVideo.id, mediaBlob);
+    }
+    void deleteCreatorDraft(draft.id)
+      .then(() => refreshDrafts())
+      .catch(() => {});
+    setDraftsOpen(false);
+    onPublish(newVideo, mediaBlob);
+  };
+
+  const handleDownloadCoverPng = () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1280;
+    canvas.height = 720;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const finishDraw = () => {
+      if (editConfig.textOverlay?.trim()) {
+        ctx.save();
+        ctx.font = 'bold 54px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = editConfig.textOverlayColor || '#FFFFFF';
+        ctx.shadowColor = 'rgba(0,0,0,0.85)';
+        ctx.shadowBlur = 16;
+        const y =
+          editConfig.textOverlayPos === 'top'
+            ? 110
+            : editConfig.textOverlayPos === 'center'
+              ? 360
+              : 620;
+        ctx.fillText(editConfig.textOverlay.trim().slice(0, 60), 640, y);
+        ctx.restore();
+      }
+      const a = document.createElement('a');
+      a.href = canvas.toDataURL('image/png');
+      a.download = `darshandhana-design-${Date.now()}.png`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      flashNotice('Studio Design Cover PNG download ho gaya!');
+    };
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      ctx.filter = getFilterCss(
+        editConfig.filter,
+        editConfig.brightness ?? 100,
+        editConfig.contrast ?? 100,
+        editConfig.saturation ?? 100
+      );
+      ctx.drawImage(img, 0, 0, 1280, 720);
+      ctx.filter = 'none';
+      finishDraw();
+    };
+    img.onerror = () => {
+      const grad = ctx.createLinearGradient(0, 0, 1280, 720);
+      grad.addColorStop(0, '#FF7A00');
+      grad.addColorStop(0.5, '#E11D48');
+      grad.addColorStop(1, '#7C3AED');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 1280, 720);
+      finishDraw();
+    };
+    img.src =
+      customThumbnail ||
+      customBgUrl ||
+      editConfig.designBgUrl ||
+      COVER_OPTIONS[coverIdx]?.url ||
+      COVER_OPTIONS[0].url;
   };
 
   return (
@@ -1111,7 +1250,7 @@ export function CreateView({
           {greenScreenEnabled && (
             <img
               src={COVER_OPTIONS[greenScreenBgIdx % COVER_OPTIONS.length].url}
-              alt="Green screen free stock backdrop"
+              alt="3D studio design backdrop"
               className="absolute inset-0 w-full h-full object-cover"
             />
           )}
@@ -1122,7 +1261,14 @@ export function CreateView({
             muted
             playsInline
             autoPlay
-            style={{ filter: getFilterCss(editConfig.filter) }}
+            style={{
+              filter: getFilterCss(
+                editConfig.filter,
+                editConfig.brightness ?? 100,
+                editConfig.contrast ?? 100,
+                editConfig.saturation ?? 100
+              ),
+            }}
             className={`absolute inset-0 w-full h-full object-cover transition-all ${
               facingMode === 'user' ? 'scale-x-[-1]' : ''
             } ${greenScreenEnabled ? 'opacity-80 scale-[0.88] rounded-3xl border-2 border-emerald-400/80 shadow-2xl' : ''}`}
@@ -1389,7 +1535,7 @@ export function CreateView({
               <span>DarshanDhana Shorts Studio</span>
             </h1>
             <p className="text-xs text-rose-200/85">
-              15s Shorts · Copyright-Free Sounds · Movie Filter Trend · Effects · Green Screen
+              15s Shorts · Copyright-Free Sounds · Movie Filter Trend · Effects · 3D Studio Designs
             </p>
           </div>
           <button
@@ -1529,7 +1675,7 @@ export function CreateView({
               }`}
             >
               <ImageIcon className="w-4 h-4" />
-              <span>Green Screen</span>
+              <span>Studio Designs</span>
             </button>
           </div>
 
@@ -1574,37 +1720,68 @@ export function CreateView({
           )}
 
           {(activeStudioTray === 'green_screen' || greenScreenEnabled) && (
-            <div className="p-2.5 rounded-2xl bg-emerald-950/60 border border-emerald-400/30 space-y-2">
-              <div className="flex items-center justify-between text-[11px] font-bold text-emerald-200">
-                <span>Green Screen · Free Stock Backgrounds</span>
-                <button
-                  type="button"
-                  onClick={() => setGreenScreenEnabled((g) => !g)}
-                  className="px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-extrabold cursor-pointer"
-                >
-                  {greenScreenEnabled ? 'ON' : 'OFF'}
-                </button>
+            <div className="p-3 rounded-2xl bg-gradient-to-r from-[#2D0312]/90 via-[#4C0519]/90 to-[#3B0764]/90 border border-amber-300/40 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-amber-200">
+                <span>Modern 3D Studio Designs &amp; Backdrops</span>
+                <div className="flex items-center gap-1.5">
+                  <label className="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[10px] font-extrabold cursor-pointer">
+                    + Apna Design
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (!f) return;
+                        const reader = new FileReader();
+                        reader.onload = () => {
+                          if (typeof reader.result === 'string') {
+                            setCustomBgUrl(reader.result);
+                            setCustomThumbnail(reader.result);
+                            setGreenScreenEnabled(true);
+                            setEditConfig((prev) => ({
+                              ...prev,
+                              designBgUrl: reader.result as string,
+                            }));
+                            flashNotice('Apna backdrop design lag gaya!');
+                          }
+                        };
+                        reader.readAsDataURL(f);
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setGreenScreenEnabled((g) => !g)}
+                    className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[10px] font-extrabold cursor-pointer"
+                  >
+                    {greenScreenEnabled ? 'ON' : 'OFF'}
+                  </button>
+                </div>
               </div>
               <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
                 {COVER_OPTIONS.map((bg, i) => (
                   <button
-                    key={bg.label}
+                    key={bg.id}
                     type="button"
                     onClick={() => {
                       setGreenScreenEnabled(true);
                       setGreenScreenBgIdx(i);
                       setCoverIdx(i);
+                      setCustomBgUrl(null);
+                      setEditConfig((prev) => ({ ...prev, designBgUrl: bg.url }));
                     }}
-                    className={`shrink-0 rounded-xl overflow-hidden border-2 cursor-pointer text-left w-24 ${
-                      greenScreenEnabled && greenScreenBgIdx === i
-                        ? 'border-emerald-400'
-                        : 'border-white/15 opacity-80'
+                    className={`shrink-0 rounded-xl overflow-hidden border-2 cursor-pointer text-left w-28 ${
+                      greenScreenEnabled && greenScreenBgIdx === i && !customBgUrl
+                        ? 'border-amber-300 shadow-lg'
+                        : 'border-white/20 opacity-85'
                     }`}
                   >
                     <img
                       src={bg.url}
                       alt={bg.label}
-                      className="w-full h-12 object-cover"
+                      className="w-full h-14 object-cover"
                     />
                     <div className="px-1.5 py-1 bg-black/80 text-[10px] font-bold text-white truncate">
                       {bg.label}
@@ -1615,7 +1792,7 @@ export function CreateView({
             </div>
           )}
 
-          {/* Live Free Stock Visual Preview Card (Shows Movie Filter Trend, Effects & Green Screen instantly!) */}
+          {/* Live Studio Preview Status */}
           <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-rose-200/85 bg-white/5 px-3 py-2 rounded-xl border border-white/10">
             <span>
               Active: <strong className="text-white">{clipLimitSec}s</strong> ·{' '}
@@ -1624,7 +1801,7 @@ export function CreateView({
               </strong>{' '}
               · Speed <strong className="text-amber-300">{editConfig.speed}x</strong>
               {activeEffect !== 'none' ? ` · Effect: ${activeEffect}` : ''}
-              {greenScreenEnabled ? ' · Green Screen ON' : ''}
+              {greenScreenEnabled ? ' · Studio Design ON' : ''}
             </span>
             {selectedFreeSound && (
               <span className="text-emerald-300 font-bold">
@@ -1707,18 +1884,18 @@ export function CreateView({
                       <button
                         type="button"
                         onClick={() => handleLoadDraft(d, true)}
-                        className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#4C0519] text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
+                        className="min-h-[36px] px-2.5 py-1.5 rounded-lg bg-[#4C0519] text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
                       >
                         <Sliders className="w-3.5 h-3.5" />
                         <span>Edit</span>
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleLoadDraft(d, false)}
-                        className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#E11D48] text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
+                        onClick={() => handleInstantPublishDraft(d)}
+                        className="min-h-[36px] px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer shadow-sm"
                       >
                         <Upload className="w-3.5 h-3.5" />
-                        <span>Load</span>
+                        <span>Upload Now</span>
                       </button>
                       <button
                         type="button"
@@ -1925,7 +2102,14 @@ export function CreateView({
                     muted
                     playsInline
                     autoPlay
-                    style={{ filter: getFilterCss(editConfig.filter) }}
+                    style={{
+                      filter: getFilterCss(
+                        editConfig.filter,
+                        editConfig.brightness ?? 100,
+                        editConfig.contrast ?? 100,
+                        editConfig.saturation ?? 100
+                      ),
+                    }}
                     className={`w-full h-full object-cover ${
                       facingMode === 'user' ? 'scale-x-[-1]' : ''
                     }`}
@@ -1936,7 +2120,14 @@ export function CreateView({
                     src={videoFileUrl}
                     controls
                     playsInline
-                    style={{ filter: getFilterCss(editConfig.filter) }}
+                    style={{
+                      filter: getFilterCss(
+                        editConfig.filter,
+                        editConfig.brightness ?? 100,
+                        editConfig.contrast ?? 100,
+                        editConfig.saturation ?? 100
+                      ),
+                    }}
                     onLoadedMetadata={(e) => {
                       const dur = e.currentTarget.duration;
                       if (Number.isFinite(dur) && dur > 0) {
@@ -2188,13 +2379,20 @@ export function CreateView({
 
               {/* Uploaded Video Preview Player */}
               {videoFileUrl && (
-                <div className="rounded-2xl overflow-hidden bg-black border border-[#FECDD3]">
+                <div className="relative rounded-2xl overflow-hidden bg-black border border-[#FECDD3]">
                   <video
                     ref={previewVideoRef}
                     src={videoFileUrl}
                     controls
                     playsInline
-                    style={{ filter: getFilterCss(editConfig.filter) }}
+                    style={{
+                      filter: getFilterCss(
+                        editConfig.filter,
+                        editConfig.brightness ?? 100,
+                        editConfig.contrast ?? 100,
+                        editConfig.saturation ?? 100
+                      ),
+                    }}
                     onLoadedMetadata={(e) => {
                       const dur = e.currentTarget.duration;
                       if (Number.isFinite(dur) && dur > 0) setVideoDuration(dur);
@@ -2215,8 +2413,28 @@ export function CreateView({
                       audioTrackRef.current?.pause();
                     }}
                     onTimeUpdate={handlePreviewTimeUpdate}
-                    className={`w-full ${format === 'short' ? 'max-h-[420px]' : 'aspect-video'} object-contain bg-black`}
+                    className={`w-full ${
+                      editConfig.aspectRatio === '1:1'
+                        ? 'aspect-square max-h-[420px]'
+                        : editConfig.aspectRatio === '9:16' || format === 'short'
+                          ? 'aspect-[9/16] max-h-[420px] mx-auto'
+                          : 'aspect-video'
+                    } object-contain bg-black`}
                   />
+                  {editConfig.textOverlay?.trim() && (
+                    <div
+                      className={`pointer-events-none absolute left-4 right-4 text-center font-display font-extrabold text-lg sm:text-xl drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)] ${
+                        editConfig.textOverlayPos === 'top'
+                          ? 'top-4'
+                          : editConfig.textOverlayPos === 'center'
+                            ? 'top-1/2 -translate-y-1/2'
+                            : 'bottom-12'
+                      }`}
+                      style={{ color: editConfig.textOverlayColor || '#FFFFFF' }}
+                    >
+                      {editConfig.textOverlay}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -2473,117 +2691,303 @@ export function CreateView({
                 </div>
               </div>
 
-              {/* 3. Video Color Filters */}
+              {/* 3. Video Color Filters + Fine Tuning (Brightness / Contrast / Saturation) */}
               {videoFileUrl && (
-                <div className="space-y-1.5">
-                  <span className="block text-xs font-bold text-[#881337]">
-                    Video Color Filter
-                  </span>
-                  <div className="flex flex-wrap gap-1.5">
-                    {FILTER_PRESETS.map((f) => (
-                      <button
-                        key={f.id}
-                        type="button"
-                        onClick={() => setEditConfig((prev) => ({ ...prev, filter: f.id }))}
-                        className={`min-h-[36px] px-3 rounded-lg text-xs font-extrabold cursor-pointer ${
-                          editConfig.filter === f.id
-                            ? 'bg-[#4C0519] text-white'
-                            : 'bg-[#FFF5F7] border border-[#FECDD3] text-[#881337]'
-                        }`}
-                      >
-                        {f.label}
-                      </button>
-                    ))}
+                <div className="space-y-3">
+                  <div className="space-y-1.5">
+                    <span className="block text-xs font-bold text-[#881337]">
+                      Video Color Filter
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {FILTER_PRESETS.map((f) => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => setEditConfig((prev) => ({ ...prev, filter: f.id }))}
+                          className={`min-h-[36px] px-3 rounded-lg text-xs font-extrabold cursor-pointer ${
+                            editConfig.filter === f.id
+                              ? 'bg-[#4C0519] text-white'
+                              : 'bg-[#FFF5F7] border border-[#FECDD3] text-[#881337]'
+                          }`}
+                        >
+                          {f.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 rounded-xl bg-[#FFF5F7] border border-[#FECDD3] p-3">
+                    <label className="text-[11px] font-bold text-[#881337] space-y-1">
+                      <span>Brightness ({editConfig.brightness ?? 100}%)</span>
+                      <input
+                        type="range"
+                        min={60}
+                        max={140}
+                        step={2}
+                        value={editConfig.brightness ?? 100}
+                        onChange={(e) =>
+                          setEditConfig((prev) => ({ ...prev, brightness: Number(e.target.value) }))
+                        }
+                        className="w-full accent-[#E11D48]"
+                      />
+                    </label>
+                    <label className="text-[11px] font-bold text-[#881337] space-y-1">
+                      <span>Contrast ({editConfig.contrast ?? 100}%)</span>
+                      <input
+                        type="range"
+                        min={60}
+                        max={150}
+                        step={2}
+                        value={editConfig.contrast ?? 100}
+                        onChange={(e) =>
+                          setEditConfig((prev) => ({ ...prev, contrast: Number(e.target.value) }))
+                        }
+                        className="w-full accent-[#E11D48]"
+                      />
+                    </label>
+                    <label className="text-[11px] font-bold text-[#881337] space-y-1">
+                      <span>Saturation ({editConfig.saturation ?? 100}%)</span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={180}
+                        step={5}
+                        value={editConfig.saturation ?? 100}
+                        onChange={(e) =>
+                          setEditConfig((prev) => ({ ...prev, saturation: Number(e.target.value) }))
+                        }
+                        className="w-full accent-[#E11D48]"
+                      />
+                    </label>
                   </div>
                 </div>
               )}
 
-              {/* 4. Audio Volume Mixer (Original Video Sound + Added Music/Voiceover) */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl bg-[#FFF5F7] border border-[#FECDD3] p-3">
-                {videoFileUrl && (
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between text-xs font-bold text-[#4C0519]">
-                      <span>Video Original Sound</span>
+              {/* 4. Aspect Ratio + Text Overlay Studio */}
+              <div className="rounded-xl bg-[#FFF5F7] border border-[#FECDD3] p-3 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold text-[#4C0519] flex items-center gap-1.5">
+                    <Type className="w-3.5 h-3.5 text-[#E11D48]" />
+                    <span>Frame Ratio &amp; Text Title Overlay</span>
+                  </span>
+                  <div className="flex items-center gap-1">
+                    {(['9:16', '16:9', '1:1'] as const).map((ratio) => (
                       <button
+                        key={ratio}
+                        type="button"
+                        onClick={() => {
+                          setEditConfig((prev) => ({ ...prev, aspectRatio: ratio }));
+                          setFormat(ratio === '16:9' ? 'full' : 'short');
+                        }}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold cursor-pointer ${
+                          (editConfig.aspectRatio ?? '9:16') === ratio
+                            ? 'bg-[#E11D48] text-white'
+                            : 'bg-white border border-[#FDA4AF] text-[#4C0519]'
+                        }`}
+                      >
+                        {ratio}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <input
+                  type="text"
+                  maxLength={60}
+                  value={editConfig.textOverlay ?? ''}
+                  onChange={(e) =>
+                    setEditConfig((prev) => ({ ...prev, textOverlay: e.target.value }))
+                  }
+                  placeholder="Video / Audio Cover par likhne ke liye text (Optional)..."
+                  className="w-full h-10 px-3 rounded-xl bg-white border border-[#FDA4AF] text-xs font-semibold text-[#4C0519]"
+                />
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    {TEXT_OVERLAY_COLORS.map((c) => (
+                      <button
+                        key={c.id}
                         type="button"
                         onClick={() =>
-                          setEditConfig((prev) => ({ ...prev, videoMuted: !prev.videoMuted }))
+                          setEditConfig((prev) => ({ ...prev, textOverlayColor: c.hex }))
                         }
-                        className="inline-flex items-center gap-1 text-[11px] font-extrabold text-[#E11D48] cursor-pointer"
-                      >
-                        {editConfig.videoMuted ? (
-                          <>
-                            <VolumeX className="w-3.5 h-3.5" />
-                            <span>Muted</span>
-                          </>
-                        ) : (
-                          <>
-                            <Volume2 className="w-3.5 h-3.5" />
-                            <span>{Math.round(editConfig.videoVolume * 100)}%</span>
-                          </>
-                        )}
-                      </button>
-                    </div>
-                    <input
-                      type="range"
-                      min={0}
-                      max={1}
-                      step={0.05}
-                      value={editConfig.videoMuted ? 0 : editConfig.videoVolume}
-                      onChange={(e) => {
-                        const v = Number(e.target.value);
-                        setEditConfig((prev) => ({
-                          ...prev,
-                          videoVolume: v,
-                          videoMuted: v === 0,
-                        }));
-                      }}
-                      className="w-full accent-[#E11D48]"
-                    />
+                        title={c.label}
+                        style={{ backgroundColor: c.hex }}
+                        className={`w-6 h-6 rounded-full border-2 cursor-pointer ${
+                          (editConfig.textOverlayColor ?? '#FFFFFF') === c.hex
+                            ? 'border-[#4C0519] scale-110'
+                            : 'border-white shadow'
+                        }`}
+                      />
+                    ))}
                   </div>
-                )}
+                  <div className="flex items-center gap-1">
+                    {(['top', 'center', 'bottom'] as const).map((pos) => (
+                      <button
+                        key={pos}
+                        type="button"
+                        onClick={() =>
+                          setEditConfig((prev) => ({ ...prev, textOverlayPos: pos }))
+                        }
+                        className={`px-2 py-1 rounded-lg text-[10px] font-extrabold uppercase cursor-pointer ${
+                          (editConfig.textOverlayPos ?? 'bottom') === pos
+                            ? 'bg-[#4C0519] text-white'
+                            : 'bg-white border border-[#FECDD3] text-[#881337]'
+                        }`}
+                      >
+                        {pos}
+                      </button>
+                    ))}
+                  </div>
+                </div>
 
-                {audioFileUrl && (
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between text-xs font-bold text-[#4C0519]">
-                      <span>Added Audio Volume</span>
-                      <span className="font-mono-num text-[#881337]">
-                        {Math.round(editConfig.audioVolume * 100)}%
-                      </span>
-                    </div>
+                {/* Live Cover Design Download + Free Music Picker */}
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={handleDownloadCoverPng}
+                    className="h-9 px-3 rounded-xl bg-[#4C0519] hover:bg-[#881337] text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Download Cover PNG</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSoundModalOpen(true)}
+                    className="h-9 px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Music className="w-3.5 h-3.5" />
+                    <span>Free Dhun / Music Download</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* 5. Audio Studio Presets & Volume Mixer */}
+              <div className="space-y-3 rounded-xl bg-[#FFF5F7] border border-[#FECDD3] p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold text-[#4C0519] flex items-center gap-1.5">
+                    <Music className="w-3.5 h-3.5 text-[#E11D48]" />
+                    <span>Audio Studio Preset &amp; Fade</span>
+                  </span>
+                  <label className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-[#4C0519] cursor-pointer">
                     <input
-                      type="range"
-                      min={0}
-                      max={1}
-                      step={0.05}
-                      value={editConfig.audioVolume}
+                      type="checkbox"
+                      checked={Boolean(editConfig.audioFade)}
                       onChange={(e) =>
-                        setEditConfig((prev) => ({
-                          ...prev,
-                          audioVolume: Number(e.target.value),
-                        }))
+                        setEditConfig((prev) => ({ ...prev, audioFade: e.target.checked }))
                       }
-                      className="w-full accent-[#E11D48]"
+                      className="accent-[#E11D48]"
                     />
-                    <label className="block text-[11px] font-bold text-[#881337]">
-                      Audio Start Offset ({editConfig.audioOffset}s)
+                    <span>Smooth Fade In/Out</span>
+                  </label>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {AUDIO_EQ_PRESETS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() =>
+                        setEditConfig((prev) => ({ ...prev, audioPreset: preset.id }))
+                      }
+                      title={preset.desc}
+                      className={`px-3 py-1.5 rounded-lg text-[11px] font-extrabold cursor-pointer ${
+                        (editConfig.audioPreset ?? 'normal') === preset.id
+                          ? 'bg-emerald-700 text-white'
+                          : 'bg-white border border-[#FECDD3] text-[#4C0519]'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {videoFileUrl && (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-xs font-bold text-[#4C0519]">
+                        <span>Video Original Sound</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditConfig((prev) => ({ ...prev, videoMuted: !prev.videoMuted }))
+                          }
+                          className="inline-flex items-center gap-1 text-[11px] font-extrabold text-[#E11D48] cursor-pointer"
+                        >
+                          {editConfig.videoMuted ? (
+                            <>
+                              <VolumeX className="w-3.5 h-3.5" />
+                              <span>Muted</span>
+                            </>
+                          ) : (
+                            <>
+                              <Volume2 className="w-3.5 h-3.5" />
+                              <span>{Math.round(editConfig.videoVolume * 100)}%</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
                       <input
                         type="range"
                         min={0}
-                        max={60}
-                        step={1}
-                        value={editConfig.audioOffset}
+                        max={1}
+                        step={0.05}
+                        value={editConfig.videoMuted ? 0 : editConfig.videoVolume}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          setEditConfig((prev) => ({
+                            ...prev,
+                            videoVolume: v,
+                            videoMuted: v === 0,
+                          }));
+                        }}
+                        className="w-full accent-[#E11D48]"
+                      />
+                    </div>
+                  )}
+
+                  {audioFileUrl && (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-xs font-bold text-[#4C0519]">
+                        <span>Added Audio Volume</span>
+                        <span className="font-mono-num text-[#881337]">
+                          {Math.round(editConfig.audioVolume * 100)}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={1}
+                        step={0.05}
+                        value={editConfig.audioVolume}
                         onChange={(e) =>
                           setEditConfig((prev) => ({
                             ...prev,
-                            audioOffset: Number(e.target.value),
+                            audioVolume: Number(e.target.value),
                           }))
                         }
-                        className="w-full accent-[#4C0519] mt-1"
+                        className="w-full accent-[#E11D48]"
                       />
-                    </label>
-                  </div>
-                )}
+                      <label className="block text-[11px] font-bold text-[#881337]">
+                        Audio Start Offset ({editConfig.audioOffset}s)
+                        <input
+                          type="range"
+                          min={0}
+                          max={60}
+                          step={1}
+                          value={editConfig.audioOffset}
+                          onChange={(e) =>
+                            setEditConfig((prev) => ({
+                              ...prev,
+                              audioOffset: Number(e.target.value),
+                            }))
+                          }
+                          className="w-full accent-[#4C0519] mt-1"
+                        />
+                      </label>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           )}
@@ -2662,10 +3066,90 @@ export function CreateView({
               />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {/* Language + Global Location (India & Foreign Countries!) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div>
+                <label htmlFor="upload-language" className="block text-xs font-bold text-[#881337] mb-1 flex items-center gap-1">
+                  <Languages className="w-3.5 h-3.5 text-[#E11D48]" />
+                  <span>Language / भाषा *</span>
+                </label>
+                <select
+                  id="upload-language"
+                  required
+                  value={language}
+                  onChange={(e) => setLanguage(e.target.value)}
+                  className="w-full h-11 px-3 rounded-xl bg-white border border-[#FDA4AF] text-sm font-semibold text-[#4C0519] focus:outline-none focus:ring-2 focus:ring-[#E11D48]"
+                >
+                  {UPLOAD_LANGUAGES.map((langOpt) => (
+                    <option key={langOpt} value={langOpt}>
+                      {langOpt}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label htmlFor="upload-country" className="block text-xs font-bold text-[#881337] mb-1 flex items-center gap-1">
+                  <Globe className="w-3.5 h-3.5 text-[#E11D48]" />
+                  <span>Country / देश *</span>
+                </label>
+                <select
+                  id="upload-country"
+                  required
+                  value={country}
+                  onChange={(e) => {
+                    const nextCountry = e.target.value;
+                    setCountry(nextCountry);
+                    if (nextCountry === 'India' && !INDIA_STATES.includes(stateName as (typeof INDIA_STATES)[number])) {
+                      setStateName('Jharkhand');
+                    } else if (nextCountry !== 'India' && INDIA_STATES.includes(stateName as (typeof INDIA_STATES)[number])) {
+                      setStateName('');
+                    }
+                  }}
+                  className="w-full h-11 px-3 rounded-xl bg-white border border-[#FDA4AF] text-sm font-semibold text-[#4C0519] focus:outline-none focus:ring-2 focus:ring-[#E11D48]"
+                >
+                  {COUNTRY_OPTIONS.map((c) => (
+                    <option key={c} value={c}>
+                      {c === 'India' ? '🇮🇳 India' : `🌍 ${c}`}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label htmlFor="upload-state" className="block text-xs font-bold text-[#881337] mb-1">
+                  {country === 'India' ? 'State / राज्य *' : 'State / Province *'}
+                </label>
+                {country === 'India' ? (
+                  <select
+                    id="upload-state"
+                    required
+                    value={stateName}
+                    onChange={(e) => setStateName(e.target.value)}
+                    className="w-full h-11 px-3 rounded-xl bg-white border border-[#FDA4AF] text-sm font-semibold text-[#4C0519] focus:outline-none focus:ring-2 focus:ring-[#E11D48]"
+                  >
+                    {INDIA_STATES.map((st) => (
+                      <option key={st} value={st}>
+                        {st}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    id="upload-state"
+                    type="text"
+                    required
+                    value={stateName}
+                    onChange={(e) => setStateName(e.target.value)}
+                    placeholder="e.g. Dubai / Texas / London"
+                    className="w-full h-11 px-3 rounded-xl bg-white border border-[#FDA4AF] text-sm text-[#4C0519] focus:outline-none focus:ring-2 focus:ring-[#E11D48]"
+                  />
+                )}
+              </div>
+
               <div>
                 <label htmlFor="upload-city" className="block text-xs font-bold text-[#881337] mb-1">
-                  City (Zaruri) *
+                  City / शहर *
                 </label>
                 <input
                   id="upload-city"
@@ -2673,35 +3157,7 @@ export function CreateView({
                   required
                   value={city}
                   onChange={(e) => setCity(e.target.value)}
-                  placeholder="e.g. Kaua Kol"
-                  className="w-full h-11 px-3 rounded-xl bg-white border border-[#FDA4AF] text-sm text-[#4C0519] focus:outline-none focus:ring-2 focus:ring-[#E11D48]"
-                />
-              </div>
-              <div>
-                <label htmlFor="upload-state" className="block text-xs font-bold text-[#881337] mb-1">
-                  State (Zaruri) *
-                </label>
-                <input
-                  id="upload-state"
-                  type="text"
-                  required
-                  value={stateName}
-                  onChange={(e) => setStateName(e.target.value)}
-                  placeholder="e.g. Bihar"
-                  className="w-full h-11 px-3 rounded-xl bg-white border border-[#FDA4AF] text-sm text-[#4C0519] focus:outline-none focus:ring-2 focus:ring-[#E11D48]"
-                />
-              </div>
-              <div>
-                <label htmlFor="upload-country" className="block text-xs font-bold text-[#881337] mb-1">
-                  Country (Zaruri) *
-                </label>
-                <input
-                  id="upload-country"
-                  type="text"
-                  required
-                  value={country}
-                  onChange={(e) => setCountry(e.target.value)}
-                  placeholder="e.g. India"
+                  placeholder={country === 'India' ? 'e.g. Ranchi' : 'e.g. New York / Dubai'}
                   className="w-full h-11 px-3 rounded-xl bg-white border border-[#FDA4AF] text-sm text-[#4C0519] focus:outline-none focus:ring-2 focus:ring-[#E11D48]"
                 />
               </div>
@@ -2728,7 +3184,7 @@ export function CreateView({
             </div>
           )}
 
-          {/* Save Draft (Upload Later) + Publish Video CTA Row */}
+          {/* Save Draft (Upload Later) + Instant Publish Video / Audio CTA Row */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
             <button
               type="button"
@@ -2741,13 +3197,16 @@ export function CreateView({
 
             <button
               type="submit"
-              className="w-full h-12 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] text-white font-display font-extrabold text-sm flex items-center justify-center gap-2 shadow-md transition-colors cursor-pointer"
+              disabled={isPublishing}
+              className="w-full h-12 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] disabled:opacity-60 text-white font-display font-extrabold text-sm flex items-center justify-center gap-2 shadow-md transition-colors cursor-pointer"
             >
               <Upload className="w-4 h-4" />
               <span>
-                {isOwnerAuthenticated
-                  ? `Publish ${format === 'short' ? '9:16 Short' : '16:9 Video'}`
-                  : `Send ${format === 'short' ? 'Short' : 'Video'} for Admin Approval`}
+                {isPublishing
+                  ? 'Uploading...'
+                  : !videoFileUrl && audioFileUrl
+                    ? 'Turant Upload Audio'
+                    : `Turant Upload ${format === 'short' ? '9:16 Short' : '16:9 Video'}`}
               </span>
             </button>
           </div>

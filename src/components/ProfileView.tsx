@@ -2,6 +2,7 @@ import {
   Bookmark,
   CheckCircle2,
   Clapperboard,
+  Edit3,
   Eye,
   Film,
   Heart,
@@ -10,8 +11,11 @@ import {
   LogIn,
   LogOut,
   MapPin,
+  Music,
   Play,
   Plus,
+  Sparkles,
+  Trash2,
   Users,
 } from 'lucide-react';
 import { useState } from 'react';
@@ -53,6 +57,8 @@ interface ProfileViewProps {
   onWatchVideo: (video: VideoItem) => void;
   onOpenWeather: () => void;
   onOpenOwner: () => void;
+  onEditOwnVideo?: (video: VideoItem) => void;
+  onDeleteOwnVideo?: (videoId: string) => void;
   onToast?: (msg: string) => void;
 }
 
@@ -89,6 +95,8 @@ export function ProfileView({
   onWatchVideo,
   onOpenWeather,
   onOpenOwner,
+  onEditOwnVideo,
+  onDeleteOwnVideo,
   onToast,
 }: ProfileViewProps) {
   const [showCreateForm, setShowCreateForm] = useState(false);
@@ -100,6 +108,11 @@ export function ProfileView({
   const [newBio, setNewBio] = useState('');
   const [newColor, setNewColor] = useState(AVATAR_COLORS[0]);
   const [channelFormError, setChannelFormError] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  const isOwnUpload = (v: VideoItem) =>
+    !isViewingExternal &&
+    (v.id.startsWith('upload-') || Boolean(authUser && v.ownerUid === authUser.uid));
 
   const userChannels = channels.filter((c) => c.isUserOwned);
   const currentChannel = viewingChannelHandle
@@ -594,36 +607,132 @@ export function ProfileView({
           </p>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {channelVideos.map((v) => (
-              <button
-                key={v.id}
-                type="button"
-                onClick={() => onWatchVideo(v)}
-                className="flex items-center gap-3 p-2.5 rounded-2xl bg-white border border-[#FECDD3] hover:border-[#E11D48] text-left cursor-pointer"
-              >
-                <img
-                  src={v.thumbnail}
-                  alt={v.title}
-                  referrerPolicy="no-referrer"
-                  className="w-20 h-14 rounded-xl object-cover shrink-0"
-                />
-                <div className="min-w-0">
-                  <div className="font-display text-xs font-bold text-[#4C0519] line-clamp-2">
-                    {v.title}
-                  </div>
-                  <div className="text-[11px] text-[#881337] mt-1 flex items-center gap-1 font-mono-num">
-                    {v.format === 'short' ? (
-                      <Clapperboard className="w-3 h-3" />
-                    ) : (
-                      <Play className="w-3 h-3" />
-                    )}
-                    <span>
-                      {formatCompactCount(v.views)} views · {formatCompactCount(v.likes + (likedIds.has(v.id) ? 1 : 0))} likes
-                    </span>
-                  </div>
+            {channelVideos.map((v) => {
+              const ownItem = isOwnUpload(v);
+              return (
+                <div
+                  key={v.id}
+                  className="flex flex-col gap-2 p-2.5 rounded-2xl bg-white border border-[#FECDD3] hover:border-[#E11D48] transition-colors"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onWatchVideo(v)}
+                    className="flex items-center gap-3 text-left cursor-pointer w-full"
+                  >
+                    <img
+                      src={v.thumbnail}
+                      alt={v.title}
+                      referrerPolicy="no-referrer"
+                      className="w-20 h-14 rounded-xl object-cover shrink-0 bg-[#4C0519]"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="font-display text-xs font-bold text-[#4C0519] line-clamp-2">
+                        {v.title}
+                      </div>
+                      <div className="text-[11px] text-[#881337] mt-1 flex flex-wrap items-center gap-1 font-mono-num">
+                        {v.mediaKind === 'audio' ? (
+                          <Music className="w-3 h-3 text-purple-600 shrink-0" />
+                        ) : v.mediaKind === 'card' || v.mediaKind === 'moment' ? (
+                          <Sparkles className="w-3 h-3 text-amber-600 shrink-0" />
+                        ) : v.format === 'short' ? (
+                          <Clapperboard className="w-3 h-3 shrink-0" />
+                        ) : (
+                          <Play className="w-3 h-3 shrink-0" />
+                        )}
+                        <span className="truncate">
+                          {formatCompactCount(v.views)} views · {formatCompactCount(v.likes + (likedIds.has(v.id) ? 1 : 0))} likes
+                        </span>
+                      </div>
+                      {(v.language || v.country || v.mediaKind === 'audio' || v.mediaKind === 'card' || v.mediaKind === 'moment') && (
+                        <div className="flex flex-wrap items-center gap-1 mt-1">
+                          {v.mediaKind === 'audio' && (
+                            <span className="px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 text-[10px] font-bold">
+                              Audio
+                            </span>
+                          )}
+                          {v.mediaKind === 'card' && (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-bold">
+                              Royal Card
+                            </span>
+                          )}
+                          {v.mediaKind === 'moment' && (
+                            <span className="px-1.5 py-0.5 rounded bg-pink-100 text-pink-900 text-[10px] font-bold">
+                              Moment
+                            </span>
+                          )}
+                          {v.language && (
+                            <span className="px-1.5 py-0.5 rounded bg-[#FFE4E8] text-[#881337] text-[10px] font-bold">
+                              {v.language}
+                            </span>
+                          )}
+                          {v.country && (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 text-[10px] font-bold">
+                              {v.country}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </button>
+
+                  {ownItem && (onEditOwnVideo || onDeleteOwnVideo) && (
+                    <div className="flex items-center justify-end gap-1.5 pt-2 border-t border-[#FFE4E8]">
+                      {onEditOwnVideo && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onEditOwnVideo(v);
+                          }}
+                          className="min-h-[32px] px-2.5 py-1 rounded-lg bg-[#FFE4E8] hover:bg-[#FECDD3] text-[#4C0519] text-[11px] font-extrabold flex items-center gap-1 cursor-pointer"
+                        >
+                          <Edit3 className="w-3 h-3" />
+                          <span>Edit</span>
+                        </button>
+                      )}
+                      {onDeleteOwnVideo &&
+                        (confirmDeleteId === v.id ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setConfirmDeleteId(null);
+                                onDeleteOwnVideo(v.id);
+                              }}
+                              className="min-h-[32px] px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-extrabold cursor-pointer"
+                            >
+                              Confirm Delete
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setConfirmDeleteId(null);
+                              }}
+                              className="min-h-[32px] px-2 py-1 rounded-lg bg-[#FFF5F7] border border-[#FECDD3] text-[#4C0519] text-[11px] font-bold cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setConfirmDeleteId(v.id);
+                            }}
+                            className="min-h-[32px] px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 text-[11px] font-extrabold flex items-center gap-1 cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            <span>Delete</span>
+                          </button>
+                        ))}
+                    </div>
+                  )}
                 </div>
-              </button>
-            ))}
+              );
+            })}
           </div>
         )}
       </section>

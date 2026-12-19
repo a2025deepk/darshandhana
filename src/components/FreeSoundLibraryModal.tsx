@@ -1,6 +1,7 @@
 import {
   Bookmark,
   Check,
+  Download,
   Loader2,
   Music,
   Pause,
@@ -174,6 +175,36 @@ export function FreeSoundLibraryModal({
       url: track.audioUrl || asset.url,
     });
     onClose();
+  };
+
+  const handleDownloadTrack = async (track: FreeSoundTrack) => {
+    const safeName = `${track.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'darshandhana-dhun'}`;
+    try {
+      if (track.audioUrl) {
+        const res = await fetch(track.audioUrl);
+        if (res.ok) {
+          const blob = await res.blob();
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `${safeName}.mp3`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+          return;
+        }
+      }
+    } catch {
+      // Fall back to synthesized royalty-free WAV
+    }
+    const asset = getFreeSoundAudioAsset(track);
+    const a = document.createElement('a');
+    a.href = asset.url;
+    a.download = `${safeName}.wav`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
   };
 
   const mergedCatalog = useMemo(() => {
@@ -375,8 +406,18 @@ export function FreeSoundLibraryModal({
                     </div>
                   </div>
 
-                  {/* Bookmark & Add Free Music Actions */}
+                  {/* Download, Bookmark & Add Free Music Actions */}
                   <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => void handleDownloadTrack(track)}
+                      aria-label={`Download ${track.title}`}
+                      title="Download Copyright-Free Dhun"
+                      className="w-9 h-9 rounded-xl bg-white/10 hover:bg-emerald-600/40 text-emerald-200 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
+                    >
+                      <Download className="w-4 h-4" />
+                    </button>
+
                     <button
                       type="button"
                       onClick={() => toggleSave(track.id)}
