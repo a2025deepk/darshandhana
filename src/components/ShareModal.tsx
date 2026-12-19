@@ -11,26 +11,49 @@ interface ShareModalProps {
 
 export function ShareModal({ video, onClose }: ShareModalProps) {
   const [copied, setCopied] = useState(false);
+  const [ytCopied, setYtCopied] = useState(false);
 
   if (!video || typeof document === 'undefined') return null;
 
   const shareUrl = `${OFFICIAL_APP_BASE_URL}/?v=${encodeURIComponent(video.id)}`;
   const shareText = `🎬 ${video.title} — ${video.handle} (DarshanDhana)`;
-  const waShareHref = `https://wa.me/?text=${encodeURIComponent(
-    `${shareText}\n\n📲 DarshanDhana App:\n${shareUrl}`
-  )}`;
+  const fullMessage = `${shareText}\n\n📲 DarshanDhana App:\n${shareUrl}`;
+  const waShareHref = `https://api.whatsapp.com/send?text=${encodeURIComponent(fullMessage)}`;
   const fbShareHref = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(
     shareUrl
-  )}`;
+  )}&quote=${encodeURIComponent(shareText)}`;
+  const ytShareHref = 'https://www.youtube.com/';
+
+  const copyPayload = async () => {
+    try {
+      await navigator.clipboard.writeText(fullMessage);
+    } catch {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = fullMessage;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch {
+        // ignore clipboard block
+      }
+    }
+  };
 
   const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(`${shareText}\n\n📲 App Link:\n${shareUrl}`);
-    } catch {
-      // ignore clipboard block
-    }
+    await copyPayload();
     setCopied(true);
     window.setTimeout(() => setCopied(false), 1800);
+  };
+
+  const handleYouTubeShare = () => {
+    void copyPayload();
+    setYtCopied(true);
+    window.setTimeout(() => setYtCopied(false), 2600);
   };
 
   const handleDirectShare = () => {
@@ -55,7 +78,7 @@ export function ShareModal({ video, onClose }: ShareModalProps) {
           <div className="flex items-center gap-2">
             <Share2 className="w-4 h-4 text-[#BE123C]" />
             <h2 className="font-display text-base font-extrabold text-[#4C0519]">
-              Share Video + App Link
+              Share · WhatsApp, FB, YouTube
             </h2>
           </div>
           <button
@@ -84,6 +107,40 @@ export function ShareModal({ video, onClose }: ShareModalProps) {
             </div>
           </div>
 
+          <div className="grid grid-cols-3 gap-2">
+            <a
+              href={waShareHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="h-12 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-extrabold flex flex-col items-center justify-center gap-0.5 shadow-sm transition-transform active:scale-95"
+            >
+              <span>WhatsApp</span>
+            </a>
+            <a
+              href={fbShareHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="h-12 rounded-xl bg-[#1877F2] hover:brightness-110 text-white text-xs font-extrabold flex flex-col items-center justify-center gap-0.5 shadow-sm transition-transform active:scale-95"
+            >
+              <span>Facebook</span>
+            </a>
+            <a
+              href={ytShareHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={handleYouTubeShare}
+              className="h-12 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-extrabold flex flex-col items-center justify-center gap-0.5 shadow-sm transition-transform active:scale-95"
+            >
+              <span>{ytCopied ? 'Link Ready!' : 'YouTube'}</span>
+            </a>
+          </div>
+
+          {ytCopied && (
+            <p className="text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2">
+              Link copy ho gaya hai — YouTube Post / Community / Description mein paste kar dein!
+            </p>
+          )}
+
           <div className="flex gap-2">
             <input
               type="text"
@@ -101,32 +158,13 @@ export function ShareModal({ video, onClose }: ShareModalProps) {
             </button>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
-            <a
-              href={waShareHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="h-11 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm"
-            >
-              <span>WhatsApp</span>
-            </a>
-            <a
-              href={fbShareHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="h-11 rounded-xl bg-[#1877F2] hover:brightness-110 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm"
-            >
-              <span>Facebook</span>
-            </a>
-          </div>
-
           <button
             type="button"
             onClick={handleDirectShare}
             className="w-full h-11 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] text-white text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
           >
             <Share2 className="w-4 h-4" />
-            <span>Share with App Link</span>
+            <span>More Apps / Share Sheet</span>
           </button>
         </div>
       </div>

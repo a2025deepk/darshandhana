@@ -245,10 +245,9 @@ export function VideoPlayerSurface({
     resetPinchZoom();
   }, [video.id, autoPlay, resetPinchZoom]);
 
-  const launchMidRollAd = (bucketIndex: number) => {
-    const ad = LOCAL_ADS[bucketIndex % LOCAL_ADS.length];
-    setActiveMidRollAd(ad);
-    setAdRemainingSec(MID_ROLL_DURATION_SEC);
+  const launchMidRollAd = (_bucketIndex: number) => {
+    setActiveMidRollAd(null);
+    setAdRemainingSec(0);
   };
 
   // Manual preview trigger for testing the 5-minute mid-roll short video ad immediately
@@ -1403,48 +1402,6 @@ export function VideoPlayerSurface({
         </div>
       </div>
 
-      {/* 5-Minute Ad Bar placed BELOW video frame so video is always visible above ads */}
-      {adPlaying && activeMidRollAd && !landscapeFullscreen && (
-        <div
-          data-interactive="true"
-          className="w-full overflow-hidden bg-[#260711] border-t-2 border-[#FDA4AF]"
-        >
-          <div className="flex items-center gap-3 px-3 py-2">
-            <img
-              src={activeMidRollAd.image}
-              alt={activeMidRollAd.brand}
-              referrerPolicy="no-referrer"
-              className="w-16 h-12 rounded-lg object-cover shrink-0 border border-white/20"
-            />
-            <div className="min-w-0 flex-1 text-white">
-              <div className="flex items-center justify-between gap-2 text-[10px] font-extrabold">
-                <span className="px-1.5 py-0.5 rounded bg-[#E11D48] text-white">
-                  Short Video Ad
-                </span>
-                <span className="font-mono-num px-1.5 py-0.5 rounded bg-black/75 text-amber-200">
-                  {adRemainingSec}s
-                </span>
-              </div>
-              <div className="font-display text-xs sm:text-sm font-extrabold leading-tight truncate mt-0.5">
-                {activeMidRollAd.brand} ·{' '}
-                {activeMidRollAd.offerTemplate.replace('{city}', midRollAdCity)}
-              </div>
-              <div className="text-[10px] text-rose-100 flex items-center gap-1 mt-0.5">
-                <VolumeX className="w-3 h-3 text-amber-300 shrink-0" />
-                <span className="truncate">Video visible above (sound paused for ad)</span>
-              </div>
-            </div>
-          </div>
-          <div className="h-1 w-full bg-white/20">
-            <div
-              className="h-full bg-[#F43F5E] transition-all duration-1000 ease-linear"
-              style={{
-                width: `${((MID_ROLL_DURATION_SEC - adRemainingSec + 1) / MID_ROLL_DURATION_SEC) * 100}%`,
-              }}
-            />
-          </div>
-        </div>
-      )}
 
       {/* Pull-to-Expand Drag Handle */}
       {allowDragResize && uiVisible && !landscapeFullscreen && (

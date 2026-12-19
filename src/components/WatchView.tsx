@@ -2,7 +2,6 @@ import { ArrowLeft, Ban, CheckCircle2, Minimize2, Music, PlaySquare, Trash2 } fr
 import { useRef, useState } from 'react';
 import { formatCompactCount } from '../data/initialData';
 import { LocalAd, ModerationStatus, VideoItem } from '../types';
-import { LocalAdBanner } from './LocalAdBanner';
 import { VideoEngagementPanel } from './VideoEngagementPanel';
 import { VideoPlayerSurface } from './VideoPlayerSurface';
 
@@ -208,17 +207,6 @@ export function WatchView({
               </div>
             )}
 
-            {/* Pinned Ad fixed directly beneath the playing long video */}
-            <div className="w-full m-0 p-0">
-              <LocalAdBanner
-                ad={ad}
-                city={city}
-                variant="slim"
-                positionLabel="Pinned Below Video"
-                uiVisible={uiVisible}
-                onAction={onAdAction}
-              />
-            </div>
           </div>
 
           {/* YouTube-Style Title, Meta (more), Subscribe/Bell, Like/Dislike/Share/Save & Comments Card */}

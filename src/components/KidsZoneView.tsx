@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { FormEvent, useCallback, useMemo, useState } from 'react';
 import { CARTOON_CHARACTERS, KIDS_CARTOON_EPISODES } from '../data/kidsCartoons';
-import { KidsLearningView } from './DocumentaryKidsView';
+import { KidsLearningView } from './KidsLearningView';
 import { KidsCartoonView } from './KidsCartoonView';
 import { KidsPuzzleView } from './KidsPuzzleView';
 

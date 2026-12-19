@@ -141,7 +141,6 @@ import {
   SiteComplianceFooter,
   UsefulContentSection,
 } from './components/ComplianceHub';
-import { LocalAdBanner } from './components/LocalAdBanner';
 import {
   AppActivityEvent,
   AppSectionKey,
@@ -1831,7 +1830,26 @@ export default function App() {
   const fullVideos = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return approvedVideos.filter((v) => {
-      if (v.format !== 'full' && !v.id.startsWith('pxb-shorts-')) return false;
+      // Exclude deleted Documentary & Cricket items completely
+      if (
+        v.category === 'Documentary' ||
+        v.category === 'Score Update' ||
+        v.category === 'Pitch & Predictions' ||
+        v.category === 'Match Schedule' ||
+        v.id.startsWith('pxb-doc-')
+      ) {
+        return false;
+      }
+      // Route all Kids items strictly into Kids Zone
+      if (
+        v.category === 'Kids Learning' ||
+        v.category === 'Kids Puzzle' ||
+        v.category === 'Kids Cartoon' ||
+        v.category === 'Kids Zone (4-12)' ||
+        v.id.startsWith('pxb-kids-')
+      ) {
+        return false;
+      }
       if (
         selectedCategory === 'My Uploads' &&
         !v.id.startsWith('upload-') &&
@@ -1839,9 +1857,12 @@ export default function App() {
       ) {
         return false;
       }
+      // Keep Shorts visible in BOTH 'All' and 'Short Video'
       if (selectedCategory !== 'All' && selectedCategory !== 'My Uploads') {
         const hay = `${v.title} ${v.channelName} ${v.caption} ${v.category}`.toLowerCase();
-        if (selectedCategory === 'Space Knowledge') {
+        if (selectedCategory === 'Short Video') {
+          if (v.format !== 'short' && v.category !== 'Short Video') return false;
+        } else if (selectedCategory === 'Space Knowledge') {
           const isSpaceKnow =
             v.category === 'Space Knowledge' ||
             /(black hole|james webb|solar flare|iss|bennu|galaxy|space knowledge|solar system)/i.test(
@@ -3993,23 +4014,7 @@ export default function App() {
 
         {!watchingVideo &&
           (activeTab === 'home' || activeTab === 'guide' || activeTab === 'profile') && (
-            <>
-              <div
-                data-ad-slot="middle-banner"
-                aria-label="Sponsored banner"
-                className="max-w-7xl mx-auto px-3 sm:px-5 pt-6"
-              >
-                <LocalAdBanner
-                  ad={LOCAL_ADS[1] || LOCAL_ADS[0]}
-                  city={weather.city}
-                  variant="card"
-                  uiVisible={uiVisible}
-                  positionLabel="In-Content Sponsor Slot"
-                  onAction={handleAdAction}
-                />
-              </div>
-              <UsefulContentSection onOpenLegalPage={setActiveLegalPage} />
-            </>
+            <UsefulContentSection onOpenLegalPage={setActiveLegalPage} />
           )}
 
         {activeTab !== 'shorts' && activeTab !== 'samvad' && activeTab !== 'kids' && (

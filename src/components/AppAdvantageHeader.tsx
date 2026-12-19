@@ -9,11 +9,9 @@ import {
   Play,
   ShieldCheck,
   ShoppingBag,
-  Trophy,
   Tv,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import bannerCricketCenter from '../assets/images/banner_cricket_center_1797683421597.jpg';
 import bannerDarshanSamvad from '../assets/images/banner_darshan_samvad_1797683415749.jpg';
 import bannerEntertainmentHub from '../assets/images/banner_entertainment_hub_1797683421562.jpg';
 import bannerJharkhandShops from '../assets/images/banner_jharkhand_shops_1797683423887.jpg';
@@ -89,18 +87,6 @@ const ADVANTAGE_SLIDES: AdvantageSlide[] = [
     },
     ctaLabel: { hi: 'झारखंड शॉप्स देखें', en: 'Explore Shops' },
     action: { type: 'tab', tab: 'shop' },
-  },
-  {
-    id: 'cricket-center',
-    imageUrl: bannerCricketCenter,
-    objectPositionClass: 'object-[50%_68%]',
-    bgFallbackClass: 'from-[#0EA5E9] via-[#22C55E] to-[#10B981]',
-    headline: {
-      hi: 'क्रिकेट सेंटर — स्कोर अपडेट, पिच रिपोर्ट और मैच शेड्यूल',
-      en: 'Cricket Center — Scores, Pitch Report & Schedule',
-    },
-    ctaLabel: { hi: 'क्रिकेट सेंटर खोलें', en: 'Open Cricket' },
-    action: { type: 'category', category: 'Score Update' },
   },
   {
     id: 'entertainment-hub',
@@ -184,16 +170,6 @@ const MARQUEE_FEATURES: MarqueeFeatureItem[] = [
     colorClass: 'bg-[#E11D48] text-white',
     icon: ShoppingBag,
     action: { type: 'tab', tab: 'shop' },
-  },
-  {
-    id: 'm-cricket',
-    label: {
-      hi: 'क्रिकेट स्कोर अपडेट, पिच रिपोर्ट और मैच शेड्यूल',
-      en: 'Cricket Score Updates, Pitch Report & Match Schedule',
-    },
-    colorClass: 'bg-[#0284C7] text-white',
-    icon: Trophy,
-    action: { type: 'category', category: 'Score Update' },
   },
   {
     id: 'm-music',

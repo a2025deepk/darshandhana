@@ -23,7 +23,6 @@ import {
   isAllowedStockOrUserVideo,
 } from '../utils/copyrightGuard';
 import { FreeSoundLibraryModal } from './FreeSoundLibraryModal';
-import { LocalAdBanner } from './LocalAdBanner';
 import { VideoPlayerSurface } from './VideoPlayerSurface';
 
 interface ShortsFeedProps {
@@ -503,16 +502,6 @@ export function ShortsFeed({
                   </div>
                 </article>
 
-                {slotAd && (
-                  <LocalAdBanner
-                    ad={slotAd}
-                    city={city}
-                    variant="slim"
-                    positionLabel="Sponsored"
-                    uiVisible={uiVisible}
-                    onAction={onAdAction}
-                  />
-                )}
               </Fragment>
             );
           })}

@@ -31,13 +31,10 @@ import {
   YouTubeSectionItem,
 } from '../types';
 import { HomeYouTubeHub, HubSectionChoice } from './HomeYouTubeHub';
-import { LocalAdBanner } from './LocalAdBanner';
 import { AllHomeExtrasShowcase, WallpapersView } from './WallpapersView';
-import { AllDocKidsShowcase, DocumentaryView } from './DocumentaryKidsView';
-import { AllCricketLiveShowcase, CricketCenterView } from './CricketCenterView';
 import { AllJharkhandShopsShowcase } from './ShopView';
 import { AllDiscoverNewsShowcase } from './NewsView';
-import { AllKidsZoneShowcase, KidsSubSection } from './KidsZoneView';
+import { KidsSubSection } from './KidsZoneView';
 
 interface HomeFeedProps {
   videos: VideoItem[];
@@ -147,12 +144,6 @@ export function HomeFeed({
       setActiveHubSection('shayari');
     } else if (
       selectedCategory === 'All' ||
-      selectedCategory === 'Score Update' ||
-      selectedCategory === 'Pitch & Predictions' ||
-      selectedCategory === 'Match Schedule' ||
-      selectedCategory === 'Documentary' ||
-      selectedCategory === 'Kids Learning' ||
-      selectedCategory === 'Kids Puzzle' ||
       selectedCategory === 'Wallpapers' ||
       selectedCategory === 'Motivational Quotes'
     ) {
@@ -695,24 +686,8 @@ export function HomeFeed({
         </div>
       </div>
 
-      {/* Dedicated Full Sections for Score Update, Pitch & Predictions, Match Schedule, Documentary, Kids Learning, Kids Puzzle, Wallpapers & Motivational Quotes */}
-      {selectedCategory === 'Score Update' ? (
-        <div className="px-3 py-3">
-          <CricketCenterView initialSection="live" onToast={onToast} />
-        </div>
-      ) : selectedCategory === 'Pitch & Predictions' ? (
-        <div className="px-3 py-3">
-          <CricketCenterView initialSection="predictions" onToast={onToast} />
-        </div>
-      ) : selectedCategory === 'Match Schedule' ? (
-        <div className="px-3 py-3">
-          <CricketCenterView initialSection="schedule" onToast={onToast} />
-        </div>
-      ) : selectedCategory === 'Documentary' ? (
-        <div className="px-3 py-3">
-          <DocumentaryView onToast={onToast} />
-        </div>
-      ) : selectedCategory === 'Wallpapers' ? (
+      {/* Dedicated Full Sections for Wallpapers & Motivational Quotes */}
+      {selectedCategory === 'Wallpapers' ? (
         <div className="px-3 py-3">
           <WallpapersView initialMode="wallpapers" onToast={onToast} />
         </div>
@@ -722,14 +697,9 @@ export function HomeFeed({
         </div>
       ) : (
         <>
-          {/* Inside Home -> All, showcase Age-Locked Kids Zone (4-12 Years), Live Discover News, Jharkhand Shop Ads, Live Cricket, Documentary, Wallpapers & Motivational Quotes */}
+          {/* Inside Home -> All, showcase Live Discover News, Jharkhand Shops, Wallpapers & Motivational Quotes */}
           {selectedCategory === 'All' && (
             <>
-              <AllKidsZoneShowcase
-                onOpenKidsZone={(sub, epId) =>
-                  onOpenKidsZone ? onOpenKidsZone(sub, epId) : onSelectCategory('Kids Zone (4-12)')
-                }
-              />
               <AllDiscoverNewsShowcase
                 articles={discoverNews}
                 updatedAt={discoverNewsUpdatedAt}
@@ -739,14 +709,6 @@ export function HomeFeed({
               <AllJharkhandShopsShowcase
                 shopAds={shopAds}
                 onOpenShopSection={() => (onOpenShopSection ? onOpenShopSection() : onOpenGiveaway())}
-              />
-              <AllCricketLiveShowcase onOpenSection={(cat) => onSelectCategory(cat)} />
-              <AllDocKidsShowcase
-                onOpenDocumentary={() => onSelectCategory('Documentary')}
-                onOpenKids={() =>
-                  onOpenKidsZone ? onOpenKidsZone('learning') : onSelectCategory('Kids Zone (4-12)')
-                }
-                onToast={onToast}
               />
               <AllHomeExtrasShowcase
                 onOpenWallpapers={() => onSelectCategory('Wallpapers')}
@@ -1074,17 +1036,6 @@ export function HomeFeed({
                       </article>
                     );
                   })}
-
-                  {/* Local Ad Banner after every 2 Full Videos */}
-                  {ad && (
-                    <LocalAdBanner
-                      ad={ad}
-                      city={city}
-                      variant="card"
-                      uiVisible={uiVisible}
-                      onAction={onAdAction}
-                    />
-                  )}
                 </Fragment>
               );
             })
