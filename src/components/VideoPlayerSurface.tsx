@@ -872,13 +872,94 @@ export function VideoPlayerSurface({
             style={mediaTransform ? { transform: mediaTransform } : undefined}
           />
           </>
+        ) : video.mediaKind === 'moment' || video.mediaKind === 'card' ? (
+          /* 2a) Uploaded Royal Card or Moment — ALWAYS show crisp full-screen image & caption, NEVER blank! */
+          <div className="relative w-full h-full bg-gradient-to-br from-[#4C0519] via-[#9D174D] to-[#581C87] flex flex-col items-center justify-center overflow-hidden">
+            {video.thumbnail ? (
+              <img
+                src={video.thumbnail}
+                alt={video.title}
+                referrerPolicy="no-referrer"
+                className="block w-full h-full object-contain bg-gradient-to-br from-[#2B020B] via-[#4C0519] to-[#2E1065]"
+              />
+            ) : (
+              <div className="px-6 text-center text-white space-y-2 max-w-md">
+                <span className="inline-block px-3 py-1 rounded-full bg-black/35 text-amber-300 text-[11px] font-extrabold uppercase tracking-wider">
+                  {video.mediaKind === 'card' ? 'Royal Card' : 'Original Moment'}
+                </span>
+                <h2 className="font-display text-xl sm:text-2xl font-extrabold leading-snug">
+                  {video.title}
+                </h2>
+                <p className="text-xs sm:text-sm text-rose-100/95 leading-relaxed">
+                  {video.caption}
+                </p>
+              </div>
+            )}
+            {externalAudioLink && (
+              <audio
+                ref={bgAudioRef}
+                src={externalAudioLink}
+                loop
+                autoPlay={isPlaying}
+                controls
+                onClick={(e) => e.stopPropagation()}
+                className="relative z-20 w-[90%] max-w-sm h-9 mb-3 mt-auto"
+              />
+            )}
+          </div>
+        ) : video.mediaKind === 'audio' ? (
+          /* 2b) Standalone Audio / Dhun Upload — Rich studio cover + real playable audio! */
+          <div className="relative w-full h-full bg-gradient-to-br from-[#1E1B4B] via-[#701A75] to-[#BE123C] flex flex-col items-center justify-center p-5 text-center text-white overflow-hidden">
+            {video.thumbnail && (
+              <img
+                src={video.thumbnail}
+                alt={video.title}
+                referrerPolicy="no-referrer"
+                className="absolute inset-0 w-full h-full object-cover opacity-35"
+              />
+            )}
+            <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/40 to-black/40" />
+            <div className="relative z-10 flex flex-col items-center gap-3 w-full max-w-md">
+              <div className="px-3 py-1 rounded-full bg-white/15 backdrop-blur-sm text-amber-300 text-[11px] font-extrabold uppercase tracking-wider">
+                Audio / Dhun{video.language ? ` · ${video.language}` : ''}
+              </div>
+              <h2 className="font-display text-lg sm:text-xl font-extrabold leading-snug drop-shadow">
+                {video.title}
+              </h2>
+              {externalAudioLink ? (
+                <audio
+                  ref={bgAudioRef}
+                  src={externalAudioLink}
+                  controls
+                  autoPlay={isPlaying}
+                  loop
+                  onClick={(e) => e.stopPropagation()}
+                  className="w-full h-10 mt-1"
+                />
+              ) : (
+                <p className="text-xs text-rose-100/90">
+                  Audio track preview ready nahi hua — dobara upload karein.
+                </p>
+              )}
+            </div>
+          </div>
         ) : video.id.startsWith('upload-') ? (
-          /* 2b) Uploaded video waiting for media / missing old file — NEVER swap with cartoon boy! */
-          <div className="relative w-full h-full bg-black flex flex-col items-center justify-center p-6 text-center text-white space-y-2">
-            <div className="text-sm font-extrabold text-rose-100">{video.title}</div>
-            <p className="text-xs text-rose-200/85 max-w-xs">
-              Video file load ho raha hai. Agar ye purana video hai to Delete karke Phone Gallery se dobara upload karein.
-            </p>
+          /* 2c) Uploaded video waiting for media — show crisp thumbnail or styled card, NEVER blank black screen! */
+          <div className="relative w-full h-full bg-gradient-to-br from-[#3B0615] via-[#6B122B] to-[#3B0764] flex flex-col items-center justify-center p-6 text-center text-white space-y-2 overflow-hidden">
+            {video.thumbnail && (
+              <img
+                src={video.thumbnail}
+                alt={video.title}
+                referrerPolicy="no-referrer"
+                className="absolute inset-0 w-full h-full object-cover opacity-45"
+              />
+            )}
+            <div className="relative z-10 bg-black/55 backdrop-blur-sm rounded-2xl px-4 py-3 space-y-1 max-w-sm">
+              <div className="text-sm font-extrabold text-white">{video.title}</div>
+              <p className="text-xs text-rose-100/90">
+                {video.caption || 'Media saved in DarshanDhana. Agar purani file missing ho to dobara upload karein.'}
+              </p>
+            </div>
           </div>
         ) : (
           /* 3) Curated Video Scene — Centered, Pull-only 2-Finger Zoom */

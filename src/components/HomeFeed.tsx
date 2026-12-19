@@ -777,13 +777,48 @@ export function HomeFeed({
                                 onContextMenu={(e) => e.preventDefault()}
                                 className="w-full h-full object-cover bg-black"
                               />
-                            ) : (
+                            ) : video.thumbnail ? (
                               <img
                                 src={video.thumbnail}
                                 alt={video.title}
                                 referrerPolicy="no-referrer"
-                                className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+                                onError={(e) => {
+                                  e.currentTarget.style.display = 'none';
+                                  const fallback = e.currentTarget.nextElementSibling as HTMLElement | null;
+                                  if (fallback) fallback.style.display = 'flex';
+                                }}
+                                className={`w-full h-full ${
+                                  video.mediaKind === 'card' || video.mediaKind === 'moment'
+                                    ? 'object-contain bg-gradient-to-br from-[#3B0615] via-[#7E1D53] to-[#3B0764]'
+                                    : 'object-cover'
+                                } transition-transform duration-500 group-hover:scale-[1.03]`}
                               />
+                            ) : null}
+
+                            {/* Never-blank fallback screen if thumbnail is empty or fails to load */}
+                            {!isAutoPreview && (
+                              <div
+                                style={{ display: video.thumbnail ? 'none' : 'flex' }}
+                                className="absolute inset-0 bg-gradient-to-br from-[#BE123C] via-[#9333EA] to-[#F59E0B] flex-col items-center justify-center p-6 text-center text-white"
+                              >
+                                <span className="px-3 py-1 rounded-full bg-black/35 text-amber-200 text-[11px] font-extrabold uppercase tracking-wider mb-2">
+                                  {video.mediaKind === 'card'
+                                    ? 'Royal Card'
+                                    : video.mediaKind === 'moment'
+                                      ? 'Original Moment'
+                                      : video.mediaKind === 'audio'
+                                        ? 'Audio / Dhun'
+                                        : video.category || 'DarshanDhana'}
+                                </span>
+                                <h3 className="font-display text-lg sm:text-2xl font-extrabold leading-snug drop-shadow max-w-md line-clamp-3">
+                                  {video.title}
+                                </h3>
+                                {video.caption && video.caption !== video.title && (
+                                  <p className="text-xs sm:text-sm text-white/90 mt-1.5 max-w-md line-clamp-2 drop-shadow">
+                                    {video.caption}
+                                  </p>
+                                )}
+                              </div>
                             )}
 
                             <div

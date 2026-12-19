@@ -253,13 +253,34 @@ export function WatchView({
                   onClick={() => onSelectVideo(item)}
                   className="w-full flex gap-3 p-2 rounded-2xl bg-[#FFF5F7]/95 hover:bg-white border border-[#FECDD3] text-left transition-colors cursor-pointer"
                 >
-                  <div className="relative w-32 aspect-video rounded-xl overflow-hidden shrink-0 bg-[#1F070E]">
-                    <img
-                      src={item.thumbnail}
-                      alt={item.title}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
-                    />
+                  <div
+                    className={`relative w-32 aspect-video rounded-xl overflow-hidden shrink-0 ${
+                      item.mediaKind === 'card' || item.mediaKind === 'moment'
+                        ? 'bg-gradient-to-br from-[#4C0519] via-[#9F1239] to-[#6B21A8]'
+                        : 'bg-[#1F070E]'
+                    }`}
+                  >
+                    {item.thumbnail ? (
+                      <img
+                        src={item.thumbnail}
+                        alt={item.title}
+                        referrerPolicy="no-referrer"
+                        onError={(e) => {
+                          e.currentTarget.style.display = 'none';
+                        }}
+                        className={`w-full h-full ${
+                          item.mediaKind === 'card' || item.mediaKind === 'moment'
+                            ? 'object-contain'
+                            : 'object-cover'
+                        }`}
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center p-1.5 text-center bg-gradient-to-br from-[#E11D48] via-[#9333EA] to-[#4C0519]">
+                        <span className="font-display text-[9px] font-extrabold text-white line-clamp-2 leading-tight">
+                          {item.title}
+                        </span>
+                      </div>
+                    )}
                     <span className="absolute bottom-1 right-1 font-mono-num text-[10px] font-bold text-white bg-black/75 px-1.5 py-0.5 rounded">
                       {item.durationLabel}
                     </span>
@@ -294,13 +315,34 @@ export function WatchView({
                 onClick={() => onSelectVideo(item)}
                 className="w-full flex gap-3 p-2 rounded-2xl bg-[#FFF5F7]/95 hover:bg-white border border-[#FECDD3] text-left transition-colors cursor-pointer"
               >
-                <div className="relative w-32 aspect-video rounded-xl overflow-hidden shrink-0 bg-[#1F070E]">
-                  <img
-                    src={item.thumbnail}
-                    alt={item.title}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
+                <div
+                  className={`relative w-32 aspect-video rounded-xl overflow-hidden shrink-0 ${
+                    item.mediaKind === 'card' || item.mediaKind === 'moment'
+                      ? 'bg-gradient-to-br from-[#4C0519] via-[#9F1239] to-[#6B21A8]'
+                      : 'bg-[#1F070E]'
+                  }`}
+                >
+                  {item.thumbnail ? (
+                    <img
+                      src={item.thumbnail}
+                      alt={item.title}
+                      referrerPolicy="no-referrer"
+                      onError={(e) => {
+                        e.currentTarget.style.display = 'none';
+                      }}
+                      className={`w-full h-full ${
+                        item.mediaKind === 'card' || item.mediaKind === 'moment'
+                          ? 'object-contain'
+                          : 'object-cover'
+                      }`}
+                    />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center p-1.5 text-center bg-gradient-to-br from-[#E11D48] via-[#9333EA] to-[#4C0519]">
+                      <span className="font-display text-[9px] font-extrabold text-white line-clamp-2 leading-tight">
+                        {item.title}
+                      </span>
+                    </div>
+                  )}
                   <span className="absolute bottom-1 right-1 font-mono-num text-[10px] font-bold text-white bg-black/75 px-1.5 py-0.5 rounded">
                     {item.durationLabel}
                   </span>

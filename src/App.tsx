@@ -54,6 +54,7 @@ import {
 } from './data/studioOptions';
 import { FreeSoundTrack } from './services/royaltyFreeAudio';
 import { searchLiveYouTubeVideos } from './services/youtubeSearchApi';
+import { renderMomentCardDataUrl } from './utils/momentCardRenderer';
 import {
   auth,
   ensureFirebaseUid,
@@ -511,9 +512,37 @@ export default function App() {
         setPublishedMediaUrls((prev) => ({ ...mergedUrls, ...prev }));
         if (idbVideos.length > 0) {
           setLocalVideos((prev) => {
-            const existingIds = new Set(prev.map((v) => v.id));
-            const missingFromLocal = idbVideos.filter((v) => !existingIds.has(v.id));
-            return missingFromLocal.length > 0 ? [...missingFromLocal, ...prev] : prev;
+            const byId = new Map<string, VideoItem>();
+            for (const v of prev) byId.set(v.id, v);
+            let changed = false;
+            const restored: VideoItem[] = [];
+            for (const idbVid of idbVideos) {
+              const existing = byId.get(idbVid.id);
+              if (!existing) {
+                restored.push(idbVid);
+                changed = true;
+              } else {
+                const nextThumb = existing.thumbnail || idbVid.thumbnail || '';
+                const nextAudio = existing.audioUrl || idbVid.audioUrl;
+                const nextVideo = existing.videoUrl || idbVid.videoUrl;
+                if (
+                  nextThumb !== existing.thumbnail ||
+                  nextAudio !== existing.audioUrl ||
+                  nextVideo !== existing.videoUrl
+                ) {
+                  byId.set(idbVid.id, {
+                    ...idbVid,
+                    ...existing,
+                    thumbnail: nextThumb,
+                    audioUrl: nextAudio,
+                    videoUrl: nextVideo,
+                  });
+                  changed = true;
+                }
+              }
+            }
+            if (!changed) return prev;
+            return [...restored, ...prev.map((v) => byId.get(v.id) ?? v)];
           });
         }
       }
@@ -2827,11 +2856,23 @@ export default function App() {
     (card: { title: string; caption: string; imageUrl: string; language?: string }) => {
       const activeCh =
         userChannels.find((c) => c.id === activeChannelId) ?? userChannels[0] ?? INITIAL_CHANNELS[0];
+      const safeTitle = card.title || 'Royal Card';
+      const safeCaption = card.caption || safeTitle;
+      const safeThumb =
+        card.imageUrl && card.imageUrl.trim().length > 20
+          ? card.imageUrl
+          : renderMomentCardDataUrl({
+              title: safeTitle,
+              caption: safeCaption,
+              authorName: activeCh?.name || effectiveAuthUser?.displayName || 'Creator',
+              gradientColors: ['#4C0519', '#D97706'],
+              badge: 'ROYAL CARD',
+            });
       const newItem: VideoItem = {
         id: `upload-card-${Date.now()}`,
         ownerUid: effectiveAuthUser?.uid,
-        title: card.title || 'Royal Card',
-        caption: card.caption || card.title || 'Royal Card shared from DarshanSamvad',
+        title: safeTitle,
+        caption: safeCaption,
         channelName: activeCh?.name || effectiveAuthUser?.displayName || 'DarshanDhana Creator',
         handle: activeCh?.handle || '@creator',
         avatarBg: activeCh?.avatarBg || '#9F1239',
@@ -2842,7 +2883,7 @@ export default function App() {
         format: 'full',
         durationSec: 15,
         durationLabel: 'Card',
-        thumbnail: card.imageUrl,
+        thumbnail: safeThumb,
         publishedAt: 'Just now',
         sceneTone: 'sunset',
         coinReward: 0,
@@ -2868,11 +2909,24 @@ export default function App() {
     (moment: { title: string; caption: string; imageUrl: string; language?: string }) => {
       const activeCh =
         userChannels.find((c) => c.id === activeChannelId) ?? userChannels[0] ?? INITIAL_CHANNELS[0];
+      const safeTitle = moment.title || 'Original Moment';
+      const safeCaption = moment.caption || safeTitle;
+      const isLogoPlaceholder =
+        !moment.imageUrl || moment.imageUrl.includes('darshandhana-logo');
+      const safeThumb = isLogoPlaceholder
+        ? renderMomentCardDataUrl({
+            title: safeTitle,
+            caption: safeCaption,
+            authorName: activeCh?.name || effectiveAuthUser?.displayName || 'Creator',
+            gradientColors: ['#E11D48', '#7C3AED'],
+            badge: 'DARSHANDHANA MOMENT',
+          })
+        : moment.imageUrl;
       const newItem: VideoItem = {
         id: `upload-moment-${Date.now()}`,
         ownerUid: effectiveAuthUser?.uid,
-        title: moment.title || 'Original Moment',
-        caption: moment.caption || moment.title || 'Original Moment from DarshanSamvad',
+        title: safeTitle,
+        caption: safeCaption,
         channelName: activeCh?.name || effectiveAuthUser?.displayName || 'DarshanDhana Creator',
         handle: activeCh?.handle || '@creator',
         avatarBg: activeCh?.avatarBg || '#BE123C',
@@ -2883,7 +2937,7 @@ export default function App() {
         format: 'short',
         durationSec: 15,
         durationLabel: 'Moment',
-        thumbnail: moment.imageUrl,
+        thumbnail: safeThumb,
         publishedAt: 'Just now',
         sceneTone: 'sunset',
         coinReward: 0,

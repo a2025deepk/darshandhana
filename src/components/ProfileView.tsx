@@ -619,12 +619,24 @@ export function ProfileView({
                     onClick={() => onWatchVideo(v)}
                     className="flex items-center gap-3 text-left cursor-pointer w-full"
                   >
-                    <img
-                      src={v.thumbnail}
-                      alt={v.title}
-                      referrerPolicy="no-referrer"
-                      className="w-20 h-14 rounded-xl object-cover shrink-0 bg-[#4C0519]"
-                    />
+                    {v.thumbnail ? (
+                      <img
+                        src={v.thumbnail}
+                        alt={v.title}
+                        referrerPolicy="no-referrer"
+                        className="w-20 h-14 rounded-xl object-cover shrink-0 bg-[#4C0519]"
+                      />
+                    ) : (
+                      <div className="w-20 h-14 rounded-xl shrink-0 bg-gradient-to-br from-[#E11D48] to-[#7C3AED] text-white flex items-center justify-center p-1 text-center text-[10px] font-extrabold leading-tight">
+                        {v.mediaKind === 'audio'
+                          ? 'Audio'
+                          : v.mediaKind === 'card'
+                            ? 'Card'
+                            : v.mediaKind === 'moment'
+                              ? 'Moment'
+                              : 'Video'}
+                      </div>
+                    )}
                     <div className="min-w-0 flex-1">
                       <div className="font-display text-xs font-bold text-[#4C0519] line-clamp-2">
                         {v.title}

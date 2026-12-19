@@ -6,6 +6,7 @@ import {
   Edit3,
   Eye,
   Image as ImageIcon,
+  Mic,
   Plus,
   RotateCcw,
   Search,
@@ -2580,10 +2581,59 @@ export function SamvadRoyalCardsGallery({
                     />
                   </label>
 
-                  <label className="space-y-1 block">
-                    <span className="text-[11px] font-bold text-[#881337]">
-                      {t('मुख्य लिखित संदेश / निमंत्रण / आशीर्वाद', 'Full Written Message / Invitation')}
-                    </span>
+                  <div className="space-y-1 block">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-[#881337]">
+                        {t('मुख्य लिखित संदेश / निमंत्रण / आशीर्वाद', 'Full Written Message / Invitation')}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          type SpeechCtor = new () => {
+                            lang: string;
+                            interimResults: boolean;
+                            onresult: (ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
+                            onerror: () => void;
+                            start: () => void;
+                          };
+                          const win = window as unknown as {
+                            SpeechRecognition?: SpeechCtor;
+                            webkitSpeechRecognition?: SpeechCtor;
+                          };
+                          const SpeechRec = win.SpeechRecognition || win.webkitSpeechRecognition;
+                          if (!SpeechRec) {
+                            onToast(t('इस ब्राउज़र में बोलकर लिखना उपलब्ध नहीं है।', 'Voice typing is not supported in this browser.'));
+                            return;
+                          }
+                          try {
+                            const rec = new SpeechRec();
+                            rec.lang = lang === 'hi' ? 'hi-IN' : 'en-IN';
+                            rec.interimResults = false;
+                            rec.onresult = (ev) => {
+                              const spoken = ev.results?.[0]?.[0]?.transcript || '';
+                              if (spoken) {
+                                setDraftText((prev) => ({
+                                  ...prev,
+                                  message: (prev.message.trim() ? `${prev.message.trim()} ${spoken}` : spoken).slice(0, 280),
+                                }));
+                                onToast(t('आवाज़ से कार्ड संदेश जुड़ गया!', 'Voice message added to card!'));
+                              }
+                            };
+                            rec.onerror = () => {
+                              onToast(t('माइक अनुमति दें और फिर बोलें।', 'Please allow mic access and try speaking again.'));
+                            };
+                            rec.start();
+                            onToast(t('अब बोलिए... सुन रहे हैं', 'Listening... speak your card message'));
+                          } catch {
+                            onToast(t('माइक शुरू नहीं हो पाया।', 'Could not start voice input.'));
+                          }
+                        }}
+                        className="min-h-[28px] px-2.5 py-0.5 rounded-lg bg-[#4C0519] hover:bg-[#881337] text-white text-[10px] font-extrabold flex items-center gap-1 shrink-0 cursor-pointer"
+                      >
+                        <Mic className="w-3 h-3" />
+                        <span>{t('बोलकर लिखें', 'Speak')}</span>
+                      </button>
+                    </div>
                     <textarea
                       rows={3}
                       value={draftText.message}
@@ -2593,7 +2643,7 @@ export function SamvadRoyalCardsGallery({
                       maxLength={280}
                       className="w-full px-3 py-2.5 rounded-xl border border-[#FECDD3] bg-[#FFFDFB] text-xs sm:text-sm text-[#4C0519] focus:outline-none focus:border-[#9F1239]"
                     />
-                  </label>
+                  </div>
 
                   {/* Quick Date & Time Picker */}
                   <div className="p-2.5 rounded-xl bg-white border border-[#FECDD3] space-y-2">

@@ -56,6 +56,7 @@ import {
 } from '../context/LanguageContext';
 import { checkContentSafety } from '../data/initialData';
 import { auth } from '../firebase';
+import { extractGradientPair, renderMomentCardDataUrl } from '../utils/momentCardRenderer';
 import {
   isSystemNotificationPrefEnabled,
   sendSystemNotification,
@@ -5352,13 +5353,20 @@ export function DarshanSamvadView({
                         type="button"
                         onClick={() => {
                           const caption = getMomentCaption(m) || 'Original DarshanSamvad Moment';
+                          const imageUrl =
+                            m.mediaType === 'photo' && m.mediaUrl
+                              ? m.mediaUrl
+                              : renderMomentCardDataUrl({
+                                  title: caption.slice(0, 72),
+                                  caption,
+                                  authorName: m.authorName,
+                                  gradientColors: extractGradientPair(m.bgGradient),
+                                  badge: 'DARSHANDHANA MOMENT',
+                                });
                           onPostMomentToFeed({
                             title: caption.slice(0, 72),
                             caption,
-                            imageUrl:
-                              m.mediaType === 'photo' && m.mediaUrl
-                                ? m.mediaUrl
-                                : '/assets/darshandhana-logo-512.png?v=2',
+                            imageUrl,
                             language: lang === 'hi' ? 'Hindi' : 'English',
                           });
                         }}
@@ -5615,12 +5623,73 @@ export function DarshanSamvadView({
               />
             </div>
 
-            <p className="text-[11px] text-[#881337] font-semibold">
-              {t(
-                'फोटो वैकल्पिक है — आप बिना फोटो के सिर्फ टेक्स्ट वाला मोमेंट भी पोस्ट कर सकते हैं।',
-                'Photo is optional — you can also post a Text-only Moment without attaching any photo.'
-              )}
-            </p>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { label: 'Happy Birthday', text: 'Happy Birthday! May your day be filled with joy, health and blessings!', gIdx: 0 },
+                  { label: 'Happy Anniversary', text: 'Happy Anniversary! Wishing you a lifetime of love and togetherness!', gIdx: 1 },
+                  { label: 'Happy New Year', text: 'Happy New Year! Wishing peace, prosperity and success to everyone!', gIdx: 2 % MOMENT_GRADIENTS.length },
+                  { label: 'Happy Marriage', text: 'Happy Marriage! Congratulations on starting your beautiful new journey together!', gIdx: 3 % MOMENT_GRADIENTS.length },
+                ] as const
+              ).map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => {
+                    setMomentCaption(preset.text);
+                    setMomentGradientIdx(preset.gIdx);
+                    if (momentReject) setMomentReject(null);
+                  }}
+                  className="min-h-[30px] px-2.5 py-1 rounded-xl bg-[#FFF1F5] hover:bg-[#FFE4E8] border border-[#FDA4AF] text-[11px] font-extrabold text-[#881337] cursor-pointer"
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] text-[#881337] font-semibold">
+                {t(
+                  'गैलरी से फोटो लगाएं, बोलकर लिखें या सीधा टेक्स्ट मोमेंट डालें:',
+                  'Add a gallery photo, tap Speak, or post a styled text card:'
+                )}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  const SpeechRec =
+                    (window as unknown as { SpeechRecognition?: new () => { lang: string; interimResults: boolean; onresult: (ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void; onerror: () => void; start: () => void }; webkitSpeechRecognition?: new () => { lang: string; interimResults: boolean; onresult: (ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void; onerror: () => void; start: () => void } }).SpeechRecognition ||
+                    (window as unknown as { webkitSpeechRecognition?: new () => { lang: string; interimResults: boolean; onresult: (ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void; onerror: () => void; start: () => void } }).webkitSpeechRecognition;
+                  if (!SpeechRec) {
+                    onToast(t('इस ब्राउज़र में बोलकर लिखना उपलब्ध नहीं है।', 'Voice typing is not supported in this browser.'));
+                    return;
+                  }
+                  try {
+                    const rec = new SpeechRec();
+                    rec.lang = lang === 'hi' ? 'hi-IN' : 'en-IN';
+                    rec.interimResults = false;
+                    rec.onresult = (ev) => {
+                      const spoken = ev.results?.[0]?.[0]?.transcript || '';
+                      if (spoken) {
+                        setMomentCaption((prev) => (prev.trim() ? `${prev.trim()} ${spoken}` : spoken));
+                        onToast(t('आवाज़ से टेक्स्ट जुड़ गया!', 'Voice message added!'));
+                      }
+                    };
+                    rec.onerror = () => {
+                      onToast(t('माइक अनुमति दें और फिर बोलें।', 'Please allow mic access and try speaking again.'));
+                    };
+                    rec.start();
+                    onToast(t('अब बोलिए... सुन रहे हैं', 'Listening... speak your Moment message'));
+                  } catch {
+                    onToast(t('माइक शुरू नहीं हो पाया।', 'Could not start voice input.'));
+                  }
+                }}
+                className="min-h-[34px] px-2.5 py-1 rounded-xl bg-[#4C0519] hover:bg-[#881337] text-white text-[11px] font-extrabold flex items-center gap-1 shrink-0 cursor-pointer"
+              >
+                <Mic className="w-3.5 h-3.5" />
+                <span>{t('बोलकर लिखें', 'Speak')}</span>
+              </button>
+            </div>
 
             <textarea
               rows={3}
@@ -5630,8 +5699,8 @@ export function DarshanSamvadView({
                 if (momentReject) setMomentReject(null);
               }}
               placeholder={t(
-                'अपना ओरिजिनल सुविचार, अपडेट या फोटो कैप्शन लिखें...',
-                'Write your original quote, update, or photo caption...'
+                'अपना संदेश लिखें (Happy Birthday, Anniversary, New Year, Marriage)...',
+                'Write your wish or update (Happy Birthday, Anniversary, New Year, Marriage)...'
               )}
               className="w-full p-3 rounded-xl bg-[#FFF5F7] border border-[#FDA4AF] text-sm text-[#4C0519]"
             />
@@ -5660,17 +5729,51 @@ export function DarshanSamvadView({
               </div>
             )}
 
-            <button
-              type="submit"
-              disabled={momentSaving}
-              className="w-full h-12 rounded-xl bg-[#E11D48] hover:bg-[#BE123C] disabled:opacity-60 text-white font-display text-sm font-extrabold cursor-pointer"
-            >
-              {momentSaving
-                ? t('पोस्ट हो रहा है...', 'Posting Moment...')
-                : isAdminUser
-                  ? t('24-घंटे मोमेंट तुरंत पब्लिश करें', 'Publish 24-Hr Moment Now')
-                  : t('एडमिन अप्रूवल के लिए भेजें', 'Send Moment for Admin Approval')}
-            </button>
+            <div className="grid grid-cols-1 gap-2">
+              {onPostMomentToFeed && (
+                <button
+                  type="button"
+                  disabled={momentSaving}
+                  onClick={() => {
+                    const cleanCap = momentCaption.trim();
+                    if (!cleanCap && !momentPhotoUrl) {
+                      onToast(t('पहले फोटो चुनें या संदेश लिखें/बोलें।', 'Add an image or write/speak a message first.'));
+                      return;
+                    }
+                    const cardImg =
+                      momentPhotoUrl ||
+                      renderMomentCardDataUrl({
+                        title: (cleanCap || 'Original Moment').slice(0, 72),
+                        caption: cleanCap || 'Best Wishes from DarshanDhana',
+                        authorName: myName,
+                        gradientColors: extractGradientPair(MOMENT_GRADIENTS[momentGradientIdx].css),
+                        badge: 'DARSHANDHANA MOMENT',
+                      });
+                    onPostMomentToFeed({
+                      title: (cleanCap || 'Original Moment').slice(0, 72),
+                      caption: cleanCap || 'Original Moment',
+                      imageUrl: cardImg,
+                      language: lang === 'hi' ? 'Hindi' : 'English',
+                    });
+                    setMomentModalOpen(false);
+                  }}
+                  className="w-full h-11 rounded-xl bg-gradient-to-r from-[#E11D48] to-[#9333EA] hover:brightness-105 text-white font-display text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5 shadow cursor-pointer"
+                >
+                  <Upload className="w-4 h-4" />
+                  <span>{t('दर्शनधना में तुरंत अपलोड करें', 'Now Upload to DarshanDhana')}</span>
+                </button>
+              )}
+
+              <button
+                type="submit"
+                disabled={momentSaving}
+                className="w-full h-11 rounded-xl bg-[#4C0519] hover:bg-[#881337] disabled:opacity-60 text-white font-display text-xs sm:text-sm font-extrabold cursor-pointer"
+              >
+                {momentSaving
+                  ? t('पोस्ट हो रहा है...', 'Posting Moment...')
+                  : t('24-घंटे मोमेंट में पोस्ट करें', 'Post to 24-Hr Moments')}
+              </button>
+            </div>
           </form>
         </div>
       )}
