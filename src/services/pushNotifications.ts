@@ -3,7 +3,7 @@
 // Supports Master ON/OFF + Per-App ON/OFF toggles, In-App Rich Android-Style Banners,
 // Persistent Notification History Feed, Gentle Chime & OS System Notifications
 
-import darshanDualAppLogo from '../assets/images/darshan_dual_app_logo_1797351566415.jpg';
+const darshanDualAppLogo = '/assets/darshandhana-logo-512.png';
 import { AppSectionKey, NotificationHistoryItem, PerAppNotifPrefs } from '../types';
 
 export type SystemNotifPermission = 'granted' | 'denied' | 'default' | 'unsupported';

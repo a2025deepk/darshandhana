@@ -2,7 +2,7 @@
 // Supports OS Notifications across:
 // 1 · DarshanDhana | 2 · DarshanSamvad
 
-const DEFAULT_ICON = '/assets/aistudio/Screenshot_20261210_132047_f9f792fb.jpg';
+const DEFAULT_ICON = '/assets/darshandhana-logo-512.png';
 
 self.addEventListener('install', () => {
   self.skipWaiting();

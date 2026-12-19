@@ -1,6 +1,24 @@
 {
   "sessions": [
     {
+      "sessionId": "sess-mxudo3b9-fbt2t4",
+      "uid": "dd-pub-56931217",
+      "name": "Deepak gope",
+      "email": "user.07856931217@darshandhana.app",
+      "phone": "7856931217",
+      "role": "public",
+      "currentApp": "darshandhana",
+      "currentTab": "home",
+      "appsVisited": [
+        "darshandhana"
+      ],
+      "entryAtMs": 1797682453896,
+      "lastSeenAtMs": 1797682593863,
+      "loginDateTime": "17 Dec 2026, 09:29:27 am",
+      "acceptedRules": true,
+      "permissionsSummary": "Do: Original Videos, Safe Chat & Comments · Do Not: Copyright, Scam, Piracy or Abuse"
+    },
+    {
       "sessionId": "sess-mxt3b407-mpk83q",
       "uid": "dd-pub-56931217",
       "name": "Deepak gope",
@@ -442,6 +460,17 @@
     }
   ],
   "activities": [
+    {
+      "id": "act-1797682453896-7oay",
+      "app": "darshandhana",
+      "uid": "dd-pub-56931217",
+      "userName": "Deepak gope",
+      "userEmail": "user.07856931217@darshandhana.app",
+      "actionType": "entered_app",
+      "summary": "Opened 1 · DarshanDhana",
+      "createdAt": "19 Dec, 12:14:13 pm",
+      "createdAtMs": 1797682453896
+    },
     {
       "id": "act-1797604504888-rb20",
       "app": "darshandhana",

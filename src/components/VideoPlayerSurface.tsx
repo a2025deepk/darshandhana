@@ -720,13 +720,19 @@ export function VideoPlayerSurface({
         !video.thumbnail.includes('video_village_dance') &&
         !video.thumbnail.startsWith('blob:')
           ? video.thumbnail
-          : '/assets/aistudio/Screenshot_20261210_132047_f9f792fb.jpg';
+          : '/assets/darshandhana-logo-512.png';
 
       ms.metadata = new MediaMetadata({
         title: video.title,
         artist: video.channelName,
         album: 'DarshanDhana',
-        artwork: [{ src: artworkSrc, sizes: '512x512', type: 'image/jpeg' }],
+        artwork: [
+          {
+            src: artworkSrc,
+            sizes: '512x512',
+            type: artworkSrc.endsWith('.png') ? 'image/png' : 'image/jpeg',
+          },
+        ],
       });
       ms.playbackState = isPlaying ? 'playing' : 'paused';
     } catch {
@@ -909,57 +915,7 @@ export function VideoPlayerSurface({
           </div>
         )}
 
-        {/* UNSTOPPABLE 5-MINUTE SHORT VIDEO AD OVERLAY
-            - Main video keeps running behind it
-            - Main video sound is paused/muted automatically while Ad plays
-            - Cannot be skipped or closed (supports app & creator earning!) */}
-        {adPlaying && activeMidRollAd && (
-          <div
-            data-interactive="true"
-            className="absolute bottom-14 right-3 left-3 sm:left-auto sm:w-80 z-30 rounded-2xl overflow-hidden bg-[#260711]/95 border-2 border-[#FDA4AF] shadow-2xl"
-          >
-            <div className="relative h-28 sm:h-32 w-full overflow-hidden">
-              <img
-                src={activeMidRollAd.image}
-                alt={activeMidRollAd.brand}
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-cover animate-ken-burns"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-black/40" />
-
-              <div className="absolute top-2 left-2 right-2 flex items-center justify-between gap-2 text-[10px] font-extrabold">
-                <span className="px-2 py-0.5 rounded bg-[#E11D48] text-white">
-                  5-Min Short Video Ad · Non-Skippable
-                </span>
-                <span className="font-mono-num px-2 py-0.5 rounded bg-black/75 text-amber-200">
-                  {adRemainingSec}s
-                </span>
-              </div>
-
-              <div className="absolute bottom-2 left-2.5 right-2.5 text-white">
-                <div className="font-display text-sm font-extrabold leading-tight truncate">
-                  {activeMidRollAd.brand} ·{' '}
-                  {activeMidRollAd.offerTemplate.replace('{city}', midRollAdCity)}
-                </div>
-                <div className="text-[11px] text-rose-100 flex items-center gap-1.5 mt-0.5">
-                  <VolumeX className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                  <span className="truncate">
-                    Main video playing (sound paused for ad)
-                  </span>
-                </div>
-              </div>
-            </div>
-            {/* Unstoppable Ad Progress Bar */}
-            <div className="h-1 w-full bg-white/20">
-              <div
-                className="h-full bg-[#F43F5E] transition-all duration-1000 ease-linear"
-                style={{
-                  width: `${((MID_ROLL_DURATION_SEC - adRemainingSec + 1) / MID_ROLL_DURATION_SEC) * 100}%`,
-                }}
-              />
-            </div>
-          </div>
-        )}
+        {/* Video frame remains unobstructed — 5-minute ad renders directly below the player */}
 
         {/* Pull-only Pinch Zoom & Seek (-10s / +10s) toast for non-YouTube videos */}
         {!video.youtubeId && (seekToast || zoomToast) && (
@@ -1446,6 +1402,49 @@ export function VideoPlayerSurface({
         )}
         </div>
       </div>
+
+      {/* 5-Minute Ad Bar placed BELOW video frame so video is always visible above ads */}
+      {adPlaying && activeMidRollAd && !landscapeFullscreen && (
+        <div
+          data-interactive="true"
+          className="w-full overflow-hidden bg-[#260711] border-t-2 border-[#FDA4AF]"
+        >
+          <div className="flex items-center gap-3 px-3 py-2">
+            <img
+              src={activeMidRollAd.image}
+              alt={activeMidRollAd.brand}
+              referrerPolicy="no-referrer"
+              className="w-16 h-12 rounded-lg object-cover shrink-0 border border-white/20"
+            />
+            <div className="min-w-0 flex-1 text-white">
+              <div className="flex items-center justify-between gap-2 text-[10px] font-extrabold">
+                <span className="px-1.5 py-0.5 rounded bg-[#E11D48] text-white">
+                  Short Video Ad
+                </span>
+                <span className="font-mono-num px-1.5 py-0.5 rounded bg-black/75 text-amber-200">
+                  {adRemainingSec}s
+                </span>
+              </div>
+              <div className="font-display text-xs sm:text-sm font-extrabold leading-tight truncate mt-0.5">
+                {activeMidRollAd.brand} ·{' '}
+                {activeMidRollAd.offerTemplate.replace('{city}', midRollAdCity)}
+              </div>
+              <div className="text-[10px] text-rose-100 flex items-center gap-1 mt-0.5">
+                <VolumeX className="w-3 h-3 text-amber-300 shrink-0" />
+                <span className="truncate">Video visible above (sound paused for ad)</span>
+              </div>
+            </div>
+          </div>
+          <div className="h-1 w-full bg-white/20">
+            <div
+              className="h-full bg-[#F43F5E] transition-all duration-1000 ease-linear"
+              style={{
+                width: `${((MID_ROLL_DURATION_SEC - adRemainingSec + 1) / MID_ROLL_DURATION_SEC) * 100}%`,
+              }}
+            />
+          </div>
+        </div>
+      )}
 
       {/* Pull-to-Expand Drag Handle */}
       {allowDragResize && uiVisible && !landscapeFullscreen && (

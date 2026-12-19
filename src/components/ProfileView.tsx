@@ -497,23 +497,23 @@ export function ProfileView({
         </form>
       )}
 
-      {/* Private Channel Earning (Direct 1,000 Views ke baad — ONLY visible to Channel Creator & Owner!) */}
+      {/* Private Reward Points & Eligibility (ONLY visible to Channel Creator & Owner!) */}
       {canSeeChannelEarning && (
         <section className="rounded-3xl bg-[#FFF5F7]/95 border border-[#FECDD3] p-5 shadow-sm space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <div className="flex items-center gap-1.5 text-xs font-bold text-[#BE123C]">
                 <Lock className="w-3.5 h-3.5" />
-                <span>Private Channel Earning (Sirf Aapko aur Owner ko dikhega)</span>
+                <span>Private Reward Points (Only visible to you &amp; Owner)</span>
               </div>
               <h2 className="font-display text-lg font-extrabold text-[#4C0519] mt-0.5 flex items-center gap-1.5">
                 {monetization.isUnlocked ? (
                   <>
                     <IndianRupee className="w-4 h-4 text-emerald-700" />
-                    <span>Earning Chalu! ₹{monetization.estimatedRupees.toLocaleString('en-IN')}</span>
+                    <span>Est. Reward Points: {monetization.estimatedRupees.toLocaleString('en-IN')} pts</span>
                   </>
                 ) : (
-                  <span>Direct 1,000 Views ke baad Earning Start Hogi</span>
+                  <span>Complete Tasks to Earn Reward Points</span>
                 )}
               </h2>
             </div>
@@ -526,13 +526,13 @@ export function ProfileView({
               }`}
             >
               {monetization.isUnlocked ? <CheckCircle2 className="w-4 h-4" /> : <Lock className="w-3.5 h-3.5" />}
-              <span>{monetization.isUnlocked ? 'Earning Active' : 'Private · Below 1K Views'}</span>
+              <span>{monetization.isUnlocked ? 'Milestone Reached' : 'Private · In Progress'}</span>
             </span>
           </div>
 
           <div className="p-3.5 rounded-2xl bg-white border border-[#FECDD3] space-y-2">
             <div className="flex justify-between text-xs font-bold text-[#4C0519]">
-              <span>Direct Earning Target (1,000 Views)</span>
+              <span>Activity Milestone (1,000 Views)</span>
               <span className="font-mono-num text-[#BE123C]">
                 {formatCompactCount(totalViews)} / {MONETIZATION_RULES.minViews.toLocaleString()} views
               </span>
@@ -546,9 +546,7 @@ export function ProfileView({
               />
             </div>
             <p className="text-[11px] text-[#881337]">
-              {monetization.isUnlocked
-                ? 'Aapke channel ne 1,000+ views cross kar liye hain. Yeh earning amount bilkul private hai.'
-                : `Earning start hone ke liye ${(MONETIZATION_RULES.minViews - totalViews).toLocaleString()} aur views chahiye.`}
+              Users can earn reward points by completing tasks, rewards are not guaranteed. Any points shown are estimates only and have no fixed cash value.
             </p>
           </div>
         </section>

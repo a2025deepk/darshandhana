@@ -80,7 +80,7 @@ import {
   saveLocalSafetyVault,
   submitLocalSafetyReport,
 } from '../utils/samvadStaticFallback';
-import darshanDualAppLogo from '../assets/images/darshan_dual_app_logo_1797351566415.jpg';
+const darshanDualAppLogo = '/assets/darshandhana-logo-512.png';
 import { SamvadRoyalCardsGallery } from './SamvadRoyalCardsGallery';
 
 interface SamvadForwardPayload {
@@ -3092,12 +3092,12 @@ export function DarshanSamvadView({
       <section className="rounded-3xl bg-gradient-to-br from-[#23030D] via-[#4C0519] to-[#064E3B] border border-[#D4A13E]/40 p-4 sm:p-6 shadow-md space-y-4 text-white">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex items-start gap-3 max-w-2xl">
-            <div className="relative w-12 h-12 sm:w-14 sm:h-14 rounded-2xl ring-2 ring-[#F5D37A] shadow-md shrink-0 bg-[#140208]">
-              <div className="w-full h-full rounded-2xl overflow-hidden">
+            <div className="relative w-12 h-12 sm:w-14 sm:h-14 rounded-full ring-2 ring-[#F5D37A] shadow-md shrink-0 bg-[#071530]">
+              <div className="w-full h-full rounded-full overflow-hidden">
                 <img
                   src={darshanDualAppLogo}
                   alt="DarshanSamvad App Logo"
-                  className="w-full h-full object-cover scale-[1.06]"
+                  className="w-full h-full object-cover scale-[1.02]"
                 />
               </div>
               <span className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-emerald-600 text-white text-[10px] font-black flex items-center justify-center border-2 border-[#23030D] shadow-sm">
@@ -3157,7 +3157,7 @@ export function DarshanSamvadView({
                   <img
                     src={darshanDualAppLogo}
                     alt=""
-                    className="w-full h-full object-cover scale-[1.08]"
+                    className="w-full h-full object-cover scale-[1.02]"
                   />
                 </span>
                 <span>1 · DarshanDhana</span>
@@ -5439,12 +5439,12 @@ export function DarshanSamvadView({
       {/* Bottom Matching Dual-App Logo Bar (1 DarshanDhana & 2 DarshanSamvad) */}
       <section className="rounded-3xl bg-[#FFF5F7]/95 border border-[#FECDD3] px-4 py-3.5 shadow-sm flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="relative w-10 h-10 rounded-xl ring-2 ring-[#D4A13E] bg-[#1a0208] shrink-0">
-            <div className="w-full h-full rounded-xl overflow-hidden">
+          <div className="relative w-10 h-10 rounded-full ring-2 ring-[#D4A13E] bg-[#071530] shrink-0">
+            <div className="w-full h-full rounded-full overflow-hidden">
               <img
                 src={darshanDualAppLogo}
                 alt="DarshanDhana & DarshanSamvad 2-in-1 Logo"
-                className="w-full h-full object-cover scale-[1.06]"
+                className="w-full h-full object-cover scale-[1.02]"
               />
             </div>
             <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-emerald-700 text-white text-[9px] font-black flex items-center justify-center border border-white">

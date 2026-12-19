@@ -67,7 +67,7 @@ export function WatchView({
   const locationText = [video.city, video.state, video.country].filter(Boolean).join(', ');
 
   return (
-    <div className="w-full space-y-0 m-0 p-0">
+    <div className="w-full space-y-0 m-0 p-0 pb-28 sm:pb-24">
       {/* Back Button & 5-Min Ad Preview Row (hides cleanly on 1-tap!) */}
       <div
         aria-hidden={!uiVisible}
@@ -136,8 +136,8 @@ export function WatchView({
         <div className="w-full space-y-0 m-0 p-0">
           {/* STICKY FIXED YOUTUBE-STYLE PLAY MODE VIDEO + PULL-DOWN MINI FLOAT BAR */}
           <div
-            className={`sticky z-30 has-[[data-landscape-stage]]:z-[9998] w-full m-0 p-0 bg-black shadow-xl transition-[top] duration-200 ${
-              uiVisible ? 'top-[68px]' : 'top-0'
+            className={`sticky z-40 has-[[data-landscape-stage]]:z-[9998] w-full m-0 p-0 bg-black shadow-xl transition-[top] duration-200 ${
+              uiVisible ? 'top-[78px]' : 'top-0'
             }`}
           >
             <div

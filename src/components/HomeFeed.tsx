@@ -1117,7 +1117,7 @@ export function HomeFeed({
               </button>
             </div>
             <p className="text-xs text-[#881337]">
-              Har mahine 1 baar sabse zyada views wale top 3 creators ko giveaway inaam!
+              Active original creators ke liye community recognition — rewards are not guaranteed.
             </p>
             <div className="space-y-2">
               {top3Monthly.map((creator, idx) => (
@@ -1150,15 +1150,15 @@ export function HomeFeed({
 
           <div className="rounded-3xl bg-[#FFF5F7]/95 border border-[#FECDD3] p-4 shadow-sm space-y-2">
             <h3 className="font-display text-sm font-extrabold text-[#4C0519]">
-              Creator Earning Rule
+              Reward Points Guide
             </h3>
             <p className="text-xs text-[#7A1B35] leading-relaxed">
-              Direct 1,000 views ke baad channel earning start ho jaati hai:
+              Users can earn reward points by completing tasks, rewards are not guaranteed.
             </p>
             <div className="space-y-1 text-xs font-bold text-[#4C0519] font-mono-num pt-1">
-              <div>• Direct 1,000+ Views — Earning Start</div>
-              <div>• Private Earning — Sirf Creator &amp; Owner ko dikhegi</div>
-              <div>• Har Channel par Views, Likes &amp; Subscribers Live</div>
+              <div>• Original content &amp; genuine tasks earn points</div>
+              <div>• Rewards are optional &amp; not guaranteed income</div>
+              <div>• Live Views, Likes &amp; Subscribers on each channel</div>
             </div>
           </div>
         </aside>

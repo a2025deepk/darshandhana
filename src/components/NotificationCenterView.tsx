@@ -13,7 +13,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useAppLanguage } from '../context/LanguageContext';
-import darshanLogo from '../assets/images/darshan_dual_app_logo_1797351566415.jpg';
+const darshanLogo = '/assets/darshandhana-logo-512.png';
 import {
   AppSectionKey,
   NotificationHistoryItem,
@@ -302,7 +302,7 @@ export const NotificationCenterView: React.FC<NotificationCenterViewProps> = ({
                     <img
                       src={meta.logo}
                       alt={meta.nameEn}
-                      className="h-10 w-10 rounded-2xl object-cover ring-1 ring-white/20"
+                      className="h-10 w-10 rounded-full object-cover ring-1 ring-white/25"
                     />
                     <span
                       className={`absolute -bottom-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-gradient-to-br ${meta.iconBg} text-[9px] font-black text-white ring-2 ring-[#2C131D]`}

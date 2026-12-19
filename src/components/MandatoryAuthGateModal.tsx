@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import darshanDualAppLogo from '../assets/images/darshan_dual_app_logo_1797351566415.jpg';
+const darshanDualAppLogo = '/assets/darshandhana-logo-512.png';
 import { useAppLanguage } from '../context/LanguageContext';
 
 export interface CompletedAuthRecord {
@@ -457,7 +457,7 @@ export function MandatoryAuthGateModal({
                 <img
                   src={darshanDualAppLogo}
                   alt="DarshanDhana 2-in-1 Super App Logo"
-                  className="w-full h-full object-cover scale-[1.08]"
+                  className="w-full h-full object-cover scale-[1.02]"
                 />
               </div>
               <div className="min-w-0">

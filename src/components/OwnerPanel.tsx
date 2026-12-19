@@ -1089,12 +1089,12 @@ export function OwnerPanel({
                   <div className="rounded-xl bg-emerald-50 border border-emerald-200 py-1.5 px-1">
                     <div className="inline-flex items-center gap-0.5 text-[10px] font-bold text-emerald-800">
                       <IndianRupee className="w-3 h-3 text-emerald-700" />
-                      <span>Earning</span>
+                      <span>Est. Pts</span>
                     </div>
                     <div className="font-mono-num text-xs font-extrabold text-emerald-800">
                       {chEarning.isUnlocked
-                        ? `₹${chEarning.estimatedRupees.toLocaleString('en-IN')}`
-                        : '₹0'}
+                        ? `${chEarning.estimatedRupees.toLocaleString('en-IN')}`
+                        : '0'}
                     </div>
                   </div>
                 </div>
@@ -1111,10 +1111,10 @@ export function OwnerPanel({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="font-display text-lg font-extrabold text-[#4C0519]">
-                Monthly Giveaway Payout (1 Time / Month)
+                Monthly Community Recognition (Optional)
               </h2>
               <p className="text-xs sm:text-sm text-[#881337]">
-                Top 3 creators ranked by live views receive 1st (Gold Crown), 2nd (Silver Crown), and 3rd (Bronze Crown) monthly giveaway recognition.
+                Top 3 active original creators may receive optional community recognition badges (Gold, Silver, Bronze). Rewards are not guaranteed.
               </p>
             </div>
             <button

@@ -18,7 +18,7 @@ import {
   Sparkles,
   User,
 } from 'lucide-react';
-import darshanDualAppLogo from '../assets/images/darshan_dual_app_logo_1797351566415.jpg';
+const darshanDualAppLogo = '/assets/darshandhana-logo-512.png';
 import { useAppLanguage } from '../context/LanguageContext';
 import { SamvadSectionId, TabId } from '../types';
 
@@ -157,7 +157,7 @@ export function NavigationChrome({
                               <img
                                 src={darshanDualAppLogo}
                                 alt="App 1"
-                                className="w-full h-full object-cover scale-[1.08]"
+                                className="w-full h-full object-cover scale-[1.02]"
                               />
                             </span>
                           ) : (
@@ -213,7 +213,7 @@ export function NavigationChrome({
                               <img
                                 src={darshanDualAppLogo}
                                 alt=""
-                                className="w-full h-full object-cover scale-[1.08]"
+                                className="w-full h-full object-cover scale-[1.02]"
                               />
                             </span>
                           ) : (
@@ -290,7 +290,7 @@ export function NavigationChrome({
                             <img
                               src={darshanDualAppLogo}
                               alt=""
-                              className="w-full h-full object-cover scale-[1.08]"
+                              className="w-full h-full object-cover scale-[1.02]"
                             />
                           </span>
                         ) : (
@@ -350,7 +350,7 @@ export function NavigationChrome({
                             <img
                               src={darshanDualAppLogo}
                               alt=""
-                              className="w-full h-full object-cover scale-[1.08]"
+                              className="w-full h-full object-cover scale-[1.02]"
                             />
                           </span>
                         ) : (

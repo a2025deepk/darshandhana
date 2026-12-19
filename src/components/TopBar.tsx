@@ -1,6 +1,6 @@
 import { Bell, BookOpenCheck, Menu, MessageCircleHeart, PlaySquare, RefreshCw, Search, X } from 'lucide-react';
 import { useRef, useState } from 'react';
-import darshanDualAppLogo from '../assets/images/darshan_dual_app_logo_1797351566415.jpg';
+const darshanDualAppLogo = '/assets/darshandhana-logo-512.png';
 import { useAppLanguage } from '../context/LanguageContext';
 import { SystemNotifPermission } from '../services/pushNotifications';
 import { WeatherState } from '../types';
@@ -89,7 +89,7 @@ export function TopBar({
   return (
     <header
       aria-hidden={!uiVisible}
-      className={`fixed top-0 left-0 right-0 z-40 px-2.5 pt-2.5 sm:px-6 transition-all duration-200 ease-out ${
+      className={`fixed top-0 left-0 right-0 z-50 px-2.5 pt-2.5 sm:px-6 transition-all duration-200 ease-out ${
         uiVisible
           ? 'opacity-100 translate-y-0 pointer-events-auto'
           : 'opacity-0 -translate-y-full pointer-events-none'
@@ -116,7 +116,7 @@ export function TopBar({
                       ? 'DarshanSamvad Chat Logo'
                       : 'DarshanDhana Flagship 2-in-1 Logo'
                   }
-                  className="w-full h-full object-cover object-center scale-[1.08]"
+                  className="w-full h-full object-cover object-center scale-[1.02]"
                 />
               </span>
               <span

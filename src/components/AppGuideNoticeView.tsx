@@ -22,7 +22,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useAppLanguage } from '../context/LanguageContext';
-import darshanLogo from '../assets/images/darshan_dual_app_logo_1797351566415.jpg';
+const darshanLogo = '/assets/darshandhana-logo-512.png';
 import { TabId } from '../types';
 
 interface AppGuideNoticeViewProps {
@@ -321,7 +321,7 @@ export const AppGuideNoticeView: React.FC<AppGuideNoticeViewProps> = ({
                   <img
                     src={app.logo}
                     alt={app.titleEn}
-                    className="h-11 w-11 rounded-2xl object-cover ring-2 ring-amber-300/70 shrink-0"
+                    className="h-11 w-11 rounded-full object-cover ring-2 ring-amber-300/80 shrink-0"
                   />
                   <h3 className="font-display text-sm font-black leading-snug">
                     {t(app.titleHi, app.titleEn)}

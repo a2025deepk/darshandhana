@@ -754,9 +754,9 @@ export const LOCAL_ADS: LocalAd[] = [
 ];
 
 /**
- * Monetization rules requested by user:
- * - Direct 1,000 Views ke baad earning start!
- * - Earning sirf channel owner (apne account me) aur app Owner ko dikhegi.
+ * Reward points estimation rules (non-guaranteed):
+ * - Users can earn reward points by completing tasks; rewards are not guaranteed.
+ * - Milestone metrics are private to the channel account and app Owner.
  */
 export const MONETIZATION_RULES = {
   minViews: 1000,
