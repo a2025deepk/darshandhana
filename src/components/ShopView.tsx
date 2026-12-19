@@ -443,7 +443,7 @@ export function ShopView({
           </div>
         </div>
 
-        {/* Admin-ONLY Private Bar (Strictly visible ONLY when Admin dgope645@gmail.com is authenticated!) */}
+        {/* Admin-ONLY Private Bar (Strictly visible ONLY when Admin is authenticated!) */}
         {isOwnerAuthenticated && (
           <div className="rounded-xl bg-[#0F172A] border border-emerald-500/35 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2 text-xs text-emerald-300 font-semibold">

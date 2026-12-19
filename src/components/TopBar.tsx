@@ -1,6 +1,6 @@
 import { Bell, BookOpenCheck, Menu, MessageCircleHeart, PlaySquare, RefreshCw, Search, X } from 'lucide-react';
 import { useRef, useState } from 'react';
-const darshanDualAppLogo = '/assets/darshandhana-logo-512.png';
+const darshanDualAppLogo = '/assets/darshandhana-logo-512.png?v=2';
 import { useAppLanguage } from '../context/LanguageContext';
 import { SystemNotifPermission } from '../services/pushNotifications';
 import { WeatherState } from '../types';
@@ -106,9 +106,9 @@ export function TopBar({
             onClick={handleBrandClick}
             className="flex items-center gap-1.5 sm:gap-2 min-h-[38px] shrink-0 text-left focus-visible:outline-2 focus-visible:outline-[#BE123C] rounded-xl pr-0.5 cursor-pointer"
           >
-            {/* 100% Original 2-in-1 Super-App Logo with 1 / 2 Active App Badge */}
-            <span className="relative w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-[#1a0208] ring-2 ring-amber-400/90 shadow-sm shrink-0 flex items-center justify-center">
-              <span className="w-full h-full rounded-full overflow-hidden flex items-center justify-center">
+            {/* Crisp High-Contrast 2-in-1 Super-App Logo with 1 / 2 Active App Badge */}
+            <span className="relative w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white ring-2 ring-[#FF7A00]/65 shadow-md shrink-0 flex items-center justify-center p-[1px]">
+              <span className="w-full h-full rounded-[10px] overflow-hidden flex items-center justify-center bg-white">
                 <img
                   src={darshanDualAppLogo}
                   alt={
@@ -116,7 +116,7 @@ export function TopBar({
                       ? 'DarshanSamvad Chat Logo'
                       : 'DarshanDhana Flagship 2-in-1 Logo'
                   }
-                  className="w-full h-full object-cover object-center scale-[1.02]"
+                  className="w-full h-full object-contain"
                 />
               </span>
               <span

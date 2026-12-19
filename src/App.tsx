@@ -1,7 +1,7 @@
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { ArrowLeft, BellRing, Film, Lock, LogIn, Power, ShieldCheck, Sparkles, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-const darshanDualAppLogo = '/assets/darshandhana-logo-512.png';
+const darshanDualAppLogo = '/assets/darshandhana-logo-512.png?v=2';
 import { AppAccountSidebar } from './components/AppAccountSidebar';
 import { AppAdvantageHeader, AdvantageActionTarget } from './components/AppAdvantageHeader';
 import { AppGuideNoticeView } from './components/AppGuideNoticeView';
@@ -1827,9 +1827,69 @@ export default function App() {
     [videos]
   );
 
+  const shortVideos = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const isSafeShort = (v: VideoItem) =>
+      !hasYouTubeWatermark(v) &&
+      isAllowedStockOrUserVideo(v) &&
+      !hasCopyrightRisk([
+        v.title,
+        v.channelName,
+        v.handle,
+        v.caption,
+        v.category,
+        (v.hashtags ?? []).join(' '),
+        v.videoUrl,
+      ]);
+
+    const liveAndUserShorts = approvedVideos.filter(
+      (v) => v.format === 'short' && isSafeShort(v)
+    );
+    const seen = new Set(liveAndUserShorts.map((v) => v.id));
+    const stockExtras = FREE_STOCK_DEMO_SHORTS.filter(
+      (s) => !seen.has(s.id) && isSafeShort(s)
+    );
+    const combined =
+      liveAndUserShorts.length > 0
+        ? [...liveAndUserShorts, ...stockExtras]
+        : stockExtras;
+
+    return combined
+      .filter((v) => {
+        if (!q) return true;
+        return (
+          v.title.toLowerCase().includes(q) ||
+          v.handle.toLowerCase().includes(q) ||
+          v.caption.toLowerCase().includes(q)
+        );
+      })
+      .map((v) => {
+        const musicOverride = videoAudioOverrides[v.id];
+        return musicOverride
+          ? { ...v, audioUrl: musicOverride.audioUrl, customMusicTitle: musicOverride.trackTitle }
+          : v;
+      });
+  }, [approvedVideos, searchQuery, videoAudioOverrides]);
+
   const fullVideos = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return approvedVideos.filter((v) => {
+    // Merge approvedVideos with FREE_STOCK_DEMO_SHORTS (deduped) so Short Videos ALWAYS appear in both All and Short Video
+    const seenIds = new Set<string>();
+    const combinedCandidates: VideoItem[] = [];
+    for (const v of approvedVideos) {
+      if (!seenIds.has(v.id)) {
+        seenIds.add(v.id);
+        combinedCandidates.push(v);
+      }
+    }
+    for (const s of shortVideos) {
+      if (!seenIds.has(s.id)) {
+        seenIds.add(s.id);
+        combinedCandidates.push(s);
+      }
+    }
+
+    return combinedCandidates.filter((v) => {
       // Exclude deleted Documentary & Cricket items completely
       if (
         v.category === 'Documentary' ||
@@ -1893,51 +1953,7 @@ export default function App() {
         v.category.toLowerCase().includes(q)
       );
     });
-  }, [approvedVideos, selectedCategory, searchQuery, authUser]);
-
-  const shortVideos = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    const isSafeShort = (v: VideoItem) =>
-      !hasYouTubeWatermark(v) &&
-      isAllowedStockOrUserVideo(v) &&
-      !hasCopyrightRisk([
-        v.title,
-        v.channelName,
-        v.handle,
-        v.caption,
-        v.category,
-        (v.hashtags ?? []).join(' '),
-        v.videoUrl,
-      ]);
-
-    const liveAndUserShorts = approvedVideos.filter(
-      (v) => v.format === 'short' && isSafeShort(v)
-    );
-    const seen = new Set(liveAndUserShorts.map((v) => v.id));
-    const stockExtras = FREE_STOCK_DEMO_SHORTS.filter(
-      (s) => !seen.has(s.id) && isSafeShort(s)
-    );
-    const combined =
-      liveAndUserShorts.length > 0
-        ? [...liveAndUserShorts, ...stockExtras]
-        : stockExtras;
-
-    return combined
-      .filter((v) => {
-        if (!q) return true;
-        return (
-          v.title.toLowerCase().includes(q) ||
-          v.handle.toLowerCase().includes(q) ||
-          v.caption.toLowerCase().includes(q)
-        );
-      })
-      .map((v) => {
-        const musicOverride = videoAudioOverrides[v.id];
-        return musicOverride
-          ? { ...v, audioUrl: musicOverride.audioUrl, customMusicTitle: musicOverride.trackTitle }
-          : v;
-      });
-  }, [approvedVideos, searchQuery, videoAudioOverrides]);
+  }, [approvedVideos, shortVideos, selectedCategory, searchQuery, authUser]);
 
   const liveSearchResultsWithMusic = useMemo(
     () =>
@@ -2017,16 +2033,10 @@ export default function App() {
   }, [showToast]);
 
   const handleGateGoogleAuth = useCallback(
-    async (role: 'public' | 'owner'): Promise<{ ok: boolean; error?: string }> => {
+    async (): Promise<{ ok: boolean; error?: string }> => {
       try {
         const result = await signInWithGoogle();
         const email = result.user.email?.trim() || '';
-        if (role === 'owner' && email.toLowerCase() !== OWNER_EMAIL.toLowerCase()) {
-          const msg =
-            'Owner Login ke liye sirf registered Owner Gmail se sign in karein, ya Public tab chunein.';
-          showToast(msg);
-          return { ok: false, error: msg };
-        }
         if (email) {
           const record: CompletedAuthRecord = {
             uid: result.user.uid,
@@ -2048,9 +2058,7 @@ export default function App() {
           return {
             ok: false,
             error:
-              role === 'owner'
-                ? 'Shared link par Google popup domain verified nahi hai — niche Owner Gmail व PIN daal kar turant 1-click me login karein.'
-                : 'Shared link par Google popup domain verified nahi hai — niche apna Naam व Mobile/Gmail daal kar turant 1-click me App kholein!',
+              'Shared link par Google popup domain verified nahi hai — niche apna Naam व Mobile/Gmail daal kar turant 1-click me App kholein!',
           };
         }
         if (code === 'auth/popup-blocked') {
@@ -3364,11 +3372,11 @@ export default function App() {
             aria-hidden="true"
             className="animate-dd-splash-ring absolute w-36 h-36 rounded-full border-2 border-[#FB7185]/70 shadow-[0_0_50px_rgba(225,29,72,0.75)]"
           />
-          <div className="animate-dd-splash-logo relative w-28 h-28 sm:w-32 sm:h-32 rounded-full overflow-hidden bg-[#071530] ring-4 ring-amber-400/90 shadow-[0_0_45px_rgba(37,99,235,0.55)] flex items-center justify-center">
+          <div className="animate-dd-splash-logo relative w-28 h-28 sm:w-32 sm:h-32 rounded-3xl overflow-hidden bg-white ring-4 ring-white/90 shadow-[0_0_50px_rgba(255,122,0,0.65)] flex items-center justify-center p-1">
             <img
               src={darshanDualAppLogo}
               alt="DarshanDhana & DarshanSamvad 2-in-1 Logo"
-              className="w-full h-full object-cover object-center scale-[1.02]"
+              className="w-full h-full object-contain object-center"
             />
           </div>
           <div className="animate-dd-splash-name text-center space-y-1.5">
@@ -3397,12 +3405,12 @@ export default function App() {
               type="button"
               onClick={handleMaintenanceLogoTap}
               aria-label="DarshanDhana"
-              className="w-16 h-16 rounded-full overflow-hidden bg-[#071530] ring-4 ring-amber-400/70 shadow-md flex items-center justify-center cursor-pointer"
+              className="w-16 h-16 rounded-2xl overflow-hidden bg-white ring-4 ring-white/90 shadow-md flex items-center justify-center cursor-pointer p-0.5"
             >
               <img
                 src={darshanDualAppLogo}
                 alt="DarshanDhana & DarshanSamvad 2-in-1 Logo"
-                className="w-full h-full object-cover object-center scale-[1.02]"
+                className="w-full h-full object-contain object-center"
               />
             </button>
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-red-100 text-red-800 text-xs font-extrabold">
@@ -4152,11 +4160,9 @@ export default function App() {
         onToast={showToast}
       />
 
-      {/* One-Time Mandatory Login & Sign Up Gate (Public + Owner; never re-prompts once completed) */}
+      {/* One-Time Public Sign In & Sign Up Gate (Owner stays strictly inside hidden Owner Panel) */}
       <MandatoryAuthGateModal
         open={isMandatoryAuthGateOpen}
-        ownerEmail={OWNER_EMAIL}
-        ownerLockPin={ownerLockPin}
         onGoogleAuth={handleGateGoogleAuth}
         onCompleteSignup={handleCompleteGateSignup}
         onToast={showToast}

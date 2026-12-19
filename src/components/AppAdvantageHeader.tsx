@@ -19,6 +19,7 @@ import bannerLiveNews from '../assets/images/banner_live_news_1797683415729.jpg'
 import { useAppLanguage } from '../context/LanguageContext';
 import { KidsSubSection } from './KidsZoneView';
 
+const HERO_DARSHAN_3D_BANNER = '/assets/aistudio/IMG-20261219-WA9423_29a1a26d.jpg';
 const SAFE_KIDS_3D_BANNER = '/assets/aistudio/IMG-20261219-WA3512_06d4a1cc.jpg';
 
 export type AdvantageActionTarget =
@@ -32,7 +33,7 @@ export type AdvantageActionTarget =
 interface AdvantageSlide {
   id: string;
   imageUrl: string;
-  objectPositionClass: string;
+  fitClass: 'object-cover object-center' | 'object-contain object-center';
   bgFallbackClass: string;
   headline: { hi: string; en: string };
   ctaLabel: { hi: string; en: string };
@@ -41,21 +42,21 @@ interface AdvantageSlide {
 
 const ADVANTAGE_SLIDES: AdvantageSlide[] = [
   {
-    id: 'darshan-samvad',
-    imageUrl: bannerDarshanSamvad,
-    objectPositionClass: 'object-[50%_62%]',
-    bgFallbackClass: 'from-[#065F46] via-[#059669] to-[#0D9488]',
+    id: 'darshandhana-hero',
+    imageUrl: HERO_DARSHAN_3D_BANNER,
+    fitClass: 'object-cover object-center',
+    bgFallbackClass: 'from-[#FF7A00] via-[#E11D48] to-[#7C3AED]',
     headline: {
-      hi: '2 · DarshanSamvad: सुरक्षित चैट, वीडियो कॉल और 60 रॉयल कार्ड्स',
-      en: '2 · DarshanSamvad: Safe Chats, Video Calls & 60 Royal Cards',
+      hi: 'DarshanDhana — सब कुछ एक ऐप में: किड्स, शॉर्ट्स, संवाद और वीडियो',
+      en: 'DarshanDhana — All in One App: Kids, Shorts, Samvad & Create Video',
     },
-    ctaLabel: { hi: '2 · संवाद खोलें', en: 'Open Samvad' },
+    ctaLabel: { hi: 'संवाद खोलें', en: 'Explore DarshanDhana' },
     action: { type: 'tab', tab: 'samvad' },
   },
   {
     id: 'kids-cartoon-lock',
     imageUrl: SAFE_KIDS_3D_BANNER,
-    objectPositionClass: 'object-center',
+    fitClass: 'object-contain object-center',
     bgFallbackClass: 'from-[#FB923C] via-[#F472B6] to-[#EC4899]',
     headline: {
       hi: 'बच्चों का सुरक्षित Kids Zone (4–12 साल) — उम्र लॉक के साथ',
@@ -65,10 +66,22 @@ const ADVANTAGE_SLIDES: AdvantageSlide[] = [
     action: { type: 'kids', sub: 'cartoon' },
   },
   {
+    id: 'darshan-samvad',
+    imageUrl: bannerDarshanSamvad,
+    fitClass: 'object-contain object-center',
+    bgFallbackClass: 'from-[#FF7A00] via-[#D946EF] to-[#6D28D9]',
+    headline: {
+      hi: '2 · DarshanSamvad: सुरक्षित चैट, वीडियो कॉल और 60 रॉयल कार्ड्स',
+      en: '2 · DarshanSamvad: Safe Chats, Video Calls & 60 Royal Cards',
+    },
+    ctaLabel: { hi: '2 · संवाद खोलें', en: 'Open Samvad' },
+    action: { type: 'tab', tab: 'samvad' },
+  },
+  {
     id: 'live-news',
     imageUrl: bannerLiveNews,
-    objectPositionClass: 'object-[50%_68%]',
-    bgFallbackClass: 'from-[#2DD4BF] via-[#38BDF8] to-[#0284C7]',
+    fitClass: 'object-contain object-center',
+    bgFallbackClass: 'from-[#0EA5E9] via-[#6366F1] to-[#9333EA]',
     headline: {
       hi: 'हर 3 मिनट में अपडेट होने वाली Live News 24x7',
       en: 'Live News 24x7 — Updated Every 3 Minutes',
@@ -79,8 +92,8 @@ const ADVANTAGE_SLIDES: AdvantageSlide[] = [
   {
     id: 'jharkhand-shops',
     imageUrl: bannerJharkhandShops,
-    objectPositionClass: 'object-[50%_68%]',
-    bgFallbackClass: 'from-[#EC4899] via-[#D946EF] to-[#9333EA]',
+    fitClass: 'object-contain object-center',
+    bgFallbackClass: 'from-[#EC4899] via-[#D946EF] to-[#7C3AED]',
     headline: {
       hi: 'झारखंड लोकल दुकान विज्ञापन — ₹300/महीना, 100% प्राइवेट नंबर',
       en: 'Jharkhand Local Shops — ₹300/mo, 100% Private Number',
@@ -91,8 +104,8 @@ const ADVANTAGE_SLIDES: AdvantageSlide[] = [
   {
     id: 'entertainment-hub',
     imageUrl: bannerEntertainmentHub,
-    objectPositionClass: 'object-[50%_68%]',
-    bgFallbackClass: 'from-[#F59E0B] via-[#FB923C] to-[#F43F5E]',
+    fitClass: 'object-contain object-center',
+    bgFallbackClass: 'from-[#FF7A00] via-[#F43F5E] to-[#7C3AED]',
     headline: {
       hi: 'फ्री गीत, शॉर्ट्स, HD वॉलपेपर और लाइव मौसम',
       en: 'Songs & Shorts — Free Music, Wallpapers & Weather',
@@ -117,7 +130,7 @@ const MARQUEE_FEATURES: MarqueeFeatureItem[] = [
       hi: '2 · दर्शनसंवाद (कॉन्टैक्ट सेव, वीडियो/फ़ोटो चैट व 60 कार्ड्स)',
       en: '2 · DarshanSamvad (Saved Contacts, Video Chats & 60 Cards)',
     },
-    colorClass: 'bg-emerald-700 text-white',
+    colorClass: 'bg-white/95 text-[#6D28D9] ring-1 ring-white/80',
     icon: MessageCircleHeart,
     action: { type: 'tab', tab: 'samvad' },
   },
@@ -127,7 +140,7 @@ const MARQUEE_FEATURES: MarqueeFeatureItem[] = [
       hi: 'किड्स कार्टून (चिंटू, गोलू, चुटकी · 2 मिनट + हिंदी सीख)',
       en: 'Kids Cartoon (Chintu, Golu & Chutki · 2 Min + Hindi Moral)',
     },
-    colorClass: 'bg-[#FF6B35] text-white',
+    colorClass: 'bg-white/95 text-[#EA580C] ring-1 ring-white/80',
     icon: Tv,
     action: { type: 'kids', sub: 'cartoon' },
   },
@@ -137,7 +150,7 @@ const MARQUEE_FEATURES: MarqueeFeatureItem[] = [
       hi: 'किड्स सेफ लॉक (1–12 साल उम्र लॉक · सुरक्षित)',
       en: 'Kids Safe Lock (Ages 1–12 Protected Zone)',
     },
-    colorClass: 'bg-[#EC4899] text-white',
+    colorClass: 'bg-white/95 text-[#DB2777] ring-1 ring-white/80',
     icon: ShieldCheck,
     action: { type: 'kids', sub: 'cartoon' },
   },
@@ -147,7 +160,7 @@ const MARQUEE_FEATURES: MarqueeFeatureItem[] = [
       hi: '50 बोलने वाले किड्स पाठ (सही / गलत आवाज़)',
       en: '50 Speaking Kids Learning Lessons (Voice Feedback)',
     },
-    colorClass: 'bg-[#0EA5E9] text-white',
+    colorClass: 'bg-white/95 text-[#0284C7] ring-1 ring-white/80',
     icon: BookOpen,
     action: { type: 'kids', sub: 'learning' },
   },
@@ -157,7 +170,7 @@ const MARQUEE_FEATURES: MarqueeFeatureItem[] = [
       hi: 'ऑटो-अपडेट लाइव न्यूज़ (झारखंड, देश-दुनिया · जीरो कॉपीराइट)',
       en: 'Auto-Update Live News (Jharkhand, India & World · Zero Copyright)',
     },
-    colorClass: 'bg-[#10B981] text-white',
+    colorClass: 'bg-white/95 text-[#059669] ring-1 ring-white/80',
     icon: Newspaper,
     action: { type: 'tab', tab: 'news' },
   },
@@ -167,7 +180,7 @@ const MARQUEE_FEATURES: MarqueeFeatureItem[] = [
       hi: 'झारखंड दुकान विज्ञापन (₹300/महीना · प्राइवेट नंबर)',
       en: 'Jharkhand Shop Ads (₹300/Month · Private Number)',
     },
-    colorClass: 'bg-[#E11D48] text-white',
+    colorClass: 'bg-white/95 text-[#BE123C] ring-1 ring-white/80',
     icon: ShoppingBag,
     action: { type: 'tab', tab: 'shop' },
   },
@@ -177,7 +190,7 @@ const MARQUEE_FEATURES: MarqueeFeatureItem[] = [
       hi: 'फ्री गीत, शॉर्ट्स और HD वॉलपेपर (जीरो कॉपीराइट)',
       en: 'Free Songs, Shorts & HD Wallpapers (Zero Copyright)',
     },
-    colorClass: 'bg-[#D97706] text-white',
+    colorClass: 'bg-white/95 text-[#9333EA] ring-1 ring-white/80',
     icon: ImageIcon,
     action: { type: 'tab', tab: 'wallpapers' },
   },
@@ -206,7 +219,7 @@ export function AppAdvantageHeader({
     }
     const timer = window.setInterval(() => {
       setActiveIndex((prev) => (prev + 1) % ADVANTAGE_SLIDES.length);
-    }, 4500);
+    }, 5000);
     return () => window.clearInterval(timer);
   }, [paused]);
 
@@ -224,10 +237,10 @@ export function AppAdvantageHeader({
           : 'opacity-0 -translate-y-2 pointer-events-none h-0 py-0 overflow-hidden'
       }`}
     >
-      <div className="w-full rounded-2xl sm:rounded-3xl overflow-hidden shadow-[0_14px_32px_-12px_rgba(76,5,25,0.45)] ring-1 ring-white/50 bg-[#1f0a14]">
-        {/* Full-Width 3D Picture Banner Stage (Wide 2:1 / 21:9 aspect) */}
+      <div className="w-full rounded-2xl sm:rounded-3xl overflow-hidden shadow-[0_14px_32px_-12px_rgba(124,58,237,0.45)] ring-1 ring-white/60 bg-gradient-to-r from-[#FF7A00] via-[#E11D48] to-[#7C3AED]">
+        {/* Exact 3:1 Ultra-Wide 3D Banner Stage matching the user's flagship banner */}
         <div
-          className={`relative w-full aspect-[16/8.2] sm:aspect-[2.15/1] lg:aspect-[2.32/1] max-h-[420px] overflow-hidden bg-gradient-to-r ${current.bgFallbackClass}`}
+          className={`relative w-full aspect-[3/1] max-h-[340px] overflow-hidden bg-gradient-to-r ${current.bgFallbackClass}`}
         >
           {ADVANTAGE_SLIDES.map((slide, idx) => {
             const isActive = idx === activeIndex;
@@ -242,7 +255,7 @@ export function AppAdvantageHeader({
                 className={`absolute inset-0 w-full h-full block cursor-pointer focus-visible:outline-2 focus-visible:outline-yellow-300 transition-all duration-500 ease-out ${
                   isActive
                     ? 'opacity-100 scale-100 z-10 pointer-events-auto'
-                    : 'opacity-0 scale-[1.02] z-0 pointer-events-none'
+                    : 'opacity-0 scale-[1.015] z-0 pointer-events-none'
                 }`}
               >
                 <img
@@ -250,19 +263,19 @@ export function AppAdvantageHeader({
                   alt={slide.headline[lang]}
                   referrerPolicy="no-referrer"
                   loading={idx <= 1 ? 'eager' : 'lazy'}
-                  className={`w-full h-full object-cover ${slide.objectPositionClass} select-none`}
+                  className={`w-full h-full ${slide.fitClass} select-none`}
                   draggable={false}
                 />
                 {/* Subtle top glossy 3D highlight lip */}
                 <span
                   aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-0 top-0 h-1/5 bg-gradient-to-b from-white/20 to-transparent"
+                  className="pointer-events-none absolute inset-x-0 top-0 h-1/6 bg-gradient-to-b from-white/15 to-transparent"
                 />
               </button>
             );
           })}
 
-          {/* Compact Corner Controls (never covering the 3D text or CTA button) */}
+          {/* Compact Corner Controls (never covering the 3D text or bottom pills) */}
           <button
             type="button"
             onClick={(e) => {
@@ -272,9 +285,9 @@ export function AppAdvantageHeader({
               );
             }}
             aria-label="Previous slide"
-            className="absolute left-1.5 sm:left-3 top-1/2 -translate-y-1/2 z-20 w-7 h-7 sm:w-9 sm:h-9 rounded-full bg-black/20 hover:bg-black/40 backdrop-blur-sm border border-white/35 text-white flex items-center justify-center shadow-md cursor-pointer transition-transform active:scale-95"
+            className="absolute left-1 sm:left-2.5 top-1/2 -translate-y-1/2 z-20 w-6 h-6 sm:w-8 sm:h-8 rounded-full bg-black/25 hover:bg-black/45 backdrop-blur-sm border border-white/40 text-white flex items-center justify-center shadow-md cursor-pointer transition-transform active:scale-95"
           >
-            <ChevronLeft className="w-4 h-4 sm:w-5 sm:h-5" />
+            <ChevronLeft className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
           </button>
 
           <button
@@ -284,9 +297,9 @@ export function AppAdvantageHeader({
               setActiveIndex((prev) => (prev + 1) % ADVANTAGE_SLIDES.length);
             }}
             aria-label="Next slide"
-            className="absolute right-1.5 sm:right-3 top-1/2 -translate-y-1/2 z-20 w-7 h-7 sm:w-9 sm:h-9 rounded-full bg-black/20 hover:bg-black/40 backdrop-blur-sm border border-white/35 text-white flex items-center justify-center shadow-md cursor-pointer transition-transform active:scale-95"
+            className="absolute right-1 sm:right-2.5 top-1/2 -translate-y-1/2 z-20 w-6 h-6 sm:w-8 sm:h-8 rounded-full bg-black/25 hover:bg-black/45 backdrop-blur-sm border border-white/40 text-white flex items-center justify-center shadow-md cursor-pointer transition-transform active:scale-95"
           >
-            <ChevronRight className="w-4 h-4 sm:w-5 sm:h-5" />
+            <ChevronRight className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
           </button>
 
           <button
@@ -296,31 +309,31 @@ export function AppAdvantageHeader({
               setPaused((p) => !p);
             }}
             aria-label={paused ? 'Resume auto-sliding' : 'Pause auto-sliding'}
-            className="absolute top-2 right-2 sm:top-3 sm:right-3 z-20 w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-black/20 hover:bg-black/40 backdrop-blur-sm border border-white/35 text-white flex items-center justify-center shadow-md cursor-pointer transition-transform active:scale-95"
+            className="absolute top-1.5 right-1.5 sm:top-2.5 sm:right-2.5 z-20 w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-black/25 hover:bg-black/45 backdrop-blur-sm border border-white/40 text-white flex items-center justify-center shadow-md cursor-pointer transition-transform active:scale-95"
           >
             {paused ? (
-              <Play className="w-3 h-3 sm:w-3.5 sm:h-3.5 fill-current" />
+              <Play className="w-3 h-3 fill-current" />
             ) : (
-              <Pause className="w-3 h-3 sm:w-3.5 sm:h-3.5 fill-current" />
+              <Pause className="w-3 h-3 fill-current" />
             )}
           </button>
         </div>
 
-        {/* Dedicated Slim Slide Indicator Bar + Scrolling Feature Strip */}
+        {/* Dedicated Slim Slide Indicator Bar + Glossy Pill Feature Strip */}
         <div
-          className={`bg-gradient-to-r ${current.bgFallbackClass} border-t border-white/30`}
+          className={`bg-gradient-to-r ${current.bgFallbackClass} border-t border-white/35`}
         >
-          <div className="flex items-center justify-center gap-1.5 pt-2 pb-1">
+          <div className="flex items-center justify-center gap-1.5 pt-1.5 pb-1">
             {ADVANTAGE_SLIDES.map((s, idx) => (
               <button
                 key={s.id}
                 type="button"
                 onClick={() => setActiveIndex(idx)}
                 aria-label={`Slide ${idx + 1}: ${s.ctaLabel[lang]}`}
-                className={`h-1.5 sm:h-2 rounded-full transition-all cursor-pointer ${
+                className={`h-1.5 rounded-full transition-all cursor-pointer ${
                   idx === activeIndex
-                    ? 'w-7 bg-yellow-300 shadow-[0_0_8px_rgba(253,224,71,0.9)]'
-                    : 'w-2 bg-white/55 hover:bg-white/85'
+                    ? 'w-7 bg-yellow-300 shadow-[0_0_8px_rgba(253,224,71,0.95)]'
+                    : 'w-2 bg-white/60 hover:bg-white/90'
                 }`}
               />
             ))}
@@ -328,7 +341,7 @@ export function AppAdvantageHeader({
 
           <div className="py-1.5 overflow-hidden dd-marquee-wrap">
             <div
-              className={`animate-dd-marquee flex items-center gap-2.5 ${
+              className={`animate-dd-marquee flex items-center gap-2 ${
                 paused ? 'animate-dd-marquee-paused' : ''
               }`}
             >
@@ -339,7 +352,7 @@ export function AppAdvantageHeader({
                     key={`${feat.id}-${idx}`}
                     type="button"
                     onClick={() => onTriggerAction(feat.action)}
-                    className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-sm whitespace-nowrap shrink-0 cursor-pointer hover:brightness-110 transition-transform active:scale-95 ${feat.colorClass}`}
+                    className={`px-3 py-1 rounded-full text-[11px] font-extrabold flex items-center gap-1.5 shadow-sm whitespace-nowrap shrink-0 cursor-pointer hover:brightness-95 transition-transform active:scale-95 ${feat.colorClass}`}
                   >
                     <Icon className="w-3.5 h-3.5 shrink-0" />
                     <span>{feat.label[lang]}</span>

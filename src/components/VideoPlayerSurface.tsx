@@ -719,7 +719,7 @@ export function VideoPlayerSurface({
         !video.thumbnail.includes('video_village_dance') &&
         !video.thumbnail.startsWith('blob:')
           ? video.thumbnail
-          : '/assets/darshandhana-logo-512.png';
+          : '/assets/darshandhana-logo-512.png?v=2';
 
       ms.metadata = new MediaMetadata({
         title: video.title,

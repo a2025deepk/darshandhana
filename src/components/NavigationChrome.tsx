@@ -18,7 +18,7 @@ import {
   Sparkles,
   User,
 } from 'lucide-react';
-const darshanDualAppLogo = '/assets/darshandhana-logo-512.png';
+const darshanDualAppLogo = '/assets/darshandhana-logo-512.png?v=2';
 import { useAppLanguage } from '../context/LanguageContext';
 import { SamvadSectionId, TabId } from '../types';
 
@@ -286,11 +286,11 @@ export function NavigationChrome({
                         }`}
                       >
                         {item.id === 'home' ? (
-                          <span className="w-5 h-5 rounded-full overflow-hidden ring-1 ring-amber-300 bg-[#1a0208] shrink-0">
+                          <span className="w-5 h-5 rounded-md overflow-hidden ring-1 ring-[#FF7A00]/60 bg-white shrink-0">
                             <img
                               src={darshanDualAppLogo}
                               alt=""
-                              className="w-full h-full object-cover scale-[1.02]"
+                              className="w-full h-full object-contain"
                             />
                           </span>
                         ) : (

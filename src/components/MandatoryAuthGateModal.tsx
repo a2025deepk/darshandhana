@@ -2,19 +2,15 @@ import {
   AlertCircle,
   CheckCircle2,
   Clock,
-  Crown,
-  Lock,
   LogIn,
-  ShieldCheck,
   Sparkles,
   UserCheck,
   UserPlus,
-  Users,
   XCircle,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-const darshanDualAppLogo = '/assets/darshandhana-logo-512.png';
+const darshanDualAppLogo = '/assets/darshandhana-logo-512.png?v=2';
 import { useAppLanguage } from '../context/LanguageContext';
 
 export interface CompletedAuthRecord {
@@ -61,7 +57,7 @@ function loadKnownMemberHint(): KnownMemberHint | null {
     const raw = window.localStorage.getItem(KNOWN_MEMBER_HINT_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as KnownMemberHint;
-    if (parsed && parsed.uid && parsed.email && parsed.name) {
+    if (parsed && parsed.uid && parsed.email && parsed.name && parsed.role !== 'owner') {
       return parsed;
     }
   } catch {
@@ -72,40 +68,30 @@ function loadKnownMemberHint(): KnownMemberHint | null {
 
 interface MandatoryAuthGateModalProps {
   open: boolean;
-  ownerEmail: string;
-  ownerLockPin: string;
-  onGoogleAuth: (role: 'public' | 'owner') => Promise<{ ok: boolean; error?: string }>;
+  onGoogleAuth: () => Promise<{ ok: boolean; error?: string }>;
   onCompleteSignup: (record: CompletedAuthRecord) => void | Promise<void>;
   onToast: (msg: string) => void;
 }
 
 export function MandatoryAuthGateModal({
   open,
-  ownerEmail,
-  ownerLockPin,
   onGoogleAuth,
   onCompleteSignup,
   onToast,
 }: MandatoryAuthGateModalProps) {
   const { lang, setLang, t } = useAppLanguage();
   const [knownHint, setKnownHint] = useState<KnownMemberHint | null>(() => loadKnownMemberHint());
-  const [roleTab, setRoleTab] = useState<'public' | 'owner'>('public');
   const [authAction, setAuthAction] = useState<'signin' | 'signup'>(() =>
     loadKnownMemberHint() ? 'signin' : 'signup'
   );
 
-  // Public Sign-Up / Direct Sign-In fields
+  // Public Sign-Up / Direct Sign-In fields ONLY
   const [fullName, setFullName] = useState('');
   const [contactInput, setContactInput] = useState('');
   const [matchedServerInfo, setMatchedServerInfo] = useState<{
     exists: boolean;
     maskedName?: string;
-    role?: 'public' | 'owner';
   } | null>(null);
-
-  // Owner verification fields
-  const [ownerEmailInput, setOwnerEmailInput] = useState('');
-  const [ownerPinInput, setOwnerPinInput] = useState('');
 
   const [busyGoogle, setBusyGoogle] = useState(false);
   const [busySubmit, setBusySubmit] = useState(false);
@@ -113,8 +99,6 @@ export function MandatoryAuthGateModal({
 
   const nameInputRef = useRef<HTMLInputElement | null>(null);
   const contactInputRef = useRef<HTMLInputElement | null>(null);
-  const ownerEmailRef = useRef<HTMLInputElement | null>(null);
-  const ownerPinRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (open) {
@@ -126,9 +110,9 @@ export function MandatoryAuthGateModal({
     }
   }, [open]);
 
-  // Smart lookup when typing email/phone: automatically detects already-signed-up members
+  // Smart lookup when typing email/phone: automatically detects already-signed-up public members
   useEffect(() => {
-    if (!open || roleTab !== 'public') return;
+    if (!open) return;
     const clean = contactInput.trim();
     const digits = clean.replace(/\D/g, '');
     const looksComplete =
@@ -152,18 +136,12 @@ export function MandatoryAuthGateModal({
           maskedName?: string;
           role?: 'public' | 'owner';
         };
-        if (active && data.exists) {
+        if (active && data.exists && data.role !== 'owner') {
           setMatchedServerInfo({
             exists: true,
             maskedName: data.maskedName,
-            role: data.role,
           });
-          if (data.role === 'owner') {
-            setRoleTab('owner');
-            setOwnerEmailInput(clean.toLowerCase());
-          } else {
-            setAuthAction('signin');
-          }
+          setAuthAction('signin');
         } else if (active) {
           setMatchedServerInfo({ exists: false });
         }
@@ -176,7 +154,7 @@ export function MandatoryAuthGateModal({
       active = false;
       window.clearTimeout(timer);
     };
-  }, [contactInput, open, roleTab]);
+  }, [contactInput, open]);
 
   if (!open || typeof document === 'undefined') return null;
 
@@ -184,7 +162,7 @@ export function MandatoryAuthGateModal({
     setErrorMsg(null);
     setBusyGoogle(true);
     try {
-      const res = await onGoogleAuth(roleTab);
+      const res = await onGoogleAuth();
       if (!res.ok) {
         setErrorMsg(
           res.error ||
@@ -194,11 +172,7 @@ export function MandatoryAuthGateModal({
             )
         );
         window.setTimeout(() => {
-          if (roleTab === 'owner') {
-            ownerEmailRef.current?.focus();
-          } else {
-            contactInputRef.current?.focus();
-          }
+          contactInputRef.current?.focus();
         }, 120);
       }
     } finally {
@@ -209,12 +183,6 @@ export function MandatoryAuthGateModal({
   const handleOneTapReturningSignIn = async () => {
     if (!knownHint || busySubmit) return;
     setErrorMsg(null);
-    if (knownHint.role === 'owner' || knownHint.email.toLowerCase() === ownerEmail.toLowerCase()) {
-      setRoleTab('owner');
-      setOwnerEmailInput(knownHint.email);
-      window.setTimeout(() => ownerPinRef.current?.focus(), 100);
-      return;
-    }
 
     setBusySubmit(true);
     try {
@@ -294,22 +262,9 @@ export function MandatoryAuthGateModal({
       return;
     }
 
-    if (isEmail && trimmedContact.toLowerCase() === ownerEmail.toLowerCase()) {
-      setErrorMsg(
-        t(
-          'यह ऑनर Gmail है — नीचे अपना Owner PIN डालकर "ऑनर वेरीफाई करें" दबाएं।',
-          'This is the Owner Gmail — enter your Owner PIN below and tap "Verify Owner".'
-        )
-      );
-      setRoleTab('owner');
-      setOwnerEmailInput(trimmedContact);
-      window.setTimeout(() => ownerPinRef.current?.focus(), 100);
-      return;
-    }
-
     setBusySubmit(true);
     try {
-      // 1. Always try Direct Sign In first if user already signed up earlier!
+      // 1. Always try Direct Sign In first if user already signed up earlier
       const directRes = await fetch('/api/accounts/direct-signin', {
         method: 'POST',
         credentials: 'include',
@@ -331,11 +286,11 @@ export function MandatoryAuthGateModal({
           return;
         }
       } else if (directRes.status === 403) {
-        const errData = (await directRes.json().catch(() => ({}))) as { error?: string };
-        setRoleTab('owner');
-        setOwnerEmailInput(trimmedContact.toLowerCase());
         setErrorMsg(
-          errData.error || t('ऑनर लॉगिन के लिए Owner PIN दर्ज करें।', 'Enter Owner Lock PIN to continue.')
+          t(
+            'इस ईमेल से यहाँ पब्लिक लॉगिन उपलब्ध नहीं है। कृपया दूसरा मोबाइल नंबर या ईमेल उपयोग करें।',
+            'Public sign-in is not available for this email address. Please use another mobile number or email.'
+          )
         );
         return;
       }
@@ -386,52 +341,6 @@ export function MandatoryAuthGateModal({
     }
   };
 
-  const handleOwnerSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (busySubmit) return;
-    setErrorMsg(null);
-    const emailClean = ownerEmailInput.trim().toLowerCase();
-    if (emailClean !== ownerEmail.toLowerCase()) {
-      setErrorMsg(
-        t(
-          'गलत ऑनर Gmail ID — कृपया रजिस्टर्ड ऑनर ईमेल डालें।',
-          'Incorrect Owner Gmail ID — please enter the registered Owner email.'
-        )
-      );
-      ownerEmailRef.current?.focus();
-      return;
-    }
-    if (ownerPinInput.trim() !== ownerLockPin) {
-      setErrorMsg(
-        t('गलत ऑनर लॉक PIN — कृपया सही PIN डालें।', 'Incorrect Owner Lock PIN — please try again.')
-      );
-      ownerPinRef.current?.focus();
-      return;
-    }
-
-    setBusySubmit(true);
-    try {
-      const ownerRecord: CompletedAuthRecord = {
-        uid: 'dd-owner-verified',
-        name: 'Deepak Gope (Owner)',
-        email: ownerEmail,
-        role: 'owner',
-        method: 'signup',
-        completedAtMs: Date.now(),
-      };
-      saveKnownMemberHint(ownerRecord);
-      await onCompleteSignup(ownerRecord);
-      onToast(
-        t(
-          'ऑनर लॉगिन सफल! अब आपका अकाउंट सेव हो गया — दोबारा नहीं मांगेगा।',
-          'Owner login complete! Saved permanently — you will not be asked again.'
-        )
-      );
-    } finally {
-      setBusySubmit(false);
-    }
-  };
-
   const nowDateTimeLabel = new Date().toLocaleString('en-IN', {
     day: '2-digit',
     month: 'short',
@@ -445,7 +354,7 @@ export function MandatoryAuthGateModal({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={t('लॉगिन व साइनअप आवश्यक', 'Login & Sign Up Required')}
+      aria-label={t('लॉगिन व साइनअप आवश्यक', 'Sign In & Sign Up Required')}
       className="fixed inset-0 z-[9996] bg-[#1a0208]/90 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
     >
       <div className="w-full max-w-md rounded-3xl bg-[#FFFDFB] border-2 border-[#D4A13E]/70 shadow-2xl overflow-hidden my-auto">
@@ -453,11 +362,11 @@ export function MandatoryAuthGateModal({
         <div className="bg-gradient-to-r from-[#4C0519] via-[#7A0B2B] to-[#065F46] p-4 sm:p-5 text-white space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-12 h-12 rounded-full overflow-hidden ring-2 ring-amber-300 shadow-lg bg-[#1a0208] shrink-0">
+              <div className="w-12 h-12 rounded-2xl overflow-hidden ring-2 ring-white/90 shadow-lg bg-white shrink-0 p-[1px]">
                 <img
                   src={darshanDualAppLogo}
                   alt="DarshanDhana 2-in-1 Super App Logo"
-                  className="w-full h-full object-cover scale-[1.02]"
+                  className="w-full h-full object-contain"
                 />
               </div>
               <div className="min-w-0">
@@ -466,7 +375,7 @@ export function MandatoryAuthGateModal({
                   <span>1 · DarshanDhana ↔ 2 · Samvad</span>
                 </div>
                 <h2 className="font-display text-base sm:text-lg font-black leading-tight">
-                  {t('ऐप खोलने के लिए लॉगिन / साइनअप', 'Sign In or Sign Up to Enter')}
+                  {t('पब्लिक लॉगिन / साइनअप', 'Public Sign In / Sign Up')}
                 </h2>
               </div>
             </div>
@@ -508,20 +417,20 @@ export function MandatoryAuthGateModal({
               <Clock className="w-3 h-3" />
               {nowDateTimeLabel}
             </span>
-            <span>{t('केवल DarshanDhana नेटवर्क · पूरा रिकॉर्ड सुरक्षित', 'DarshanDhana Only · All Entries Recorded')}</span>
+            <span>{t('DarshanDhana नेटवर्क · सुरक्षित प्रवेश', 'DarshanDhana Network · Safe Access')}</span>
           </div>
 
           <p className="text-[11px] sm:text-xs text-rose-100 leading-snug">
             {t(
               'नया अकाउंट है तो 1-बार साइनअप करें; जिनका अकाउंट पहले से बना है उनसे साइनअप नहीं मांगेगा — सीधा लॉगिन होगा।',
-              'First time? Sign up once. Already registered? Skip Sign Up and Direct Sign In instantly.'
+              'First time? Sign up once. Already registered? Skip Sign Up and Sign In instantly.'
             )}
           </p>
         </div>
 
         <div className="p-4 sm:p-5 space-y-3.5">
           {/* 1-Tap Direct Sign-In Card if this device already signed up before */}
-          {knownHint && roleTab === 'public' && (
+          {knownHint && (
             <div className="rounded-2xl bg-emerald-50 border-2 border-emerald-300 p-3 space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
@@ -565,41 +474,6 @@ export function MandatoryAuthGateModal({
             </div>
           )}
 
-          {/* Role Selector: Public Member vs App Owner */}
-          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-[#FFE4E8] border border-[#FECDD3]">
-            <button
-              type="button"
-              onClick={() => {
-                setRoleTab('public');
-                setErrorMsg(null);
-              }}
-              className={`min-h-[40px] px-3 py-2 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition cursor-pointer ${
-                roleTab === 'public'
-                  ? 'bg-[#4C0519] text-white shadow-sm'
-                  : 'text-[#881337] hover:bg-white/60'
-              }`}
-            >
-              <Users className="w-4 h-4 shrink-0" />
-              <span>{t('पब्लिक अकाउंट', 'Public Account')}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setRoleTab('owner');
-                setErrorMsg(null);
-              }}
-              className={`min-h-[40px] px-3 py-2 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition cursor-pointer ${
-                roleTab === 'owner'
-                  ? 'bg-emerald-700 text-white shadow-sm'
-                  : 'text-[#065F46] hover:bg-white/60'
-              }`}
-            >
-              <Crown className="w-4 h-4 shrink-0 text-amber-300" />
-              <span>{t('ऑनर लॉगिन', 'Owner Login')}</span>
-            </button>
-          </div>
-
           {errorMsg && (
             <div
               role="alert"
@@ -621,159 +495,106 @@ export function MandatoryAuthGateModal({
             <span>
               {busyGoogle
                 ? t('Google लॉगिन खुल रहा है...', 'Opening Google Sign In...')
-                : roleTab === 'owner'
-                  ? t('Owner Google से सीधा Login करें', 'Direct Sign In with Owner Google')
-                  : t('Google से 1-टैप Direct Login / Sign Up', '1-Tap Google Direct Sign In / Sign Up')}
+                : t('Google से 1-टैप Sign In / Sign Up', '1-Tap Google Sign In / Sign Up')}
             </span>
           </button>
 
-          {roleTab === 'public' ? (
-            <form onSubmit={(e) => void handlePublicSubmit(e)} noValidate className="space-y-2.5">
-              {/* Direct Sign In vs New Sign Up Tabs */}
-              <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAuthAction('signin');
-                    setErrorMsg(null);
-                  }}
-                  className={`py-1.5 rounded-lg text-[11px] font-extrabold cursor-pointer ${
-                    authAction === 'signin'
-                      ? 'bg-white text-[#4C0519] shadow-xs'
-                      : 'text-slate-600'
-                  }`}
-                >
-                  {t('सीधा लॉगिन (Direct Sign In)', 'Direct Sign In')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAuthAction('signup');
-                    setErrorMsg(null);
-                  }}
-                  className={`py-1.5 rounded-lg text-[11px] font-extrabold cursor-pointer ${
-                    authAction === 'signup'
-                      ? 'bg-white text-[#4C0519] shadow-xs'
-                      : 'text-slate-600'
-                  }`}
-                >
-                  {t('नया साइनअप (New Sign Up)', 'New Sign Up')}
-                </button>
+          <form onSubmit={(e) => void handlePublicSubmit(e)} noValidate className="space-y-2.5">
+            {/* Public Sign In vs Sign Up Tabs ONLY */}
+            <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthAction('signin');
+                  setErrorMsg(null);
+                }}
+                className={`py-2 rounded-lg text-[11px] font-extrabold cursor-pointer ${
+                  authAction === 'signin'
+                    ? 'bg-white text-[#4C0519] shadow-xs'
+                    : 'text-slate-600'
+                }`}
+              >
+                {t('सीधा लॉगिन (Sign In)', 'Sign In')}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthAction('signup');
+                  setErrorMsg(null);
+                }}
+                className={`py-2 rounded-lg text-[11px] font-extrabold cursor-pointer ${
+                  authAction === 'signup'
+                    ? 'bg-white text-[#4C0519] shadow-xs'
+                    : 'text-slate-600'
+                }`}
+              >
+                {t('नया साइनअप (Sign Up)', 'Sign Up')}
+              </button>
+            </div>
+
+            {matchedServerInfo?.exists && (
+              <div className="rounded-xl bg-sky-50 border border-sky-200 px-3 py-2 text-[11px] font-extrabold text-sky-900 flex items-center gap-1.5">
+                <UserCheck className="w-4 h-4 text-sky-600 shrink-0" />
+                <span>
+                  {t(
+                    `पहले से रजिस्टर्ड अकाउंट मिला (${matchedServerInfo.maskedName || 'Member'}) — साइनअप की ज़रूरत नहीं, सीधा लॉगिन होगा!`,
+                    `Existing account found (${matchedServerInfo.maskedName || 'Member'}) — skipping Sign Up for Direct Sign In!`
+                  )}
+                </span>
               </div>
+            )}
 
-              {matchedServerInfo?.exists && (
-                <div className="rounded-xl bg-sky-50 border border-sky-200 px-3 py-2 text-[11px] font-extrabold text-sky-900 flex items-center gap-1.5">
-                  <UserCheck className="w-4 h-4 text-sky-600 shrink-0" />
-                  <span>
-                    {t(
-                      `पहले से रजिस्टर्ड अकाउंट मिला (${matchedServerInfo.maskedName || 'Member'}) — साइनअप की ज़रूरत नहीं, सीधा लॉगिन होगा!`,
-                      `Existing account found (${matchedServerInfo.maskedName || 'Member'}) — skipping Sign Up for Direct Sign In!`
-                    )}
-                  </span>
-                </div>
-              )}
+            <label className="block space-y-1">
+              <span className="text-[11px] font-extrabold text-[#4C0519]">
+                {t('मोबाइल नंबर या Gmail ID *', 'Mobile Number or Gmail ID *')}
+              </span>
+              <input
+                ref={contactInputRef}
+                type="text"
+                maxLength={80}
+                value={contactInput}
+                onChange={(e) => setContactInput(e.target.value)}
+                placeholder={t('जैसे: 9876543210 या name@gmail.com', 'e.g. 9876543210 or name@gmail.com')}
+                className="w-full h-11 px-3.5 rounded-xl bg-white border border-[#FDA4AF] text-sm font-semibold text-[#4C0519] focus:outline-none focus:ring-2 focus:ring-[#E11D48]"
+              />
+            </label>
 
+            {authAction === 'signup' && !matchedServerInfo?.exists && (
               <label className="block space-y-1">
                 <span className="text-[11px] font-extrabold text-[#4C0519]">
-                  {t('मोबाइल नंबर या Gmail ID *', 'Mobile Number or Gmail ID *')}
+                  {t('आपका पूरा नाम (नए साइनअप के लिए) *', 'Your Full Name (for 1-time Sign Up) *')}
                 </span>
                 <input
-                  ref={contactInputRef}
+                  ref={nameInputRef}
                   type="text"
-                  maxLength={80}
-                  value={contactInput}
-                  onChange={(e) => setContactInput(e.target.value)}
-                  placeholder={t('जैसे: 9876543210 या name@gmail.com', 'e.g. 9876543210 or name@gmail.com')}
+                  maxLength={60}
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  placeholder={t('जैसे: राहुल कुमार', 'e.g. Rahul Kumar')}
                   className="w-full h-11 px-3.5 rounded-xl bg-white border border-[#FDA4AF] text-sm font-semibold text-[#4C0519] focus:outline-none focus:ring-2 focus:ring-[#E11D48]"
                 />
               </label>
+            )}
 
-              {authAction === 'signup' && !matchedServerInfo?.exists && (
-                <label className="block space-y-1">
-                  <span className="text-[11px] font-extrabold text-[#4C0519]">
-                    {t('आपका पूरा नाम (नए साइनअप के लिए) *', 'Your Full Name (for 1-time Sign Up) *')}
-                  </span>
-                  <input
-                    ref={nameInputRef}
-                    type="text"
-                    maxLength={60}
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    placeholder={t('जैसे: राहुल कुमार', 'e.g. Rahul Kumar')}
-                    className="w-full h-11 px-3.5 rounded-xl bg-white border border-[#FDA4AF] text-sm font-semibold text-[#4C0519] focus:outline-none focus:ring-2 focus:ring-[#E11D48]"
-                  />
-                </label>
+            <button
+              type="submit"
+              disabled={busySubmit}
+              className="w-full min-h-[46px] px-4 rounded-xl bg-[#4C0519] hover:bg-[#3A0413] disabled:opacity-60 text-white text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+            >
+              {authAction === 'signin' || matchedServerInfo?.exists ? (
+                <LogIn className="w-4 h-4 text-amber-300 shrink-0" />
+              ) : (
+                <UserPlus className="w-4 h-4 text-amber-300 shrink-0" />
               )}
-
-              <button
-                type="submit"
-                disabled={busySubmit}
-                className="w-full min-h-[46px] px-4 rounded-xl bg-[#4C0519] hover:bg-[#3A0413] disabled:opacity-60 text-white text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
-              >
-                {authAction === 'signin' || matchedServerInfo?.exists ? (
-                  <LogIn className="w-4 h-4 text-amber-300 shrink-0" />
-                ) : (
-                  <UserPlus className="w-4 h-4 text-amber-300 shrink-0" />
-                )}
-                <span>
-                  {busySubmit
-                    ? t('खुल रहा है...', 'Entering App...')
-                    : authAction === 'signin' || matchedServerInfo?.exists
-                      ? t('सीधा लॉगिन करें (No Sign Up)', 'Direct Sign In & Enter App')
-                      : t('1-बार साइनअप करें और ऐप खोलें', 'Complete 1-Time Sign Up & Enter')}
-                </span>
-              </button>
-            </form>
-          ) : (
-            <form onSubmit={(e) => void handleOwnerSubmit(e)} noValidate className="space-y-3">
-              <label className="block space-y-1">
-                <span className="text-[11px] font-extrabold text-[#064E3B]">
-                  {t('ऑनर Gmail ID *', 'Owner Gmail ID *')}
-                </span>
-                <input
-                  ref={ownerEmailRef}
-                  type="email"
-                  autoComplete="email"
-                  value={ownerEmailInput}
-                  onChange={(e) => setOwnerEmailInput(e.target.value)}
-                  placeholder="Owner Gmail ID"
-                  className="w-full h-11 px-3.5 rounded-xl bg-white border border-emerald-300 text-sm font-semibold text-[#064E3B] focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                />
-              </label>
-
-              <label className="block space-y-1">
-                <span className="text-[11px] font-extrabold text-[#064E3B]">
-                  {t('ऑनर लॉक PIN *', 'Owner Lock PIN *')}
-                </span>
-                <div className="relative">
-                  <Lock className="w-4 h-4 text-emerald-700 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    ref={ownerPinRef}
-                    type="password"
-                    inputMode="numeric"
-                    maxLength={6}
-                    value={ownerPinInput}
-                    onChange={(e) => setOwnerPinInput(e.target.value.replace(/\D/g, ''))}
-                    placeholder={t('ऑनर PIN डालें', 'Enter Owner PIN')}
-                    className="w-full h-11 pl-9 pr-3.5 rounded-xl bg-white border border-emerald-300 text-sm font-mono-num tracking-widest font-bold text-[#064E3B] focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                  />
-                </div>
-              </label>
-
-              <button
-                type="submit"
-                disabled={busySubmit}
-                className="w-full min-h-[46px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
-              >
-                <ShieldCheck className="w-4 h-4 text-amber-300 shrink-0" />
-                <span>
-                  {busySubmit
-                    ? t('वेरीफाई हो रहा है...', 'Verifying...')
-                    : t('ऑनर वेरीफाई करें और ऐप खोलें', 'Verify Owner & Enter App')}
-                </span>
-              </button>
-            </form>
-          )}
+              <span>
+                {busySubmit
+                  ? t('खुल रहा है...', 'Entering App...')
+                  : authAction === 'signin' || matchedServerInfo?.exists
+                    ? t('सीधा लॉगिन करें (Sign In)', 'Sign In & Enter App')
+                    : t('1-बार साइनअप करें और ऐप खोलें', 'Complete Sign Up & Enter')}
+              </span>
+            </button>
+          </form>
 
           {/* Clear Do's & Don'ts Rules Notice */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[10px] font-bold">

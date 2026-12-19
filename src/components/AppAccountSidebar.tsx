@@ -18,7 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { useState } from 'react';
-const darshanDualAppLogo = '/assets/darshandhana-logo-512.png';
+const darshanDualAppLogo = '/assets/darshandhana-logo-512.png?v=2';
 import { useAppLanguage } from '../context/LanguageContext';
 import { SystemNotifPermission } from '../services/pushNotifications';
 import { PerAppNotifPrefs } from '../types';
@@ -119,11 +119,11 @@ export function AppAccountSidebar({
         {/* Top Royal Header */}
         <div className="p-4 bg-gradient-to-r from-[#160208] via-[#4C0519] to-[#065F46] text-white flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className="w-10 h-10 rounded-full overflow-hidden ring-2 ring-[#F5D37A] bg-[#1a0208] shrink-0">
+            <span className="w-10 h-10 rounded-xl overflow-hidden ring-2 ring-[#FF7A00]/65 bg-white shadow-sm shrink-0">
               <img
                 src={darshanDualAppLogo}
                 alt="DarshanDhana · Samvad Logo"
-                className="w-full h-full object-cover scale-[1.02]"
+                className="w-full h-full object-contain"
               />
             </span>
             <div className="min-w-0">

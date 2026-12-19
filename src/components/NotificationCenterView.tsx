@@ -13,7 +13,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useAppLanguage } from '../context/LanguageContext';
-const darshanLogo = '/assets/darshandhana-logo-512.png';
+const darshanLogo = '/assets/darshandhana-logo-512.png?v=2';
 import {
   AppSectionKey,
   NotificationHistoryItem,

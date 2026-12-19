@@ -813,18 +813,22 @@ export function HomeFeed({
                                 }`}
                               >
                                 {isAutoPreview
-                                  ? 'AUTO-PLAY · TOUCH FOR PLAY MODE'
-                                  : video.id.startsWith('pxb-song-')
-                                    ? `FREE MUSIC · ${video.channelName}`
-                                    : video.id.startsWith('pxb-shorts-')
-                                      ? `PIXABAY FREE · ${video.channelName}`
-                                      : video.id.startsWith('pxb-movie_trailers-')
-                                        ? `FREE CINEMA · ${video.channelName}`
-                                        : video.id.startsWith('pxb-all_trailers-')
-                                          ? `NATURE & TECH · ${video.channelName}`
-                                          : video.id.startsWith('pxb-shayari-')
-                                            ? `FREE SHAYARI · ${video.channelName}`
-                                            : `${video.category} · ${video.durationLabel} · Pixabay Free`}
+                                  ? video.format === 'short'
+                                    ? 'SHORT · AUTO-PLAY'
+                                    : 'AUTO-PLAY · TOUCH FOR PLAY MODE'
+                                  : video.format === 'short'
+                                    ? `SHORT · ${video.durationLabel} · ${video.channelName}`
+                                    : video.id.startsWith('pxb-song-')
+                                      ? `FREE MUSIC · ${video.channelName}`
+                                      : video.id.startsWith('pxb-shorts-')
+                                        ? `PIXABAY FREE · ${video.channelName}`
+                                        : video.id.startsWith('pxb-movie_trailers-')
+                                          ? `FREE CINEMA · ${video.channelName}`
+                                          : video.id.startsWith('pxb-all_trailers-')
+                                            ? `NATURE & TECH · ${video.channelName}`
+                                            : video.id.startsWith('pxb-shayari-')
+                                              ? `FREE SHAYARI · ${video.channelName}`
+                                              : `${video.category} · ${video.durationLabel} · Pixabay Free`}
                               </span>
 
                               <div className="flex items-center gap-1.5">

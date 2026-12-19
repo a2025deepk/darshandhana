@@ -17,7 +17,6 @@ import { useAppLanguage } from '../context/LanguageContext';
 
 export type LegalPageId = 'about' | 'privacy' | 'terms' | 'contact';
 
-const CONTACT_EMAIL = 'dgope645@gmail.com';
 const LAST_UPDATED_LABEL = 'December 18, 2026';
 
 interface FaqItem {
@@ -55,8 +54,8 @@ const FAQ_ITEMS: FaqItem[] = [
   {
     qHi: 'Kisi post ko report karne ya help lene ke liye kahan sampark karein?',
     qEn: 'How can I report content or contact support?',
-    aHi: 'Footer me diye gaye Contact Us page ka upyog karein ya seedha dgope645@gmail.com par email bhejein. Aam taur par 24–48 ghante me jawab diya jata hai.',
-    aEn: 'Use the Contact Us page linked in the footer or email dgope645@gmail.com directly. Most inquiries receive a response within 24–48 hours.',
+    aHi: 'Footer me diye gaye Contact Us page ka upyog karein aur apna sandesh submit karein. Aam taur par 24–48 ghante me jawab diya jata hai.',
+    aEn: 'Use the Contact Us form linked in the footer to reach support. Most inquiries receive a response within 24–48 hours.',
   },
 ];
 
@@ -307,7 +306,7 @@ export function SiteComplianceFooter({
             )}
           </p>
           <p className="shrink-0 font-semibold text-[#4C0519]">
-            © {new Date().getFullYear()} DarshanDhana · {CONTACT_EMAIL}
+            © {new Date().getFullYear()} DarshanDhana
           </p>
         </div>
       </div>
@@ -471,13 +470,14 @@ export function LegalPageModal({
                 </p>
               </div>
               <p>
-                Have suggestions or want to collaborate? Reach out anytime at{' '}
-                <a
-                  href={`mailto:${CONTACT_EMAIL}`}
-                  className="font-bold text-[#BE123C] underline"
+                Have suggestions or want to collaborate? Reach out anytime using our{' '}
+                <button
+                  type="button"
+                  onClick={() => onSelectPage('contact')}
+                  className="font-bold text-[#BE123C] underline cursor-pointer"
                 >
-                  {CONTACT_EMAIL}
-                </a>
+                  Contact Us form
+                </button>
                 .
               </p>
             </>
@@ -532,14 +532,15 @@ export function LegalPageModal({
                     4. Data Deletion &amp; Contact
                   </h3>
                   <p>
-                    You may request access to or deletion of your account information by emailing{' '}
-                    <a
-                      href={`mailto:${CONTACT_EMAIL}`}
-                      className="font-bold text-[#BE123C] underline"
+                    You may request access to or deletion of your account information using the{' '}
+                    <button
+                      type="button"
+                      onClick={() => onSelectPage('contact')}
+                      className="font-bold text-[#BE123C] underline cursor-pointer"
                     >
-                      {CONTACT_EMAIL}
-                    </a>{' '}
-                    with your registered email address.
+                      Contact Us form
+                    </button>{' '}
+                    with your registered account details.
                   </p>
                 </section>
               </div>
@@ -609,20 +610,13 @@ export function LegalPageModal({
               </h2>
               <p>
                 Have a question, feedback, privacy request, or copyright/content report? Send us a
-                message below or email us directly at{' '}
-                <a
-                  href={`mailto:${CONTACT_EMAIL}`}
-                  className="font-bold text-[#BE123C] underline"
-                >
-                  {CONTACT_EMAIL}
-                </a>
-                .
+                message using the support form below.
               </p>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                 <div className="rounded-2xl bg-white border border-[#FECDD3] p-3.5">
-                  <div className="font-extrabold text-[#4C0519]">Support Email</div>
-                  <div className="text-[#BE123C] font-semibold mt-0.5">{CONTACT_EMAIL}</div>
+                  <div className="font-extrabold text-[#4C0519]">Support Channel</div>
+                  <div className="text-[#BE123C] font-semibold mt-0.5">In-App Support Form</div>
                 </div>
                 <div className="rounded-2xl bg-white border border-[#FECDD3] p-3.5">
                   <div className="font-extrabold text-[#4C0519]">Typical Response Time</div>
@@ -636,15 +630,8 @@ export function LegalPageModal({
                   <div className="space-y-1 text-xs sm:text-sm">
                     <div className="font-extrabold">Message received!</div>
                     <p>
-                      Thank you for contacting DarshanDhana. For urgent matters or copyright
-                      takedown notices, please also email{' '}
-                      <a
-                        href={`mailto:${CONTACT_EMAIL}`}
-                        className="font-bold underline"
-                      >
-                        {CONTACT_EMAIL}
-                      </a>
-                      .
+                      Thank you for contacting DarshanDhana. Our team will review your request
+                      shortly.
                     </p>
                   </div>
                 </div>
@@ -699,12 +686,6 @@ export function LegalPageModal({
                       <Send className="w-4 h-4" />
                       <span>Send Message</span>
                     </button>
-                    <a
-                      href={`mailto:${CONTACT_EMAIL}?subject=DarshanDhana%20Support`}
-                      className="text-xs font-bold text-[#BE123C] hover:underline"
-                    >
-                      Or open email app →
-                    </a>
                   </div>
                 </form>
               )}

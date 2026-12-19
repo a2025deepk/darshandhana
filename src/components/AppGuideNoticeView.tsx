@@ -22,7 +22,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useAppLanguage } from '../context/LanguageContext';
-const darshanLogo = '/assets/darshandhana-logo-512.png';
+const darshanLogo = '/assets/darshandhana-logo-512.png?v=2';
 import { TabId } from '../types';
 
 interface AppGuideNoticeViewProps {
@@ -199,16 +199,6 @@ export const AppGuideNoticeView: React.FC<AppGuideNoticeViewProps> = ({
       icon: <UserCheck className="h-4 w-4" />,
       accent: 'text-teal-700 bg-teal-100',
     },
-    {
-      tab: 'owner',
-      appTag: 'Owner',
-      titleHi: 'ऑनर पैनल (1 · 2 टेलीमेट्री)',
-      titleEn: 'Owner Panel (1 · 2 Telemetry)',
-      descHi: 'हर यूज़र का Email, लॉगिन डेट/टाइम, लाइव गतिविधि व मॉडरेशन बटन।',
-      descEn: 'Live user Email, Login Date/Time, Permissions & Moderation controls.',
-      icon: <Crown className="h-4 w-4" />,
-      accent: 'text-amber-900 bg-amber-200',
-    },
   ];
 
   return (
@@ -383,7 +373,7 @@ export const AppGuideNoticeView: React.FC<AppGuideNoticeViewProps> = ({
             <li>• {t('किसी फिल्म, सीरियल, टीवी शो या दूसरे क्रिएटर का कॉपीराइट वीडियो/गाना न डालें।', 'No copyright movies, TV serials, third-party songs, or copied clips.')}</li>
             <li>• {t('अश्लील, नफरत, गाली-गलौज, धोखाधड़ी (Scam/OTP) या अवैध लिंक पोस्ट न करें।', 'No adult, hate speech, harassment, OTP/financial scams, or illegal links.')}</li>
             <li>• {t('कॉलिंग/स्पैम या बिना अनुमति किसी का निजी डेटा शेयर करना ब्लॉक है।', 'No spam or unauthorized sharing of private personal contact info.')}</li>
-            <li>• {t('ऑनर पैनल किसी भी उल्लंघन करने वाले पोस्ट को तुरंत Reject / Delete कर सकता है।', 'Owner moderation can immediately Reject or Delete violating content.')}</li>
+            <li>• {t('मॉडरेशन टीम किसी भी उल्लंघन करने वाले पोस्ट को तुरंत Reject / Delete कर सकती है।', 'Platform moderation can immediately Reject or Delete violating content.')}</li>
           </ul>
         </div>
       </section>

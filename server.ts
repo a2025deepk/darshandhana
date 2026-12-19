@@ -3056,7 +3056,7 @@ async function startServer() {
     const verified = await verifyFirebaseIdTokenFromRequest(req);
     if (!verified?.isAdmin) {
       res.status(403).json({
-        error: 'Sirf verified Admin (dgope645@gmail.com) hi Safety Vault dekh sakta hai.',
+        error: 'Sirf verified Admin hi Safety Vault dekh sakta hai.',
       });
       return;
     }
