@@ -6,7 +6,6 @@ import { AppAccountSidebar } from './components/AppAccountSidebar';
 import { AppAdvantageHeader, AdvantageActionTarget } from './components/AppAdvantageHeader';
 import { AppGuideNoticeView } from './components/AppGuideNoticeView';
 import { CommentsDrawer } from './components/CommentsDrawer';
-import { CreateView } from './components/CreateView';
 import { DarshanSamvadView } from './components/DarshanSamvadView';
 import { FloatingMiniPlayer } from './components/FloatingMiniPlayer';
 import { FreeSoundLibraryModal } from './components/FreeSoundLibraryModal';
@@ -52,9 +51,7 @@ import {
   INDIA_STATES,
   UPLOAD_LANGUAGES,
 } from './data/studioOptions';
-import { FreeSoundTrack } from './services/royaltyFreeAudio';
 import { searchLiveYouTubeVideos } from './services/youtubeSearchApi';
-import { renderMomentCardDataUrl } from './utils/momentCardRenderer';
 import {
   auth,
   ensureFirebaseUid,
@@ -73,7 +70,6 @@ import {
   deleteShopAdFromCloud,
   deleteVideoInCloud,
   moderateVideoInCloud,
-  publishVideoToCloud,
   saveAppSettingsToCloud,
   saveClaimedOfferToCloud,
   saveGiveawayInCloud,
@@ -97,18 +93,6 @@ import {
   fetchServerShopAds,
   saveShopAdToServer,
 } from './services/shopAdsApi';
-import {
-  deletePublishedMediaBlob,
-  deletePublishedVideoRecord,
-  loadAllPublishedMediaUrls,
-  loadAllPublishedVideoRecords,
-  savePublishedVideoRecord,
-} from './services/draftStorage';
-import {
-  deleteVideoFromServer,
-  fetchServerPublishedVideos,
-  saveVideoPermanentlyToServer,
-} from './services/publishedApi';
 import {
   fetchLiveWeatherByCity,
   fetchLiveWeatherByCoords,
@@ -186,7 +170,6 @@ const STORAGE_KEYS = {
   channels: 'darshandhana_channels_v2',
   giveaways: 'darshandhana_giveaways_v2',
   appSettings: 'darshandhana_app_settings_v1',
-  uploadedVideos: 'darshandhana_uploaded_videos_v1',
   videoMusic: 'darshandhana_video_music_v1',
   shopAds: 'darshandhana_shop_ads_v1',
 } as const;
@@ -334,7 +317,6 @@ export default function App() {
         tabParam === 'news' ||
         tabParam === 'kids' ||
         tabParam === 'wallpapers' ||
-        tabParam === 'create' ||
         tabParam === 'shop' ||
         tabParam === 'profile'
       ) {
@@ -400,17 +382,8 @@ export default function App() {
         v.videoUrl,
       ]);
 
-    // Always preserve user-published `upload-` videos across updates (copyright check runs at upload time)
-    const savedUploads = readJson<VideoItem[]>(STORAGE_KEYS.uploadedVideos, []).filter(
-      (v) => Boolean(v && v.id) && (v.id.startsWith('upload-') || isSafe(v))
-    );
-    const seen = new Set(savedUploads.map((v) => v.id));
-    return [
-      ...savedUploads,
-      ...INITIAL_VIDEOS.filter((v) => !seen.has(v.id) && isSafe(v)),
-    ];
+    return INITIAL_VIDEOS.filter((v) => isSafe(v));
   });
-  const [serverVideos, setServerVideos] = useState<VideoItem[]>([]);
   const [cloudVideos, setCloudVideos] = useState<VideoItem[]>([]);
   const [liveSongVideos, setLiveSongVideos] = useState<VideoItem[]>([]);
   const [homeDiscoverNews, setHomeDiscoverNews] = useState<NewsArticle[]>([]);
@@ -419,7 +392,6 @@ export default function App() {
     Partial<Record<YouTubeSectionId, YouTubeSectionItem[]>>
   >({});
   const [isLoadingMoreShorts, setIsLoadingMoreShorts] = useState(false);
-  const [pendingCreateSound, setPendingCreateSound] = useState<FreeSoundTrack | null>(null);
   const [miniPlayerVideo, setMiniPlayerVideo] = useState<VideoItem | null>(null);
   const [musicPickerVideo, setMusicPickerVideo] = useState<VideoItem | null>(null);
   const [editingOwnVideo, setEditingOwnVideo] = useState<VideoItem | null>(null);
@@ -443,7 +415,6 @@ export default function App() {
   const shortsBatchIndexRef = useRef<number>(0);
   const shortsLoadingRef = useRef<boolean>(false);
   const [liveNewsCommentsMap, setLiveNewsCommentsMap] = useState<Record<string, CommentItem[]>>({});
-  const [publishedMediaUrls, setPublishedMediaUrls] = useState<Record<string, string>>({});
   const [latestPublishedId, setLatestPublishedId] = useState<string | null>(null);
   const [cloudCommentsMap, setCloudCommentsMap] = useState<Record<string, CommentItem[]>>({});
 
@@ -495,118 +466,15 @@ export default function App() {
     ...readJson<Partial<AppSettings>>(STORAGE_KEYS.appSettings, {}),
   }));
 
-  const localBlobUrlsRef = useRef<Map<string, string>>(new Map());
   const skipNextProfileSyncRef = useRef<boolean>(false);
   const profileHydratedRef = useRef<boolean>(false);
-  const uploadsHydratedRef = useRef<boolean>(false);
-  const resyncedIdsRef = useRef<Set<string>>(new Set());
 
-  // Hydrate phone-uploaded videos & Jharkhand shop ads from server + IndexedDB on load,
-  // and automatically re-sync any local upload missing on the server after an app update!
+  // Hydrate Jharkhand shop ads from server (zero file-upload storage mode)
   useEffect(() => {
     let active = true;
-    try {
-      if (typeof navigator !== 'undefined' && navigator.storage?.persist) {
-        void navigator.storage.persist().catch(() => {});
-      }
-    } catch {
-      // ignore storage persist errors
-    }
-
     void fetchServerShopAds().then((remoteShops) => {
       if (!active || remoteShops.length === 0) return;
       setServerShopAds(remoteShops);
-    });
-
-    const serverPromise = fetchServerPublishedVideos();
-    const idbPromise = Promise.all([loadAllPublishedMediaUrls(), loadAllPublishedVideoRecords()]);
-
-    void serverPromise.then((remoteList) => {
-      if (!active || remoteList.length === 0) return;
-      setServerVideos(remoteList);
-    });
-
-    void Promise.all([serverPromise, idbPromise]).then(([remoteList, [urlMap, records]]) => {
-      if (!active) return;
-      const remoteIdSet = new Set(remoteList.map((v) => v.id));
-      const mergedUrls: Record<string, string> = { ...urlMap };
-      const idbVideos: VideoItem[] = [];
-      for (const rec of records) {
-        idbVideos.push(rec.video);
-        if (rec.blobUrl) {
-          mergedUrls[rec.video.id] = rec.blobUrl;
-        }
-      }
-      Object.entries(mergedUrls).forEach(([id, url]) => {
-        if (!localBlobUrlsRef.current.has(id)) {
-          localBlobUrlsRef.current.set(id, url);
-        }
-      });
-      setPublishedMediaUrls((prev) => ({ ...mergedUrls, ...prev }));
-      if (idbVideos.length > 0) {
-        setLocalVideos((prev) => {
-          const byId = new Map<string, VideoItem>();
-          for (const v of prev) byId.set(v.id, v);
-          let changed = false;
-          const restored: VideoItem[] = [];
-          for (const idbVid of idbVideos) {
-            const existing = byId.get(idbVid.id);
-            if (!existing) {
-              restored.push(idbVid);
-              changed = true;
-            } else {
-              const nextThumb = existing.thumbnail || idbVid.thumbnail || '';
-              const nextAudio = existing.audioUrl || idbVid.audioUrl;
-              const nextVideo = existing.videoUrl || idbVid.videoUrl;
-              if (
-                nextThumb !== existing.thumbnail ||
-                nextAudio !== existing.audioUrl ||
-                nextVideo !== existing.videoUrl
-              ) {
-                byId.set(idbVid.id, {
-                  ...idbVid,
-                  ...existing,
-                  thumbnail: nextThumb,
-                  audioUrl: nextAudio,
-                  videoUrl: nextVideo,
-                });
-                changed = true;
-              }
-            }
-          }
-          if (!changed) return prev;
-          return [...restored, ...prev.map((v) => byId.get(v.id) ?? v)];
-        });
-      }
-      uploadsHydratedRef.current = true;
-
-      // Auto-heal: if server lost an upload after an update/restart, restore it quietly from device backup
-      for (const vid of idbVideos) {
-        if (
-          !vid?.id?.startsWith('upload-') ||
-          remoteIdSet.has(vid.id) ||
-          resyncedIdsRef.current.has(vid.id)
-        ) {
-          continue;
-        }
-        resyncedIdsRef.current.add(vid.id);
-        void (async () => {
-          try {
-            let blobToUpload: Blob | null = null;
-            const bUrl = mergedUrls[vid.id];
-            if (bUrl && bUrl.startsWith('blob:')) {
-              const r = await fetch(bUrl);
-              if (r.ok) blobToUpload = await r.blob();
-            }
-            const restored = await saveVideoPermanentlyToServer(vid, blobToUpload);
-            if (restored && active) {
-              setServerVideos((prev) => [restored, ...prev.filter((x) => x.id !== restored.id)]);
-            }
-          } catch {
-            // non-blocking auto-heal
-          }
-        })();
-      }
     });
     return () => {
       active = false;
@@ -1457,18 +1325,6 @@ export default function App() {
               });
               return;
             }
-            if (msg.type === 'songs_updated') {
-              window.dispatchEvent(
-                new CustomEvent('darshandhana_songs_updated', {
-                  detail: {
-                    action: msg.action,
-                    song: msg.song,
-                    deletedSongId: msg.deletedSongId,
-                  },
-                })
-              );
-              return;
-            }
             if (msg.type === 'engagement' && msg.kind) {
               window.dispatchEvent(
                 new CustomEvent(ENGAGEMENT_WS_EVENT, {
@@ -1916,27 +1772,6 @@ export default function App() {
     } catch {
       // Ignore storage quota errors
     }
-    if (!uploadsHydratedRef.current) return;
-    try {
-      const userUploadsToSave = localVideos
-        .filter((v) => v.id.startsWith('upload-'))
-        .map((v) => ({
-          ...v,
-          videoUrl: v.videoUrl?.startsWith('blob:') ? undefined : v.videoUrl,
-          audioUrl: v.audioUrl?.startsWith('blob:') ? undefined : v.audioUrl,
-        }));
-      try {
-        window.localStorage.setItem(STORAGE_KEYS.uploadedVideos, JSON.stringify(userUploadsToSave));
-      } catch {
-        const compactUploads = userUploadsToSave.map((v) => ({
-          ...v,
-          thumbnail: v.thumbnail.startsWith('data:') ? '' : v.thumbnail,
-        }));
-        window.localStorage.setItem(STORAGE_KEYS.uploadedVideos, JSON.stringify(compactUploads));
-      }
-    } catch {
-      // Ignore
-    }
   }, [
     weather,
     coins,
@@ -1948,7 +1783,6 @@ export default function App() {
     localChannels,
     localGiveaways,
     appSettings,
-    localVideos,
     videoAudioOverrides,
   ]);
 
@@ -1973,66 +1807,25 @@ export default function App() {
     const isCartoonFallback = (thumb?: string) =>
       !thumb || thumb.includes('video_village_dance');
 
-    // 1. Server-saved phone uploads (always prefer verified live/IndexedDB blobUrl on this device!)
-    for (const sv of serverVideos) {
-      if (isCodeGeneratedVideoId(sv.id)) continue;
-      const localMatch = localVideos.find((lv) => lv.id === sv.id);
-      const preferredThumb = !isCartoonFallback(localMatch?.thumbnail)
-        ? localMatch!.thumbnail
-        : !isCartoonFallback(sv.thumbnail)
-          ? sv.thumbnail
-          : '';
-      mergedMap.set(sv.id, {
-        ...sv,
-        videoUrl:
-          localBlobUrlsRef.current.get(sv.id) ??
-          publishedMediaUrls[sv.id] ??
-          sv.videoUrl ??
-          localMatch?.videoUrl,
-        thumbnail: preferredThumb,
-        comments: cloudCommentsMap[sv.id] ?? sv.comments ?? [],
-      });
-    }
-
-    // 2. Live Firestore `videos` collection
+    // 1. Live Firestore `videos` metadata collection (non-storage)
     for (const v of cloudVideos) {
       if (isCodeGeneratedVideoId(v.id)) continue;
-      const existing = mergedMap.get(v.id);
-      const localMatch = localVideos.find((lv) => lv.id === v.id);
-      const isUpload = v.id.startsWith('upload-');
+      if (v.id.startsWith('upload-')) continue;
       mergedMap.set(v.id, {
         ...v,
-        videoUrl:
-          localBlobUrlsRef.current.get(v.id) ??
-          publishedMediaUrls[v.id] ??
-          existing?.videoUrl ??
-          v.videoUrl ??
-          localMatch?.videoUrl,
-        thumbnail:
-          (!isCartoonFallback(existing?.thumbnail) ? existing?.thumbnail : '') ||
-          (!isCartoonFallback(v.thumbnail) ? v.thumbnail : '') ||
-          (!isCartoonFallback(localMatch?.thumbnail) ? localMatch?.thumbnail : '') ||
-          (isUpload ? '' : ASSET_IMAGES.villageDance),
+        thumbnail: !isCartoonFallback(v.thumbnail) ? v.thumbnail : ASSET_IMAGES.villageDance,
         comments: cloudCommentsMap[v.id] ?? v.comments,
       });
     }
 
-    // 3. Local user uploads only
+    // 2. Curated zero-storage videos
     for (const v of localVideos) {
       if (isCodeGeneratedVideoId(v.id)) continue;
+      if (v.id.startsWith('upload-')) continue;
       if (!mergedMap.has(v.id)) {
-        const isUpload = v.id.startsWith('upload-');
-        const hydratedBlobUrl =
-          localBlobUrlsRef.current.get(v.id) ?? publishedMediaUrls[v.id];
         mergedMap.set(v.id, {
           ...v,
-          thumbnail: isUpload
-            ? !isCartoonFallback(v.thumbnail)
-              ? v.thumbnail
-              : ''
-            : v.thumbnail || ASSET_IMAGES.villageDance,
-          videoUrl: v.mediaKind === 'audio' ? v.videoUrl : hydratedBlobUrl ?? v.videoUrl,
-          audioUrl: v.mediaKind === 'audio' ? hydratedBlobUrl ?? v.audioUrl : v.audioUrl,
+          thumbnail: v.thumbnail || ASSET_IMAGES.villageDance,
         });
       }
     }
@@ -2109,14 +1902,12 @@ export default function App() {
         };
       });
   }, [
-    serverVideos,
     cloudVideos,
     localVideos,
     ytSectionsMap,
     liveSongVideos,
     liveNewsCommentsMap,
     cloudCommentsMap,
-    publishedMediaUrls,
     videoAudioOverrides,
     engagementVideos,
     channelSubsMap,
@@ -2249,15 +2040,8 @@ export default function App() {
       ) {
         return false;
       }
-      if (
-        selectedCategory === 'My Uploads' &&
-        !v.id.startsWith('upload-') &&
-        (!authUser || v.ownerUid !== authUser.uid)
-      ) {
-        return false;
-      }
       // Keep Shorts visible in BOTH 'All' and 'Short Video'
-      if (selectedCategory !== 'All' && selectedCategory !== 'My Uploads') {
+      if (selectedCategory !== 'All') {
         const hay = `${v.title} ${v.channelName} ${v.caption} ${v.category}`.toLowerCase();
         if (selectedCategory === 'Short Video') {
           if (v.format !== 'short' && v.category !== 'Short Video') return false;
@@ -2865,152 +2649,6 @@ export default function App() {
     []
   );
 
-  const handlePublishVideo = useCallback(
-    (newVideo: VideoItem, mediaBlob?: Blob | null) => {
-      if (newVideo.videoUrl) {
-        localBlobUrlsRef.current.set(newVideo.id, newVideo.videoUrl);
-        setPublishedMediaUrls((prev) => ({ ...prev, [newVideo.id]: newVideo.videoUrl! }));
-      }
-      const enriched: VideoItem = {
-        ...newVideo,
-        ownerUid: authUser?.uid || 'guest_creator',
-      };
-
-      // 1. Show IMMEDIATELY on Home + persist synchronously so refresh never loses it
-      setLocalVideos((prev) => {
-        const next = [enriched, ...prev.filter((v) => v.id !== enriched.id)];
-        try {
-          const uploadsOnly = next
-            .filter((v) => v.id.startsWith('upload-'))
-            .map((v) => ({
-              ...v,
-              videoUrl: v.videoUrl?.startsWith('blob:') ? undefined : v.videoUrl,
-            }));
-          try {
-            window.localStorage.setItem(STORAGE_KEYS.uploadedVideos, JSON.stringify(uploadsOnly));
-          } catch {
-            const compact = uploadsOnly.map((v) => ({
-              ...v,
-              thumbnail: v.thumbnail.startsWith('data:') ? '' : v.thumbnail,
-            }));
-            window.localStorage.setItem(STORAGE_KEYS.uploadedVideos, JSON.stringify(compact));
-          }
-        } catch {
-          // Ignore quota errors
-        }
-        return next;
-      });
-      setServerVideos((prev) => [enriched, ...prev.filter((v) => v.id !== enriched.id)]);
-
-      const isPendingApproval = enriched.moderationStatus === 'pending';
-      if (!isPendingApproval) {
-        setLatestPublishedId(enriched.id);
-      }
-      setWatchingVideoId(null);
-      setViewingChannelHandle(null);
-      setActiveTab(isPendingApproval ? 'profile' : 'home');
-      setSelectedCategory('All');
-      setSearchQuery('');
-      setUiVisible(true);
-      setNavDockOpen(true);
-      window.scrollTo(0, 0);
-      window.requestAnimationFrame(() => window.scrollTo(0, 0));
-      window.setTimeout(() => window.scrollTo(0, 0), 80);
-
-      knownCloudVideoIdsRef.current.add(enriched.id);
-      void sendSystemNotification({
-        title: isPendingApproval
-          ? `⏳ वीडियो समीक्षा में · Pending Approval (${enriched.channelName})`
-          : `🎬 नया वीडियो · New Video (${enriched.channelName})`,
-        body: enriched.title,
-        tag: `video-${enriched.id}`,
-        source: 'darshandhana',
-        actionType: 'upload',
-        channelLabel: enriched.handle,
-        mediaPreview: enriched.thumbnail,
-        mediaKind: 'photo',
-        image: enriched.thumbnail,
-        url: '/?tab=home',
-      });
-      void fetch('/api/telemetry/event', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          app: 'darshandhana',
-          uid: effectiveAuthUser?.uid || 'creator',
-          userName: effectiveAuthUser?.displayName || enriched.channelName,
-          userEmail: effectiveAuthUser?.email || '',
-          actionType: 'uploaded_video',
-          summary: `नया वीडियो अपलोड · Uploaded "${enriched.title}" (${enriched.handle})`,
-          channelHandle: enriched.handle,
-          channelName: enriched.channelName,
-          mediaUrl: enriched.thumbnail,
-          mediaType: 'image',
-        }),
-      }).catch(() => {});
-
-      if (!isPendingApproval) {
-        void broadcastPushNotificationToAll({
-          title: `${enriched.channelName} • ${enriched.mediaKind === 'audio' ? 'New Audio' : enriched.format === 'short' ? 'New Short' : 'New Video'}`,
-          body: `${enriched.title} — Dekhne ke liye tap karein!`,
-          url: enriched.format === 'short' ? '/?tab=shorts' : `/?watch=${encodeURIComponent(enriched.id)}`,
-          tag: `dd-upload-${enriched.id}`,
-          image: enriched.thumbnail && /^https?:\/\//i.test(enriched.thumbnail) ? enriched.thumbnail : undefined,
-        });
-        showToast('Original Video upload ho gaya — Home par live dikh gaya!');
-      } else {
-        showToast(
-          'Aapka Original Video Admin Approval ke liye bhej diya gaya hai — Admin Approve karega tabhi Public ko dikhega!'
-        );
-      }
-
-      // 2. Save offline copy in IndexedDB
-      void savePublishedVideoRecord(enriched, mediaBlob ?? null);
-
-      // 3. Upload Phone Gallery video to free built-in app server (/uploads/...) & sync metadata to Firestore
-      void (async () => {
-        const savedOnServer = await saveVideoPermanentlyToServer(
-          enriched,
-          mediaBlob ?? null,
-          effectiveAuthUser?.email || null
-        );
-        if (savedOnServer) {
-          setServerVideos((prev) => [
-            savedOnServer,
-            ...prev.filter((v) => v.id !== savedOnServer.id),
-          ]);
-          setLocalVideos((prev) =>
-            prev.map((v) =>
-              v.id === savedOnServer.id
-                ? {
-                    ...v,
-                    videoUrl: savedOnServer.videoUrl ?? v.videoUrl,
-                    thumbnail: savedOnServer.thumbnail || v.thumbnail,
-                  }
-                : v
-            )
-          );
-        }
-
-        try {
-          const uid = authUser?.uid || (await ensureFirebaseUid());
-          await publishVideoToCloud(uid, {
-            ...enriched,
-            ownerUid: uid,
-            videoUrl: savedOnServer?.videoUrl,
-            thumbnail: savedOnServer?.thumbnail ?? enriched.thumbnail,
-          });
-          showToast('Video Phone se Upload & Permanent Save ho gaya!');
-        } catch {
-          if (savedOnServer) {
-            showToast('Video Phone se Permanent Upload ho gaya! Home par hamesha dikhega.');
-          }
-        }
-      })();
-    },
-    [authUser, effectiveAuthUser?.email, setUiVisible, showToast]
-  );
 
   const handlePolicyViolation = useCallback(
     (channelHandle: string, reason: string) => {
@@ -3147,11 +2785,7 @@ export default function App() {
     (videoId: string) => {
       const target = videos.find((v) => v.id === videoId);
       setLocalVideos((prev) => prev.filter((v) => v.id !== videoId));
-      setServerVideos((prev) => prev.filter((v) => v.id !== videoId));
       setCloudVideos((prev) => prev.filter((v) => v.id !== videoId));
-      void deletePublishedMediaBlob(videoId);
-      void deletePublishedVideoRecord(videoId);
-      void deleteVideoFromServer(videoId);
       if (latestPublishedId === videoId) setLatestPublishedId(null);
       if (watchingVideoId === videoId) setWatchingVideoId(null);
       if (cloudVideoIdSet.has(videoId)) {
@@ -3221,13 +2855,9 @@ export default function App() {
           ? prev.map((v) => (v.id === updated.id ? { ...v, ...updated } : v))
           : [updated, ...prev];
       });
-      setServerVideos((prev) =>
-        prev.map((v) => (v.id === updated.id ? { ...v, ...updated } : v))
-      );
       setCloudVideos((prev) =>
         prev.map((v) => (v.id === updated.id ? { ...v, ...updated } : v))
       );
-      void savePublishedVideoRecord(updated, null);
       setEditingOwnVideo(null);
       showToast('Aapka audio/video update ho gaya!');
     },
@@ -3259,126 +2889,6 @@ export default function App() {
     [videos, effectiveAuthUser, isOwnerAuthenticated, handleDeleteVideo, showToast]
   );
 
-  const handlePostCardToFeed = useCallback(
-    (card: { title: string; caption: string; imageUrl: string; language?: string }) => {
-      const activeCh =
-        userChannels.find((c) => c.id === activeChannelId) ?? userChannels[0] ?? INITIAL_CHANNELS[0];
-      const safeTitle = card.title || 'Royal Card';
-      const safeCaption = card.caption || safeTitle;
-      const safeThumb =
-        card.imageUrl && card.imageUrl.trim().length > 20
-          ? card.imageUrl
-          : renderMomentCardDataUrl({
-              title: safeTitle,
-              caption: safeCaption,
-              authorName: activeCh?.name || effectiveAuthUser?.displayName || 'Creator',
-              gradientColors: ['#4C0519', '#D97706'],
-              badge: 'ROYAL CARD',
-            });
-      const newItem: VideoItem = {
-        id: `upload-card-${Date.now()}`,
-        ownerUid: effectiveAuthUser?.uid,
-        title: safeTitle,
-        caption: safeCaption,
-        channelName: activeCh?.name || effectiveAuthUser?.displayName || 'DarshanDhana Creator',
-        handle: activeCh?.handle || '@creator',
-        avatarBg: activeCh?.avatarBg || '#9F1239',
-        avatarInitials: activeCh?.avatarInitials || 'DD',
-        category: 'Festivals',
-        language: card.language || 'Hinglish',
-        mediaKind: 'card',
-        format: 'full',
-        durationSec: 15,
-        durationLabel: 'Card',
-        thumbnail: safeThumb,
-        publishedAt: 'Just now',
-        sceneTone: 'sunset',
-        coinReward: 0,
-        views: 0,
-        likes: 0,
-        dislikes: 0,
-        subscribers: activeCh?.subscribers ?? 0,
-        hashtags: ['#RoyalCard', '#DarshanDhana'],
-        comments: [],
-        country: 'India',
-        state: 'Jharkhand',
-        city: weather.city || '',
-        moderationStatus: 'approved',
-      };
-      setLocalVideos((prev) => [newItem, ...prev]);
-      setLatestPublishedId(newItem.id);
-      void savePublishedVideoRecord(newItem, null);
-      void broadcastPushNotificationToAll({
-        title: `${newItem.channelName} • New Royal Card`,
-        body: `${newItem.title} — Card dekhne ke liye tap karein!`,
-        url: '/',
-        tag: `dd-card-${newItem.id}`,
-      });
-      showToast('Royal Card DarshanDhana feed me upload ho gaya!');
-    },
-    [userChannels, activeChannelId, effectiveAuthUser, weather.city, showToast]
-  );
-
-  const handlePostMomentToFeed = useCallback(
-    (moment: { title: string; caption: string; imageUrl: string; language?: string }) => {
-      const activeCh =
-        userChannels.find((c) => c.id === activeChannelId) ?? userChannels[0] ?? INITIAL_CHANNELS[0];
-      const safeTitle = moment.title || 'Original Moment';
-      const safeCaption = moment.caption || safeTitle;
-      const isLogoPlaceholder =
-        !moment.imageUrl || moment.imageUrl.includes('darshandhana-logo');
-      const safeThumb = isLogoPlaceholder
-        ? renderMomentCardDataUrl({
-            title: safeTitle,
-            caption: safeCaption,
-            authorName: activeCh?.name || effectiveAuthUser?.displayName || 'Creator',
-            gradientColors: ['#E11D48', '#7C3AED'],
-            badge: 'DARSHANDHANA MOMENT',
-          })
-        : moment.imageUrl;
-      const newItem: VideoItem = {
-        id: `upload-moment-${Date.now()}`,
-        ownerUid: effectiveAuthUser?.uid,
-        title: safeTitle,
-        caption: safeCaption,
-        channelName: activeCh?.name || effectiveAuthUser?.displayName || 'DarshanDhana Creator',
-        handle: activeCh?.handle || '@creator',
-        avatarBg: activeCh?.avatarBg || '#BE123C',
-        avatarInitials: activeCh?.avatarInitials || 'DD',
-        category: 'Short Video',
-        language: moment.language || 'Hindi',
-        mediaKind: 'moment',
-        format: 'short',
-        durationSec: 15,
-        durationLabel: 'Moment',
-        thumbnail: safeThumb,
-        publishedAt: 'Just now',
-        sceneTone: 'sunset',
-        coinReward: 0,
-        views: 0,
-        likes: 0,
-        dislikes: 0,
-        subscribers: activeCh?.subscribers ?? 0,
-        hashtags: ['#Moment', '#DarshanDhana'],
-        comments: [],
-        country: 'India',
-        state: 'Jharkhand',
-        city: weather.city || '',
-        moderationStatus: 'approved',
-      };
-      setLocalVideos((prev) => [newItem, ...prev]);
-      setLatestPublishedId(newItem.id);
-      void savePublishedVideoRecord(newItem, null);
-      void broadcastPushNotificationToAll({
-        title: `${newItem.channelName} • New Moment`,
-        body: `${newItem.title} — Dekhne ke liye tap karein!`,
-        url: '/',
-        tag: `dd-moment-${newItem.id}`,
-      });
-      showToast('Moment DarshanDhana feed me upload ho gaya!');
-    },
-    [userChannels, activeChannelId, effectiveAuthUser, weather.city, showToast]
-  );
 
   const handleWarnChannel = useCallback(
     (handle: string) => {
@@ -4210,7 +3720,7 @@ export default function App() {
                 Push Notifications ON karein
               </div>
               <div className="text-[10px] text-white/80 leading-tight truncate">
-                Video, Song, Image upload hone par phone par alert payein
+                Naye live updates, messages aur alerts phone par payein
               </div>
             </div>
             <button
@@ -4474,12 +3984,7 @@ export default function App() {
           <HomeFeed
             videos={fullVideos}
             allApprovedVideos={approvedVideos}
-            firestoreVideos={approvedVideos.filter(
-              (v) =>
-                v.id.startsWith('upload-') ||
-                cloudVideoIdSet.has(v.id) ||
-                serverVideos.some((sv) => sv.id === v.id)
-            )}
+            firestoreVideos={approvedVideos.filter((v) => cloudVideoIdSet.has(v.id))}
             latestPublishedId={latestPublishedId}
             prefetchedYouTubeSections={ytSectionsMap}
             videoMusicOverrides={videoAudioOverrides}
@@ -4577,9 +4082,7 @@ export default function App() {
             onLoadMore={() => void handleLoadMoreShorts()}
             onAddFreeMusic={handleOpenMusicPicker}
             onUseFreeSound={(track) => {
-              setPendingCreateSound(track);
-              handleSelectTab('create');
-              showToast(`Copyright-Free Sound ready: ${track.title}`);
+              showToast(`Copyright-Free Sound selected: ${track.title}`);
             }}
             onToggleLike={handleToggleLike}
             onToggleDislike={handleToggleDislike}
@@ -4616,8 +4119,6 @@ export default function App() {
             ownerApiToken={ownerApiToken}
             onSignIn={handleSignIn}
             onSwitchToDarshanDhana={() => handleSelectTab('home')}
-            onPostCardToFeed={handlePostCardToFeed}
-            onPostMomentToFeed={handlePostMomentToFeed}
             activeSection={samvadSection}
             onSectionChange={setSamvadSection}
             onToast={showToast}
@@ -4676,17 +4177,6 @@ export default function App() {
             currentUserName={effectiveAuthUser?.displayName || undefined}
             currentUserEmail={effectiveAuthUser?.email || undefined}
             onToast={showToast}
-          />
-        ) : activeTab === 'create' ? (
-          <CreateView
-            userChannels={userChannels}
-            activeChannelId={activeChannelId}
-            preselectedFreeSound={pendingCreateSound}
-            isOwnerAuthenticated={isOwnerAuthenticated}
-            onSelectChannel={setActiveChannelId}
-            onGoCreateChannel={() => handleSelectTab('profile')}
-            onPublish={handlePublishVideo}
-            onPolicyViolation={handlePolicyViolation}
           />
         ) : activeTab === 'shop' ? (
           <ShopView
@@ -5011,7 +4501,7 @@ export default function App() {
                     onChange={(e) => setEditCategory(e.target.value)}
                     className="w-full h-10 px-3 rounded-xl bg-white border border-[#FDA4AF] text-xs font-bold text-[#4C0519]"
                   >
-                    {VIDEO_CATEGORIES.filter((c) => c !== 'All' && c !== 'My Uploads').map((cat) => (
+                    {VIDEO_CATEGORIES.filter((c) => c !== 'All').map((cat) => (
                       <option key={cat} value={cat}>
                         {cat}
                       </option>

@@ -74,7 +74,6 @@ export const VIDEO_CATEGORIES = [
   'Health & Yoga',
   'Business',
   'Travel',
-  'My Uploads',
 ] as const;
 
 export const INITIAL_CHANNELS: CreatorChannel[] = [

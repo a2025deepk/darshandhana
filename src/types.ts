@@ -6,7 +6,6 @@ export type TabId =
   | 'news'
   | 'kids'
   | 'wallpapers'
-  | 'create'
   | 'shop'
   | 'notifications'
   | 'guide'

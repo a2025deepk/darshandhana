@@ -18,16 +18,14 @@ import {
   Store,
   Trash2,
   Trophy,
-  Upload,
   Wand2,
   X,
 } from 'lucide-react';
-import { ChangeEvent, FormEvent, useMemo, useRef, useState } from 'react';
+import { FormEvent, useMemo, useState } from 'react';
 import { formatCompactCount } from '../data/initialData';
 import {
   ADS_CONTACT_PHONE,
   ALLOWED_SHOP_STATE,
-  compressUploadedShopImage,
   computeOwnerUniqueId,
   createShopPosterDataUrl,
   generateUniqueShopId,
@@ -41,7 +39,6 @@ import { ClaimedOffer, GiveawayRecord, LocalAd, ShopAdItem, VideoItem } from '..
 import {
   auditUploadForCopyright,
   COPYRIGHT_REJECT_BANNER,
-  inspectFileForCopyright,
   ORIGINAL_UPLOAD_WARNING,
   recordBlockedCopyrightAttempt,
 } from '../utils/copyrightGuard';
@@ -118,9 +115,7 @@ export function ShopView({
     generateUniqueShopId(JHARKHAND_DISTRICTS[0].name)
   );
   const [isSaving, setIsSaving] = useState(false);
-  const [isUploadingImg, setIsUploadingImg] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const ownerUniqueId = useMemo(
     () => (authUser?.uid ? computeOwnerUniqueId(authUser.uid) : ''),
@@ -215,40 +210,6 @@ export function ShopView({
     setDistrict(nextDistrict);
     if (!editingAd) {
       setDraftUniqueShopId(generateUniqueShopId(nextDistrict));
-    }
-  };
-
-  const handleUploadShopImage = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      setFormError('Sirf JPG, PNG ya WebP image file chunein.');
-      return;
-    }
-    setFormError(null);
-    setIsUploadingImg(true);
-    try {
-      const audit = await inspectFileForCopyright(file);
-      if (!audit.allowed) {
-        recordBlockedCopyrightAttempt({
-          source: 'shop_ad',
-          channelHandle: shopName.trim() || 'shop_owner',
-          fileName: file.name,
-          snippet: file.name,
-          reason: audit.reason,
-        });
-        setFormError(`${COPYRIGHT_REJECT_BANNER} — ${audit.reason}`);
-        onToast?.(COPYRIGHT_REJECT_BANNER);
-        return;
-      }
-      const compressed = await compressUploadedShopImage(file);
-      setImageUrl(compressed);
-      onToast?.('Original Shop image upload aur optimize ho gayi!');
-    } catch {
-      setFormError('Image read nahi ho payi. Koi dusri photo try karein.');
-    } finally {
-      setIsUploadingImg(false);
-      if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
@@ -691,10 +652,10 @@ export function ShopView({
                 <div>
                   <h3 className="text-sm font-bold text-white flex items-center gap-2">
                     <ImagePlus className="w-4 h-4 text-amber-300" />
-                    <span>Shop Photo (Upload ya Poster Image Banayein)</span>
+                    <span>Shop Poster Image Banayein</span>
                   </h3>
                   <p className="text-xs text-slate-400 mt-0.5">
-                    Phone gallery se apni shop ki photo chunein, ya 1-click mein Shop Image create karein.
+                    1-click mein apni shop ke liye Sundar Poster Image banayein.
                   </p>
                   <p className="text-xs font-extrabold text-amber-300 mt-1">
                     {ORIGINAL_UPLOAD_WARNING}
@@ -702,22 +663,6 @@ export function ShopView({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/*"
-                    onChange={handleUploadShopImage}
-                    className="hidden"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    disabled={isUploadingImg}
-                    className="h-10 px-4 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-                  >
-                    <Upload className="w-3.5 h-3.5" />
-                    <span>{isUploadingImg ? 'Uploading...' : 'Upload Shop Photo'}</span>
-                  </button>
                   <button
                     type="button"
                     onClick={handleGenerateShopPoster}
@@ -767,7 +712,7 @@ export function ShopView({
               ) : (
                 <div className="max-w-xl rounded-xl border border-dashed border-white/20 bg-[#0F131C] p-6 text-center space-y-1">
                   <p className="text-xs font-semibold text-slate-300">
-                    &ldquo;Upload Shop Photo&rdquo; ya &ldquo;Create Poster Image&rdquo; par click karein.
+                    &ldquo;Create Poster Image&rdquo; par click karke shop poster banayein.
                   </p>
                 </div>
               )}

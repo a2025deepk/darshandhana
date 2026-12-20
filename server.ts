@@ -40,8 +40,6 @@ function resolveWritableDataDir(): string {
 }
 
 const DATA_DIR = resolveWritableDataDir();
-const UPLOADS_DIR = path.resolve(DATA_DIR, 'uploads');
-const VIDEOS_JSON_PATH = path.resolve(DATA_DIR, 'published-videos.json');
 const SHOP_ADS_JSON_PATH = path.resolve(DATA_DIR, 'shop-ads.json');
 const CHANNEL_UPDATES_JSON_PATH = path.resolve(DATA_DIR, 'channel-updates.json');
 const SAMVAD_JSON_PATH = path.resolve(DATA_DIR, 'samvad-hub.json');
@@ -55,7 +53,6 @@ const PUSH_SUBS_JSON_PATH = path.resolve(DATA_DIR, 'push-subscriptions.json');
 const BACKUP_DIR = path.resolve(DATA_DIR, '.backup');
 
 try {
-  fs.mkdirSync(UPLOADS_DIR, { recursive: true });
   fs.mkdirSync(BACKUP_DIR, { recursive: true });
 } catch {
   // ignore
@@ -136,7 +133,6 @@ for (const storePath of [
   APP_ACCOUNTS_JSON_PATH,
   APP_TELEMETRY_JSON_PATH,
   OWNER_CONFIG_JSON_PATH,
-  VIDEOS_JSON_PATH,
   SHOP_ADS_JSON_PATH,
   CHANNEL_UPDATES_JSON_PATH,
   SAMVAD_JSON_PATH,
@@ -144,7 +140,6 @@ for (const storePath of [
   VAPID_KEYS_JSON_PATH,
   PUSH_SUBS_JSON_PATH,
   path.join(DATA_DIR, 'real-engagement.json'),
-  path.join(DATA_DIR, 'uploaded-songs.json'),
 ]) {
   try {
     const bp = getBackupPath(storePath);
@@ -658,60 +653,11 @@ function checkServerIllegalContent(
   return null;
 }
 
-interface StoredVideoRecord {
-  id: string;
-  format: 'full' | 'short';
-  title: string;
-  handle: string;
-  channelName: string;
-  subscribers: number;
-  caption: string;
-  hashtags: string[];
-  category: string;
-  durationSec: number;
-  durationLabel: string;
-  views: number;
-  likes: number;
-  thumbnail: string;
-  avatarBg: string;
-  avatarInitials: string;
-  videoUrl?: string;
-  youtubeId?: string;
-  publishedAt: string;
-  sceneTone: 'sunset' | 'monsoon' | 'hearth' | 'river' | 'courtyard';
-  coinReward: number;
-  moderationStatus?: 'pending' | 'approved' | 'warning' | 'rejected';
-  moderationReason?: string;
-  pinnedTop?: boolean;
-  creatorAge?: number;
-  city?: string;
-  state?: string;
-  country?: string;
-  ownerUid?: string;
-  comments: Array<{
-    id: string;
-    author: string;
-    handle: string;
-    text: string;
-    timeAgo: string;
-    likes: number;
-  }>;
-  savedAtMs?: number;
-}
-
 function sanitizeId(raw: string): string {
   const cleaned = String(raw || '')
     .replace(/[^a-zA-Z0-9_-]/g, '')
     .slice(0, 96);
-  return cleaned || `upload-${Date.now()}`;
-}
-
-function readStoredVideos(): StoredVideoRecord[] {
-  return readJsonWithBackup<StoredVideoRecord[]>(VIDEOS_JSON_PATH, [], Array.isArray);
-}
-
-function writeStoredVideos(videos: StoredVideoRecord[]): void {
-  writeJsonAtomicWithBackup(VIDEOS_JSON_PATH, videos);
+  return cleaned || `item-${Date.now()}`;
 }
 
 interface StoredShopAdRecord {
@@ -1259,60 +1205,13 @@ function writeStoredSamvadContacts(contacts: StoredSamvadContact[]): void {
   writeJsonAtomicWithBackup(SAMVAD_CONTACTS_JSON_PATH, contacts.slice(0, 5000));
 }
 
-function guessExtension(contentType: string, rawFileName: string): string {
-  const lowerCt = (contentType || '').toLowerCase();
-  if (lowerCt.includes('mp4')) return '.mp4';
-  if (lowerCt.includes('webm')) return '.webm';
-  if (lowerCt.includes('quicktime') || lowerCt.includes('mov')) return '.mov';
-  if (lowerCt.includes('3gpp')) return '.3gp';
-  if (lowerCt.includes('mpeg') || lowerCt.includes('mp3')) return '.mp3';
-  if (lowerCt.includes('wav')) return '.wav';
-  if (lowerCt.includes('ogg')) return '.ogg';
-  if (lowerCt.includes('m4a') || lowerCt.includes('aac')) return '.m4a';
-
-  const extMatch = (rawFileName || '').toLowerCase().match(/\.(mp4|webm|mov|m4v|3gp|mkv|mp3|wav|m4a|ogg|aac)$/);
-  if (extMatch) return `.${extMatch[1]}`;
-  return '.mp4';
-}
-
-function getMimeTypeForFilename(filename: string): string {
-  const ext = path.extname(filename).toLowerCase();
-  const map: Record<string, string> = {
-    '.mp4': 'video/mp4',
-    '.m4v': 'video/mp4',
-    '.webm': 'video/webm',
-    '.mov': 'video/quicktime',
-    '.3gp': 'video/3gpp',
-    '.mkv': 'video/x-matroska',
-    '.mp3': 'audio/mpeg',
-    '.wav': 'audio/wav',
-    '.m4a': 'audio/mp4',
-    '.ogg': 'audio/ogg',
-    '.aac': 'audio/aac',
-    '.jpg': 'image/jpeg',
-    '.jpeg': 'image/jpeg',
-    '.png': 'image/png',
-    '.webp': 'image/webp',
-  };
-  return map[ext] || 'application/octet-stream';
-}
-
-function persistBase64ThumbnailIfNeeded(safeId: string, thumbnail: string): string {
-  if (!thumbnail || !thumbnail.startsWith('data:image/')) {
-    return thumbnail;
+function sanitizeRemoteImageUrl(rawUrl: string): string {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed) return '';
+  if (/^https?:\/\//i.test(trimmed) || trimmed.startsWith('/assets/')) {
+    return trimmed.slice(0, 600);
   }
-  const match = thumbnail.match(/^data:image\/(jpeg|jpg|png|webp);base64,(.+)$/i);
-  if (!match) return thumbnail;
-  try {
-    fs.mkdirSync(UPLOADS_DIR, { recursive: true });
-    const ext = match[1].toLowerCase() === 'png' ? '.png' : match[1].toLowerCase() === 'webp' ? '.webp' : '.jpg';
-    const fileName = `${safeId}-thumb${ext}`;
-    const fullPath = path.join(UPLOADS_DIR, fileName);
-    fs.writeFileSync(fullPath, Buffer.from(match[2], 'base64'));
-    return `/uploads/${fileName}`;
-  } catch {
-    return thumbnail;
-  }
+  return '';
 }
 
 async function startServer() {
@@ -1358,7 +1257,7 @@ async function startServer() {
   });
 
   const broadcastSamvadEvent = (payload: {
-    type: 'sync' | 'message' | 'activity' | 'engagement' | 'songs_updated' | 'push_alert';
+    type: 'sync' | 'message' | 'activity' | 'engagement' | 'push_alert';
     circleId?: string;
     message?: StoredSamvadMessage;
     activity?: StoredTelemetryActivity;
@@ -1369,27 +1268,6 @@ async function startServer() {
     likes?: number;
     dislikes?: number;
     subscribers?: number;
-    action?: 'upsert' | 'delete';
-    song?: {
-      id: string;
-      videoId: string;
-      title: string;
-      artist: string;
-      thumbnail: string;
-      audioUrl?: string;
-      publishedAt: string;
-      timeAgo: string;
-      durationLabel?: string;
-      mood: string;
-      watchUrl: string;
-      license?: string;
-      isUserUpload: boolean;
-      ownerUid: string;
-      ownerName: string;
-      ownerHandle?: string;
-      language?: string;
-    };
-    deletedSongId?: string;
     alert?: {
       id: string;
       title: string;
@@ -1439,7 +1317,7 @@ async function startServer() {
     const trimmed = raw.trim();
     if (!trimmed || trimmed.startsWith('blob:') || trimmed.startsWith('data:')) return undefined;
     if (/^https?:\/\//i.test(trimmed)) return trimmed.slice(0, 600);
-    if (trimmed.startsWith('/uploads/') || trimmed.startsWith('/assets/')) {
+    if (trimmed.startsWith('/assets/')) {
       return trimmed.slice(0, 600);
     }
     return undefined;
@@ -1573,254 +1451,15 @@ async function startServer() {
     }
   );
 
-  // Stream uploaded video/audio/thumbnail files with full HTTP Range (206) support for mobile playback
-  app.get('/uploads/:filename', (req: Request, res: Response) => {
-    const rawName = path.basename(String(req.params.filename || ''));
-    if (!rawName || !/^[a-zA-Z0-9._-]+$/.test(rawName)) {
-      res.status(400).send('Invalid filename');
-      return;
-    }
-    const filePath = path.resolve(UPLOADS_DIR, rawName);
-    if (!filePath.startsWith(UPLOADS_DIR + path.sep) || !fs.existsSync(filePath)) {
-      res.status(404).send('File not found');
-      return;
-    }
-
-    const stat = fs.statSync(filePath);
-    const total = stat.size;
-    const contentType = getMimeTypeForFilename(rawName);
-    const range = req.headers.range;
-
-    res.setHeader('Accept-Ranges', 'bytes');
-    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-
-    if (range) {
-      const match = range.match(/bytes=(\d*)-(\d*)/);
-      const start = match && match[1] ? Number.parseInt(match[1], 10) : 0;
-      const end = match && match[2] ? Math.min(total - 1, Number.parseInt(match[2], 10)) : total - 1;
-      if (Number.isNaN(start) || Number.isNaN(end) || start > end || start >= total) {
-        res.status(416).setHeader('Content-Range', `bytes */${total}`).end();
-        return;
-      }
-      const chunkSize = end - start + 1;
-      res.writeHead(206, {
-        'Content-Range': `bytes ${start}-${end}/${total}`,
-        'Content-Length': chunkSize,
-        'Content-Type': contentType,
-      });
-      fs.createReadStream(filePath, { start, end }).pipe(res);
-      return;
-    }
-
-    res.writeHead(200, {
-      'Content-Length': total,
-      'Content-Type': contentType,
-    });
-    fs.createReadStream(filePath).pipe(res);
+  // File/video/audio upload storage system removed (zero-storage mode)
+  app.use('/uploads', (_req: Request, res: Response) => {
+    res.status(410).json({ error: 'File upload storage disabled' });
   });
-
-  // 1. List all permanently published videos (newest first)
   app.get('/api/published-videos', (_req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
-    const videos = readStoredVideos().sort((a, b) => (b.savedAtMs ?? 0) - (a.savedAtMs ?? 0));
-    res.json({ videos });
+    res.json({ videos: [] });
   });
 
-  // 2. Upload raw video/audio binary file permanently for a published video ID
-  app.post(
-    '/api/published-videos/:id/media',
-    express.raw({ type: '*/*', limit: '500mb' }),
-    (req: Request, res: Response) => {
-      try {
-        const safeId = sanitizeId(String(req.params.id || ''));
-        const body = req.body;
-        if (!Buffer.isBuffer(body) || body.length === 0) {
-          res.status(400).json({ error: 'Empty media body' });
-          return;
-        }
-        const contentType = String(req.headers['content-type'] || 'video/mp4');
-        const rawFileName = String(req.headers['x-file-name'] || '');
-        const ext = guessExtension(contentType, rawFileName);
-        const fileName = `${safeId}${ext}`;
-        const filePath = path.resolve(UPLOADS_DIR, fileName);
-        if (!filePath.startsWith(UPLOADS_DIR)) {
-          res.status(400).json({ error: 'Invalid upload path' });
-          return;
-        }
-        fs.writeFileSync(filePath, body);
-        const videoUrl = `/uploads/${fileName}`;
-
-        // Also update existing metadata entry if metadata arrived first
-        const list = readStoredVideos();
-        const idx = list.findIndex((v) => v.id === safeId);
-        if (idx >= 0) {
-          list[idx] = { ...list[idx], videoUrl };
-          writeStoredVideos(list);
-        }
-
-        res.json({ ok: true, videoUrl });
-      } catch (err) {
-        console.error('Media upload failed:', err);
-        res.status(500).json({ error: 'Failed to save video file' });
-      }
-    }
-  );
-
-  // 3. Save/upsert published video metadata permanently
-  app.post('/api/published-videos', async (req: Request, res: Response) => {
-    try {
-      const incoming = req.body as Partial<StoredVideoRecord> | null;
-      if (!incoming || typeof incoming !== 'object' || !incoming.id || !incoming.title) {
-        res.status(400).json({ error: 'Missing required video fields' });
-        return;
-      }
-
-      const copyrightHit = checkServerCopyright([
-        incoming.title,
-        incoming.caption,
-        incoming.videoUrl,
-        Array.isArray(incoming.hashtags) ? incoming.hashtags.join(' ') : '',
-      ]);
-      if (copyrightHit) {
-        res.status(400).json({
-          error: 'Copyright Content - Upload Not Allowed',
-          reason: `Detected blocked/copyrighted content ("${copyrightHit}"). Sirf apna Original content upload kare, copy kiya to Reject ho jayega.`,
-        });
-        return;
-      }
-
-      const safeId = sanitizeId(incoming.id);
-      const list = readStoredVideos();
-      const existing = list.find((v) => v.id === safeId);
-
-      const safeThumb = persistBase64ThumbnailIfNeeded(
-        safeId,
-        String(incoming.thumbnail || existing?.thumbnail || '')
-      );
-
-      // Never persist ephemeral browser blob: URLs on server
-      const incomingUrl =
-        typeof incoming.videoUrl === 'string' && !incoming.videoUrl.startsWith('blob:')
-          ? incoming.videoUrl
-          : undefined;
-
-      const record: StoredVideoRecord = {
-        id: safeId,
-        format: incoming.format === 'short' ? 'short' : 'full',
-        title: String(incoming.title).trim().slice(0, 140),
-        handle: String(incoming.handle || '@darshandhana_you').trim().slice(0, 48),
-        channelName: String(incoming.channelName || 'DarshanDhana Studio').trim().slice(0, 80),
-        subscribers: Number(incoming.subscribers) || 0,
-        caption: String(incoming.caption || incoming.title).trim().slice(0, 500),
-        hashtags: Array.isArray(incoming.hashtags) ? incoming.hashtags.map(String).slice(0, 12) : ['#DarshanDhana'],
-        category: String(incoming.category || 'Village Life').trim().slice(0, 48),
-        durationSec: Math.max(1, Math.round(Number(incoming.durationSec) || 30)),
-        durationLabel: String(incoming.durationLabel || '0:30').slice(0, 16),
-        views: Math.max(0, Number(incoming.views) || 0),
-        likes: Math.max(0, Number(incoming.likes) || 0),
-        thumbnail: safeThumb,
-        avatarBg: String(incoming.avatarBg || '#E11D48').slice(0, 20),
-        avatarInitials: String(incoming.avatarInitials || 'DD').slice(0, 4),
-        videoUrl: incomingUrl ?? existing?.videoUrl,
-        youtubeId: incoming.youtubeId ? String(incoming.youtubeId).slice(0, 24) : existing?.youtubeId,
-        publishedAt: String(incoming.publishedAt || 'Published').slice(0, 40),
-        sceneTone: incoming.sceneTone || 'sunset',
-        coinReward: Number(incoming.coinReward) || 15,
-        moderationStatus: incoming.moderationStatus || 'approved',
-        pinnedTop: Boolean(incoming.pinnedTop),
-        creatorAge: incoming.creatorAge ? Number(incoming.creatorAge) : 21,
-        city: incoming.city ? String(incoming.city).slice(0, 60) : 'Kaua Kol',
-        state: incoming.state ? String(incoming.state).slice(0, 60) : 'Bihar',
-        country: incoming.country ? String(incoming.country).slice(0, 60) : 'India',
-        ownerUid: incoming.ownerUid ? String(incoming.ownerUid).slice(0, 128) : existing?.ownerUid,
-        comments: Array.isArray(incoming.comments) ? incoming.comments : existing?.comments ?? [],
-        savedAtMs: existing?.savedAtMs ?? Date.now(),
-      };
-
-      const nextList = [record, ...list.filter((v) => v.id !== safeId)].slice(0, 100);
-      writeStoredVideos(nextList);
-
-      try {
-        const uploader = await verifySamvadRequestUser(req);
-        const accounts = readStoredAppAccounts();
-        const acctMatch = accounts.find((a) => a.uid === (record.ownerUid || uploader?.uid));
-        const actorEmail =
-          uploader?.email ||
-          acctMatch?.email ||
-          (typeof (req.body as { userEmail?: string })?.userEmail === 'string'
-            ? String((req.body as { userEmail?: string }).userEmail).trim().toLowerCase()
-            : 'creator@darshandhana.app');
-        const act = recordTelemetryActivity({
-          app: 'darshandhana',
-          uid: uploader?.uid || record.ownerUid || acctMatch?.uid || 'creator',
-          userName: uploader?.name || record.channelName,
-          userEmail: actorEmail,
-          actionType: 'published_video',
-          summary: `Published ${record.format === 'short' ? 'Short' : 'Video'}: "${record.title}"`,
-          channelId: record.id,
-          channelName: record.channelName,
-          channelHandle: record.handle,
-          mediaUrl: record.thumbnail || record.videoUrl,
-          mediaType: 'video',
-        });
-        broadcastSamvadEvent({ type: 'activity', activity: sanitizeActivityForPublicWs(act) });
-      } catch {
-        // non-blocking telemetry
-      }
-
-      if (!existing) {
-        const incomingKind = (incoming as { mediaKind?: string }).mediaKind;
-        const mediaKind: 'video' | 'audio' = incomingKind === 'audio' ? 'audio' : 'video';
-        const mediaLabel =
-          mediaKind === 'audio'
-            ? 'New Audio'
-            : record.format === 'short'
-              ? 'New Short Video'
-              : 'New Video';
-        emitRichUploadAlert({
-          title: `${record.channelName} • ${mediaLabel}`,
-          body: `${record.title} — Dekhne ke liye tap karein!`,
-          url: record.format === 'short' ? `/?tab=shorts` : `/?watch=${encodeURIComponent(record.id)}`,
-          tag: `dd-upload-${record.id}`,
-          image: record.thumbnail,
-          channelName: record.handle || record.channelName,
-          mediaKind,
-          source: 'darshandhana',
-        });
-      }
-
-      res.json({ ok: true, video: record });
-    } catch (err) {
-      console.error('Save video metadata failed:', err);
-      res.status(500).json({ error: 'Failed to save video metadata' });
-    }
-  });
-
-  // 4. Delete a published video permanently
-  app.delete('/api/published-videos/:id', (req: Request, res: Response) => {
-    try {
-      const safeId = sanitizeId(String(req.params.id || ''));
-      const list = readStoredVideos();
-      const nextList = list.filter((v) => v.id !== safeId);
-      writeStoredVideos(nextList);
-
-      // Remove matching media/thumbnail files in uploads dir
-      try {
-        const files = fs.readdirSync(UPLOADS_DIR);
-        for (const f of files) {
-          if (f.startsWith(`${safeId}.`) || f.startsWith(`${safeId}-thumb.`)) {
-            fs.unlinkSync(path.join(UPLOADS_DIR, f));
-          }
-        }
-      } catch {
-        // Ignore cleanup errors
-      }
-
-      res.json({ ok: true });
-    } catch {
-      res.status(500).json({ error: 'Failed to delete video' });
-    }
-  });
 
   // 4b. Jharkhand Shop Owner Ads API (Only Jharkhand State, ₹300/Month Plan, Manual Create/Update)
   app.get('/api/shop-ads', (_req: Request, res: Response) => {
@@ -1845,8 +1484,7 @@ async function startServer() {
       const list = readStoredShopAds();
       const existing = list.find((a) => a.id === safeId);
 
-      const safeImageUrl = persistBase64ThumbnailIfNeeded(
-        safeId,
+      const safeImageUrl = sanitizeRemoteImageUrl(
         String(incoming.imageUrl || existing?.imageUrl || '')
       );
 
@@ -1949,10 +1587,8 @@ async function startServer() {
       const safeId = sanitizeId(incoming.id || `upd-${Date.now()}`);
       const safeMediaUrl =
         mediaType === 'photo'
-          ? persistBase64ThumbnailIfNeeded(safeId, rawMediaUrl)
-          : rawMediaUrl.startsWith('/uploads/') || rawMediaUrl.startsWith('blob:')
-            ? rawMediaUrl
-            : '';
+          ? sanitizeRemoteImageUrl(rawMediaUrl)
+          : '';
 
       const record: StoredChannelUpdateRecord = {
         id: safeId,
@@ -2310,48 +1946,8 @@ async function startServer() {
     }
   });
 
-  // Upload Video or Voice Note binary for Samvad Chat Messages (with server copyright filename guard)
-  app.post(
-    '/api/samvad/media/:id',
-    express.raw({ type: '*/*', limit: '100mb' }),
-    async (req: Request, res: Response) => {
-      try {
-        const verified = await verifySamvadRequestUser(req);
-        if (!verified) {
-          res.status(401).json({ error: 'Media bhejne ke liye pehle Login karein.' });
-          return;
-        }
-        const safeId = sanitizeId(String(req.params.id || ''));
-        const body = req.body;
-        if (!Buffer.isBuffer(body) || body.length === 0) {
-          res.status(400).json({ error: 'Empty media file' });
-          return;
-        }
-        const contentType = String(req.headers['content-type'] || 'video/mp4');
-        const rawFileName = decodeURIComponent(String(req.headers['x-file-name'] || ''));
-        const copyrightHit = checkServerCopyright([rawFileName]);
-        if (copyrightHit) {
-          res.status(400).json({
-            error: 'Copyright Content - Upload Not Allowed',
-            reason: `Blocked file source ("${copyrightHit}"). Sirf apna Original video/audio bhejein.`,
-          });
-          return;
-        }
-        const ext = guessExtension(contentType, rawFileName);
-        const fileName = `samvad-${safeId}${ext}`;
-        const filePath = path.resolve(UPLOADS_DIR, fileName);
-        if (!filePath.startsWith(UPLOADS_DIR)) {
-          res.status(400).json({ error: 'Invalid upload path' });
-          return;
-        }
-        fs.writeFileSync(filePath, body);
-        res.json({ ok: true, mediaUrl: `/uploads/${fileName}` });
-      } catch (err) {
-        console.error('Samvad media upload failed:', err);
-        res.status(500).json({ error: 'Video/Audio upload fail ho gaya.' });
-      }
-    }
-  );
+  // Media file uploads removed (zero-storage mode)
+
 
   app.post('/api/samvad/circles/join', async (req: Request, res: Response) => {
     try {
@@ -2640,11 +2236,8 @@ async function startServer() {
       const safeId = sanitizeId(body.id || `sm-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`);
       const safeMediaUrl =
         mediaType === 'photo'
-          ? persistBase64ThumbnailIfNeeded(safeId, rawMediaUrl)
-          : (mediaType === 'audio' || mediaType === 'video') &&
-              (rawMediaUrl.startsWith('/uploads/') || rawMediaUrl.startsWith(`data:${mediaType}/`))
-            ? rawMediaUrl
-            : '';
+          ? sanitizeRemoteImageUrl(rawMediaUrl)
+          : '';
 
       const expiresInHours: 0 | 1 | 24 =
         body.expiresInHours === 1 ? 1 : body.expiresInHours === 24 ? 24 : 0;
@@ -2994,7 +2587,7 @@ async function startServer() {
       }
 
       const safeId = sanitizeId(body?.id || `mom-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`);
-      const safeMediaUrl = hasPhoto ? persistBase64ThumbnailIfNeeded(safeId, rawMediaUrl) : undefined;
+      const safeMediaUrl = hasPhoto ? sanitizeRemoteImageUrl(rawMediaUrl) || undefined : undefined;
       const now = Date.now();
       const moment: StoredSamvadMoment = {
         id: safeId,
@@ -3482,16 +3075,6 @@ async function startServer() {
       const safeId = sanitizeId(String(req.params.id || ''));
       const list = readStoredShopAds();
       writeStoredShopAds(list.filter((a) => a.id !== safeId));
-      try {
-        const files = fs.readdirSync(UPLOADS_DIR);
-        for (const f of files) {
-          if (f.startsWith(`${safeId}-thumb.`)) {
-            fs.unlinkSync(path.join(UPLOADS_DIR, f));
-          }
-        }
-      } catch {
-        // Ignore cleanup errors
-      }
       res.json({ ok: true });
     } catch {
       res.status(500).json({ error: 'Failed to delete shop ad' });
@@ -4798,272 +4381,8 @@ async function startServer() {
     }
   });
 
-  // ── User-Uploaded Songs API (Authenticated Upload + Strict Owner-Only Delete) ──
-  interface StoredUploadedSong {
-    id: string;
-    videoId: string;
-    title: string;
-    artist: string;
-    thumbnail: string;
-    audioUrl?: string;
-    publishedAt: string;
-    timeAgo: string;
-    durationLabel?: string;
-    mood: string;
-    watchUrl: string;
-    license?: string;
-    isUserUpload: true;
-    ownerUid: string;
-    ownerName: string;
-    ownerHandle?: string;
-    language?: string;
-    savedAtMs: number;
-  }
+  // User-uploaded songs storage removed (zero-storage mode)
 
-  const UPLOADED_SONGS_JSON_PATH = path.join(DATA_DIR, 'uploaded-songs.json');
-
-  const readUploadedSongs = (): StoredUploadedSong[] => {
-    return readJsonWithBackup<StoredUploadedSong[]>(UPLOADED_SONGS_JSON_PATH, [], Array.isArray);
-  };
-
-  const writeUploadedSongs = (songs: StoredUploadedSong[]) => {
-    writeJsonAtomicWithBackup(UPLOADED_SONGS_JSON_PATH, songs.slice(0, 200));
-  };
-
-  const ALLOWED_SONG_AUDIO_EXTS = new Set(['.mp3', '.wav', '.m4a', '.ogg', '.aac', '.webm']);
-
-  const toPublicSong = (s: StoredUploadedSong) => ({
-    id: s.id,
-    videoId: s.videoId,
-    title: s.title,
-    artist: s.artist,
-    thumbnail: s.thumbnail,
-    audioUrl: s.audioUrl,
-    publishedAt: s.publishedAt,
-    timeAgo: s.timeAgo,
-    durationLabel: s.durationLabel,
-    mood: s.mood,
-    watchUrl: s.watchUrl,
-    license: s.license || 'Original Upload',
-    isUserUpload: true as const,
-    ownerUid: s.ownerUid,
-    ownerName: s.ownerName,
-    ownerHandle: s.ownerHandle,
-    language: s.language,
-  });
-
-  app.get('/api/songs/uploaded', (_req: Request, res: Response) => {
-    res.setHeader('Cache-Control', 'no-store');
-    const songs = readUploadedSongs()
-      .sort((a, b) => (b.savedAtMs ?? 0) - (a.savedAtMs ?? 0))
-      .map(toPublicSong);
-    res.json({ ok: true, songs });
-  });
-
-  app.post('/api/songs/uploaded', async (req: Request, res: Response) => {
-    try {
-      const verified = await verifySamvadRequestUser(req);
-      if (!verified) {
-        res.status(401).json({
-          error: 'Song upload karne ke liye apni ID se Sign In / Login karein.',
-        });
-        return;
-      }
-      const body = req.body as {
-        id?: string;
-        title?: string;
-        artist?: string;
-        mood?: string;
-        language?: string;
-        durationLabel?: string;
-        coverDataUrl?: string;
-      };
-      const title = String(body?.title || '').trim().slice(0, 120);
-      const artist = String(body?.artist || verified.name || 'Creator').trim().slice(0, 80);
-      if (!title) {
-        res.status(400).json({ error: 'Song title zaroori hai.' });
-        return;
-      }
-      const copyrightHit = checkServerCopyright([title, artist]);
-      if (copyrightHit) {
-        res.status(400).json({
-          error: `Copyright content ("${copyrightHit}") allowed nahi hai. Sirf apna Original ya Copyright-Free song upload karein.`,
-        });
-        return;
-      }
-
-      const rawId = body?.id ? sanitizeId(String(body.id)) : `song-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-      const safeId = rawId.startsWith('song-') ? rawId : `song-${rawId}`;
-      const list = readUploadedSongs();
-      const existing = list.find((s) => s.id === safeId);
-      if (existing && existing.ownerUid !== verified.uid) {
-        res.status(403).json({
-          error: 'Sirf jis ID se ye song upload hua hai wahi ise update kar sakta hai.',
-        });
-        return;
-      }
-
-      const rawCover = String(body?.coverDataUrl || '').trim();
-      const safeThumb = rawCover
-        ? persistBase64ThumbnailIfNeeded(safeId, rawCover)
-        : existing?.thumbnail || '/assets/darshandhana-logo-512.png?v=2';
-      const mood = normalizeSongMood(String(body?.mood || 'trending').toLowerCase());
-      const language = String(body?.language || 'Hindi').trim().slice(0, 32);
-      const durationLabel = String(body?.durationLabel || 'Audio').trim().slice(0, 16);
-      const ownerHandle = `@${(verified.name || 'creator')
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '_')
-        .replace(/^_+|_+$/g, '')
-        .slice(0, 24) || 'creator'}`;
-
-      const record: StoredUploadedSong = {
-        id: safeId,
-        videoId: safeId,
-        title,
-        artist,
-        thumbnail: safeThumb,
-        audioUrl: existing?.audioUrl,
-        publishedAt: existing?.publishedAt || new Date().toISOString(),
-        timeAgo: existing?.timeAgo || 'Just now',
-        durationLabel,
-        mood,
-        watchUrl: `/?tab=songs`,
-        license: 'Original Upload',
-        isUserUpload: true,
-        ownerUid: verified.uid,
-        ownerName: verified.name || artist,
-        ownerHandle,
-        language,
-        savedAtMs: existing?.savedAtMs ?? Date.now(),
-      };
-
-      const nextList = [record, ...list.filter((s) => s.id !== safeId)].slice(0, 200);
-      writeUploadedSongs(nextList);
-
-      const pub = toPublicSong(record);
-      broadcastSamvadEvent({ type: 'songs_updated', action: 'upsert', song: pub });
-
-      if (!existing) {
-        emitRichUploadAlert({
-          title: `${record.artist} • New Song`,
-          body: `${record.title} — Songs section me sunne ke liye tap karein!`,
-          url: '/?tab=songs',
-          tag: `dd-song-${record.id}`,
-          image: record.thumbnail,
-          channelName: record.ownerHandle || record.artist,
-          mediaKind: 'audio',
-          source: 'darshandhana',
-        });
-      }
-
-      res.json({ ok: true, song: pub });
-    } catch (err) {
-      console.error('Upload song metadata failed:', err);
-      res.status(500).json({ error: 'Song metadata save nahi ho paya.' });
-    }
-  });
-
-  app.post(
-    '/api/songs/uploaded/:id/media',
-    express.raw({ type: '*/*', limit: '60mb' }),
-    async (req: Request, res: Response) => {
-      try {
-        const verified = await verifySamvadRequestUser(req);
-        if (!verified) {
-          res.status(401).json({ error: 'Song upload karne ke liye Sign In zaroori hai.' });
-          return;
-        }
-        const safeId = sanitizeId(String(req.params.id || ''));
-        const list = readUploadedSongs();
-        const idx = list.findIndex((s) => s.id === safeId);
-        if (idx === -1) {
-          res.status(404).json({ error: 'Song record nahi mila.' });
-          return;
-        }
-        if (list[idx].ownerUid !== verified.uid) {
-          res.status(403).json({
-            error: 'Sirf jis ID se ye song bana hai wahi iska audio upload kar sakta hai.',
-          });
-          return;
-        }
-        const body = req.body;
-        if (!Buffer.isBuffer(body) || body.length === 0) {
-          res.status(400).json({ error: 'Empty audio file.' });
-          return;
-        }
-        const contentType = String(req.headers['content-type'] || 'audio/mpeg');
-        const rawFileName = String(req.headers['x-file-name'] || 'song.mp3');
-        let ext = guessExtension(contentType, rawFileName);
-        if (!ALLOWED_SONG_AUDIO_EXTS.has(ext)) {
-          ext = '.mp3';
-        }
-        const fileName = `${safeId}${ext}`;
-        const filePath = path.resolve(UPLOADS_DIR, fileName);
-        if (!filePath.startsWith(UPLOADS_DIR + path.sep)) {
-          res.status(400).json({ error: 'Invalid upload path' });
-          return;
-        }
-        fs.writeFileSync(filePath, body);
-        const audioUrl = `/uploads/${fileName}`;
-        list[idx] = { ...list[idx], audioUrl };
-        writeUploadedSongs(list);
-
-        const pub = toPublicSong(list[idx]);
-        broadcastSamvadEvent({ type: 'songs_updated', action: 'upsert', song: pub });
-        res.json({ ok: true, audioUrl, song: pub });
-      } catch (err) {
-        console.error('Upload song audio failed:', err);
-        res.status(500).json({ error: 'Audio file save nahi ho payi.' });
-      }
-    }
-  );
-
-  app.delete('/api/songs/uploaded/:id', async (req: Request, res: Response) => {
-    try {
-      const verified = await verifySamvadRequestUser(req);
-      if (!verified) {
-        res.status(401).json({
-          error: 'Song delete karne ke liye apni ID se Sign In / Login karein.',
-        });
-        return;
-      }
-      const safeId = sanitizeId(String(req.params.id || ''));
-      const list = readUploadedSongs();
-      const target = list.find((s) => s.id === safeId);
-      if (!target) {
-        res.status(404).json({ error: 'Song nahi mila.' });
-        return;
-      }
-      if (target.ownerUid !== verified.uid) {
-        res.status(403).json({
-          error: 'Sirf jis ID se ye song upload hua hai wahi ise delete kar sakta hai.',
-        });
-        return;
-      }
-      const nextList = list.filter((s) => s.id !== safeId);
-      writeUploadedSongs(nextList);
-
-      try {
-        const files = fs.readdirSync(UPLOADS_DIR);
-        for (const f of files) {
-          if (f.startsWith(`${safeId}.`) || f.startsWith(`${safeId}-`)) {
-            const p = path.resolve(UPLOADS_DIR, f);
-            if (p.startsWith(UPLOADS_DIR + path.sep) && fs.existsSync(p)) {
-              fs.unlinkSync(p);
-            }
-          }
-        }
-      } catch {
-        // non-blocking cleanup
-      }
-
-      broadcastSamvadEvent({ type: 'songs_updated', action: 'delete', deletedSongId: safeId });
-      res.json({ ok: true, deletedSongId: safeId });
-    } catch (err) {
-      console.error('Delete uploaded song failed:', err);
-      res.status(500).json({ error: 'Song delete nahi ho paya.' });
-    }
-  });
 
   // ============================================================================
   // COPYRIGHT-FREE YOUTUBE HOME SECTIONS PROXY (/api/youtube/sections)

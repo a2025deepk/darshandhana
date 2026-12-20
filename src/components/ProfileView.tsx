@@ -455,7 +455,7 @@ export function ProfileView({
                 onChange={(e) => setNewCategory(e.target.value)}
                 className="w-full h-10 px-3 rounded-xl bg-[#FFF5F7] border border-[#FDA4AF] text-sm font-semibold text-[#4C0519]"
               >
-                {VIDEO_CATEGORIES.filter((c) => c !== 'All' && c !== 'My Uploads').map((cat) => (
+                {VIDEO_CATEGORIES.filter((c) => c !== 'All').map((cat) => (
                   <option key={cat} value={cat}>
                     {cat}
                   </option>
@@ -603,7 +603,7 @@ export function ProfileView({
 
         {channelVideos.length === 0 ? (
           <p className="text-sm text-[#881337]">
-            No videos uploaded on this channel yet. Tap Create (+) to record or upload!
+            No videos found on this channel right now.
           </p>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">

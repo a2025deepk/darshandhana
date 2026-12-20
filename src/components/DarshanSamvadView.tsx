@@ -691,33 +691,6 @@ function compressPhotoFile(file: File): Promise<string> {
   });
 }
 
-async function uploadSamvadMediaToServer(
-  msgId: string,
-  blob: Blob,
-  fileName?: string
-): Promise<string> {
-  const headers = await getFirebaseAuthHeaders({
-    'Content-Type': blob.type || 'application/octet-stream',
-    ...(fileName ? { 'X-File-Name': encodeURIComponent(fileName) } : {}),
-  });
-  const res = await fetch(`/api/samvad/media/${encodeURIComponent(msgId)}`, {
-    method: 'POST',
-    headers,
-    body: blob,
-  });
-  if (isBackendRouteMissing(res)) {
-    throw new Error('BACKEND_ROUTE_MISSING');
-  }
-  const data = (await res.json()) as { ok?: boolean; mediaUrl?: string; error?: string; reason?: string };
-  if (!res.ok || !data.mediaUrl) {
-    throw new Error(data.reason || data.error || 'Media upload failed');
-  }
-  return data.mediaUrl;
-}
-
-async function uploadVoiceBlobToServer(msgId: string, blob: Blob): Promise<string> {
-  return uploadSamvadMediaToServer(msgId, blob, 'voice-note.webm');
-}
 
 function speakMessage(text: string, lang: 'dual' | 'hi' | 'en'): void {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
@@ -2068,56 +2041,16 @@ export function DarshanSamvadView({
       const msgId = `sm-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
       let mediaType: SamvadMessage['mediaType'] = isPoll ? 'poll' : 'text';
       let mediaUrl = '';
-      let attachedFileName = draftPhotoName;
+      let attachedFileName = '';
       let attachedFileSize: number | undefined;
 
-      if (!isPoll && draftVideoFile) {
-        mediaType = 'video';
-        attachedFileName = draftVideoName || draftVideoFile.name;
-        attachedFileSize = draftVideoSize || draftVideoFile.size;
-        try {
-          mediaUrl = await uploadSamvadMediaToServer(msgId, draftVideoFile, attachedFileName);
-        } catch (uploadErr) {
-          if (
-            uploadErr instanceof Error &&
-            uploadErr.message !== 'BACKEND_ROUTE_MISSING' &&
-            !uploadErr.message.includes('Failed to fetch')
-          ) {
-            setCopyrightReject({
-              banner: COPYRIGHT_REJECT_BANNER,
-              reason: uploadErr.message,
-            });
-            setSendingMsg(false);
-            return;
-          }
-          if (draftVideoFile.size <= 3 * 1024 * 1024) {
-            mediaUrl = await new Promise<string>((resolve) => {
-              const reader = new FileReader();
-              reader.onload = () => resolve(String(reader.result || ''));
-              reader.onerror = () => resolve('');
-              reader.readAsDataURL(draftVideoFile);
-            });
-          } else {
-            mediaUrl = draftVideoPreview;
-          }
-        }
-      } else if (!isPoll && draftPhotoUrl) {
-        mediaType = 'photo';
-        mediaUrl = draftPhotoUrl;
-      } else if (!isPoll && draftAudioBlob) {
-        mediaType = 'audio';
-        attachedFileSize = draftAudioBlob.size;
-        try {
-          mediaUrl = await uploadVoiceBlobToServer(msgId, draftAudioBlob);
-        } catch {
-          mediaUrl = await new Promise<string>((resolve) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(String(reader.result || ''));
-            reader.onerror = () => resolve('');
-            reader.readAsDataURL(draftAudioBlob);
-          });
-        }
-      }
+      void draftVideoFile;
+      void draftVideoName;
+      void draftVideoSize;
+      void draftVideoPreview;
+      void draftPhotoUrl;
+      void draftPhotoName;
+      void draftAudioBlob;
 
       const headers = await getFirebaseAuthHeaders({ 'Content-Type': 'application/json' });
       const res = await fetch('/api/samvad/messages', {
@@ -4852,62 +4785,6 @@ export function DarshanSamvadView({
                     <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
-                        onClick={() => videoInputRef.current?.click()}
-                        className="min-h-[36px] px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-300 hover:bg-emerald-100 text-xs font-extrabold text-emerald-900 flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <Video className="w-3.5 h-3.5 text-emerald-700" />
-                        <span>{t('वीडियो मैसेज', 'Video')}</span>
-                      </button>
-                      <input
-                        ref={videoInputRef}
-                        type="file"
-                        accept="video/*"
-                        onChange={(e) => void handlePickChatVideo(e)}
-                        className="hidden"
-                      />
-
-                      <button
-                        type="button"
-                        onClick={() => photoInputRef.current?.click()}
-                        className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#FFF5F7] border border-[#FECDD3] hover:bg-[#FFE4E8] text-xs font-extrabold text-[#4C0519] flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <ImageIcon className="w-3.5 h-3.5 text-[#E11D48]" />
-                        <span>{t('फोटो', 'Photo')}</span>
-                      </button>
-                      <input
-                        ref={photoInputRef}
-                        type="file"
-                        accept="image/*"
-                        onChange={(e) => void handlePickChatPhoto(e)}
-                        className="hidden"
-                      />
-
-                      <button
-                        type="button"
-                        onClick={() => void toggleVoiceRecording()}
-                        className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer ${
-                          isRecordingVoice
-                            ? 'bg-red-700 text-white'
-                            : 'bg-[#FFF5F7] border border-[#FECDD3] text-[#4C0519] hover:bg-[#FFE4E8]'
-                        }`}
-                      >
-                        {isRecordingVoice ? (
-                          <>
-                            <Square className="w-3.5 h-3.5 fill-current" />
-                            <span className="font-mono-num">
-                              {t('रोकें', 'Stop')} ({voiceSec}s)
-                            </span>
-                          </>
-                        ) : (
-                          <>
-                            <Mic className="w-3.5 h-3.5 text-[#E11D48]" />
-                            <span>{t('वॉइस', 'Voice')}</span>
-                          </>
-                        )}
-                      </button>
-
-                      <button
-                        type="button"
                         onClick={() => setComposerMode((m) => (m === 'poll' ? 'text' : 'poll'))}
                         className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer ${
                           composerMode === 'poll'
@@ -5622,26 +5499,6 @@ export function DarshanSamvadView({
                   />
                 ))}
               </div>
-
-              <button
-                type="button"
-                onClick={() => momentPhotoInputRef.current?.click()}
-                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#FFF5F7] border border-[#FDA4AF] text-xs font-extrabold text-[#4C0519] flex items-center gap-1.5 cursor-pointer"
-              >
-                <ImageIcon className="w-3.5 h-3.5 text-[#E11D48]" />
-                <span>
-                  {momentPhotoUrl
-                    ? t('फोटो बदलें', 'Change Photo')
-                    : t('ओरिजिनल फोटो (वैकल्पिक)', 'Original Photo (Optional)')}
-                </span>
-              </button>
-              <input
-                ref={momentPhotoInputRef}
-                type="file"
-                accept="image/*"
-                onChange={(e) => void handlePickMomentPhoto(e)}
-                className="hidden"
-              />
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
@@ -5671,8 +5528,8 @@ export function DarshanSamvadView({
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] text-[#881337] font-semibold">
                 {t(
-                  'गैलरी से फोटो लगाएं, बोलकर लिखें या सीधा टेक्स्ट मोमेंट डालें:',
-                  'Add a gallery photo, tap Speak, or post a styled text card:'
+                  'बोलकर लिखें या सुंदर टेक्स्ट मोमेंट डालें (Zero Storage):',
+                  'Tap Speak or post a styled text card (Zero Storage):'
                 )}
               </span>
               <button

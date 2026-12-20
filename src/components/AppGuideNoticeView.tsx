@@ -110,16 +110,6 @@ export const AppGuideNoticeView: React.FC<AppGuideNoticeViewProps> = ({
       accent: 'text-orange-700 bg-orange-100',
     },
     {
-      tab: 'create',
-      appTag: 'App 1',
-      titleHi: 'वीडियो / शॉर्ट अपलोड',
-      titleEn: 'Upload Video / Short',
-      descHi: 'दोहरी भाषा (हिन्दी + English) में कॉपीराइट-मुक्त वीडियो पब्लिश करें।',
-      descEn: 'Publish 100% copyright-free original videos in Dual Language.',
-      icon: <PlusSquare className="h-4 w-4" />,
-      accent: 'text-amber-700 bg-amber-100',
-    },
-    {
       tab: 'songs',
       appTag: 'App 1',
       titleHi: 'रॉयल संगीत और भजन',

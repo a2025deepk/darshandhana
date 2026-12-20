@@ -13,7 +13,6 @@ import {
   MessageCircleHeart,
   Music,
   Newspaper,
-  Plus,
   ShoppingBag,
   Sparkles,
   User,
@@ -47,7 +46,6 @@ const HOME_NAV_ITEMS: Array<{
   { id: 'songs', hiLabel: 'गीत', enLabel: 'Songs', icon: Music },
   { id: 'news', hiLabel: 'न्यूज़', enLabel: 'News', icon: Newspaper },
   { id: 'wallpapers', hiLabel: 'वॉलपेपर', enLabel: 'Wallpapers', icon: ImageIcon },
-  { id: 'create', hiLabel: 'बनाएं', enLabel: 'Create', icon: Plus },
   { id: 'shop', hiLabel: 'दुकान', enLabel: 'Shop', icon: ShoppingBag },
   { id: 'notifications', hiLabel: 'अलर्ट्स', enLabel: 'Alerts', icon: Bell },
   { id: 'guide', hiLabel: 'गाइड / नियम', enLabel: 'App Guide', icon: BookOpenCheck },
@@ -177,7 +175,6 @@ export function NavigationChrome({
               : HOME_NAV_ITEMS.map((item) => {
                   const Icon = item.icon;
                   const isActive = activeTab === item.id;
-                  const isCreate = item.id === 'create';
                   const isHomeLogoBtn = item.id === 'home';
                   return (
                     <button
@@ -192,22 +189,11 @@ export function NavigationChrome({
                       className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl text-sm font-bold transition-all cursor-pointer whitespace-nowrap ${
                         isActive
                           ? 'text-white shadow-sm'
-                          : isCreate
-                            ? 'bg-white/10 hover:bg-white/15'
-                            : 'opacity-85 hover:opacity-100 hover:bg-white/10'
+                          : 'opacity-85 hover:opacity-100 hover:bg-white/10'
                       }`}
                     >
                       <span className="flex items-center gap-3.5 min-w-0">
-                        <span
-                          style={
-                            isCreate && !isActive
-                              ? { backgroundColor: 'var(--dd-accent, #E11D48)' }
-                              : undefined
-                          }
-                          className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 ${
-                            isCreate && !isActive ? 'text-white' : ''
-                          }`}
-                        >
+                        <span className="w-7 h-7 rounded-full flex items-center justify-center shrink-0">
                           {isHomeLogoBtn ? (
                             <span className="w-6 h-6 rounded-full overflow-hidden ring-1 ring-amber-300 bg-[#1a0208]">
                               <img
@@ -320,7 +306,6 @@ export function NavigationChrome({
                 : HOME_NAV_ITEMS.map((item) => {
                     const Icon = item.icon;
                     const isActive = activeTab === item.id;
-                    const isCreate = item.id === 'create';
                     const isHomeLogoBtn = item.id === 'home';
 
                     return (
@@ -329,19 +314,10 @@ export function NavigationChrome({
                         type="button"
                         onClick={() => onSelectTab(item.id)}
                         className={`shrink-0 snap-start flex flex-col items-center justify-center min-w-[58px] min-h-[48px] px-2 py-1 rounded-xl gap-0.5 cursor-pointer group transition-colors ${
-                          isActive && !isCreate ? 'bg-white/10' : 'hover:bg-white/10'
+                          isActive ? 'bg-white/10' : 'hover:bg-white/10'
                         }`}
                       >
-                        {isCreate ? (
-                          <span
-                            style={{ backgroundColor: 'var(--dd-accent, #E11D48)' }}
-                            className={`w-8 h-8 rounded-full flex items-center justify-center transition-transform group-active:scale-95 text-white ${
-                              isActive ? 'shadow-md ring-2 ring-white/40' : 'shadow-sm'
-                            }`}
-                          >
-                            <Icon className="w-4 h-4 stroke-[2.5]" />
-                          </span>
-                        ) : isHomeLogoBtn ? (
+                        {isHomeLogoBtn ? (
                           <span
                             className={`w-6 h-6 rounded-full overflow-hidden bg-[#1a0208] shrink-0 ${
                               isActive ? 'ring-2 ring-amber-300' : 'ring-1 ring-amber-300/75'

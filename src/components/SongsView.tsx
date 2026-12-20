@@ -1,9 +1,7 @@
 import {
   Disc3,
   Heart,
-  ImagePlus,
   Loader2,
-  LogIn,
   Music,
   Pause,
   Play,
@@ -13,15 +11,12 @@ import {
   SkipBack,
   SkipForward,
   Sparkles,
-  Trash2,
-  Upload,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { formatTimecode } from '../data/initialData';
-import { auth } from '../firebase';
 import { searchLiveSongs } from '../services/liveSongsApi';
 import { SongItem, SongMood } from '../types';
 import { shareWithAppLink } from '../utils/appShare';
@@ -42,20 +37,6 @@ interface SongsViewProps {
 }
 
 const SAVED_SONGS_STORAGE_KEY = 'darshandhana_saved_songs_v3';
-const UPLOADED_SONGS_BACKUP_KEY = 'darshandhana_uploaded_songs_backup_v1';
-
-function readUploadedSongsBackup(): SongItem[] {
-  try {
-    const raw = window.localStorage.getItem(UPLOADED_SONGS_BACKUP_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed)
-      ? parsed.filter((s): s is SongItem => Boolean(s && s.id && s.audioUrl))
-      : [];
-  } catch {
-    return [];
-  }
-}
 
 const SONG_MOODS: Array<{ id: SongMood; label: string }> = [
   { id: 'trending', label: 'Trending Free' },
@@ -88,7 +69,7 @@ function readSavedSongs(): SongItem[] {
       (s): s is SongItem =>
         Boolean(s) &&
         typeof s.audioUrl === 'string' &&
-        /^(https?:\/\/|\/uploads\/)/i.test(s.audioUrl) &&
+        /^https?:\/\//i.test(s.audioUrl) &&
         !hasCopyrightRisk([s.title, s.artist])
     );
   } catch {
@@ -96,52 +77,6 @@ function readSavedSongs(): SongItem[] {
   }
 }
 
-async function compressCoverImageToDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Image read failed'));
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error('Image decode failed'));
-      img.onload = () => {
-        const maxDim = 900;
-        const scale = Math.min(1, maxDim / Math.max(img.width, img.height, 1));
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.max(1, Math.round(img.width * scale));
-        canvas.height = Math.max(1, Math.round(img.height * scale));
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          resolve(String(reader.result || ''));
-          return;
-        }
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL('image/jpeg', 0.82));
-      };
-      img.src = String(reader.result || '');
-    };
-    reader.readAsDataURL(file);
-  });
-}
-
-async function buildSongAuthHeaders(
-  authUser: SongsAuthUser | null | undefined,
-  extra?: Record<string, string>
-): Promise<Record<string, string>> {
-  const headers: Record<string, string> = { ...(extra ?? {}) };
-  if (authUser?.uid) {
-    headers['x-app-account-uid'] = authUser.uid;
-  }
-  try {
-    const fbUser = auth.currentUser;
-    if (fbUser && !fbUser.isAnonymous) {
-      const token = await fbUser.getIdToken();
-      if (token) headers.Authorization = `Bearer ${token}`;
-    }
-  } catch {
-    // Fallback to cookie / x-app-account-uid handled by verifySamvadRequestUser
-  }
-  return headers;
-}
 
 function getSafeExternalUrl(raw: string): string | null {
   try {
@@ -158,16 +93,14 @@ function getSafeExternalUrl(raw: string): string | null {
 export function SongsView({
   externalSearchQuery = '',
   authUser = null,
-  onRequestSignIn,
   onToast,
 }: SongsViewProps) {
   const [mood, setMood] = useState<SongMood>('trending');
-  const [viewMode, setViewMode] = useState<'discover' | 'uploads' | 'saved'>('discover');
+  const [viewMode, setViewMode] = useState<'discover' | 'saved'>('discover');
   const [searchInput, setSearchInput] = useState(externalSearchQuery);
   const [activeQuery, setActiveQuery] = useState(externalSearchQuery);
 
   const [songs, setSongs] = useState<SongItem[]>([]);
-  const [uploadedSongs, setUploadedSongs] = useState<SongItem[]>(() => readUploadedSongsBackup());
   const [savedSongs, setSavedSongs] = useState<SongItem[]>(() => readSavedSongs());
   const [loading, setLoading] = useState<boolean>(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -176,23 +109,6 @@ export function SongsView({
   const [isAudioMuted, setIsAudioMuted] = useState<boolean>(false);
   const [audioCurrentTime, setAudioCurrentTime] = useState<number>(0);
   const [audioDuration, setAudioDuration] = useState<number>(0);
-
-  // Upload Song modal state
-  const [uploadOpen, setUploadOpen] = useState(false);
-  const [uploadTitle, setUploadTitle] = useState('');
-  const [uploadArtist, setUploadArtist] = useState('');
-  const [uploadMood, setUploadMood] = useState<SongMood>('trending');
-  const [uploadLang, setUploadLang] = useState('Hindi');
-  const [uploadAudioFile, setUploadAudioFile] = useState<File | null>(null);
-  const [uploadDurationLabel, setUploadDurationLabel] = useState('Audio');
-  const [uploadCoverDataUrl, setUploadCoverDataUrl] = useState('');
-  const [uploadOriginalConfirmed, setUploadOriginalConfirmed] = useState(true);
-  const [uploadBusy, setUploadBusy] = useState(false);
-  const [uploadError, setUploadError] = useState<string | null>(null);
-
-  // Owner-only two-step delete confirmation state
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const playerAnchorRef = useRef<HTMLDivElement | null>(null);
   const audioElRef = useRef<HTMLAudioElement | null>(null);
@@ -223,17 +139,6 @@ export function SongsView({
     }
   }, [savedSongs]);
 
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(
-        UPLOADED_SONGS_BACKUP_KEY,
-        JSON.stringify(uploadedSongs.slice(0, 100))
-      );
-    } catch {
-      // Ignore storage quota issues
-    }
-  }, [uploadedSongs]);
-
   const savedIdSet = useMemo(() => new Set(savedSongs.map((s) => s.videoId)), [savedSongs]);
 
   const loadSongs = useCallback(
@@ -261,84 +166,14 @@ export function SongsView({
     [mood, activeQuery]
   );
 
-  const loadUploadedSongs = useCallback(async () => {
-    try {
-      const res = await fetch('/api/songs/uploaded', { cache: 'no-store' });
-      if (!res.ok) return;
-      const data = (await res.json()) as { ok?: boolean; songs?: SongItem[] };
-      if (!mountedRef.current || !Array.isArray(data?.songs)) return;
-      const remoteValid = data.songs.filter((s) => Boolean(s && s.id && s.audioUrl));
-      setUploadedSongs((prev) => {
-        const byId = new Map<string, SongItem>();
-        for (const s of remoteValid) byId.set(s.id, s);
-        // Preserve any locally backed-up songs if server restarted empty after update
-        for (const s of prev) {
-          if (s && s.id && s.audioUrl && !byId.has(s.id) && remoteValid.length === 0) {
-            byId.set(s.id, s);
-          }
-        }
-        return Array.from(byId.values());
-      });
-    } catch {
-      // non-blocking
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadUploadedSongs();
-    const onSongsUpdated = (ev: Event) => {
-      const detail = (
-        ev as CustomEvent<{
-          action?: 'upsert' | 'delete';
-          song?: SongItem;
-          deletedSongId?: string;
-        }>
-      ).detail;
-      if (!detail) return;
-      if (detail.action === 'delete' && detail.deletedSongId) {
-        setUploadedSongs((prev) => prev.filter((s) => s.id !== detail.deletedSongId));
-        setSavedSongs((prev) => prev.filter((s) => s.id !== detail.deletedSongId));
-        setPlayingSong((prev) => (prev?.id === detail.deletedSongId ? null : prev));
-      } else if (detail.action === 'upsert' && detail.song && detail.song.audioUrl) {
-        setUploadedSongs((prev) => [
-          detail.song!,
-          ...prev.filter((s) => s.id !== detail.song!.id),
-        ]);
-      }
-    };
-    window.addEventListener('darshandhana_songs_updated', onSongsUpdated);
-    return () => window.removeEventListener('darshandhana_songs_updated', onSongsUpdated);
-  }, [loadUploadedSongs]);
-
   useEffect(() => {
     void loadSongs();
   }, [loadSongs]);
 
-  const canDeleteSong = useCallback(
-    (song: SongItem): boolean =>
-      Boolean(song.isUserUpload && authUser?.uid && song.ownerUid && song.ownerUid === authUser.uid),
-    [authUser?.uid]
-  );
-
   const visibleList = useMemo(() => {
     if (viewMode === 'saved') return savedSongs;
-    const q = activeQuery.trim().toLowerCase();
-    const matchingUploads = uploadedSongs.filter((u) => {
-      if (q) {
-        return (
-          u.title.toLowerCase().includes(q) ||
-          u.artist.toLowerCase().includes(q) ||
-          (u.language || '').toLowerCase().includes(q) ||
-          (u.ownerName || '').toLowerCase().includes(q)
-        );
-      }
-      if (viewMode === 'uploads') return true;
-      return mood === 'trending' || u.mood === mood;
-    });
-    if (viewMode === 'uploads') return matchingUploads;
-    const seen = new Set(matchingUploads.map((s) => s.id));
-    return [...matchingUploads, ...songs.filter((s) => !seen.has(s.id))];
-  }, [viewMode, savedSongs, uploadedSongs, songs, activeQuery, mood]);
+    return songs;
+  }, [viewMode, savedSongs, songs]);
 
   const handlePlaySong = useCallback((song: SongItem) => {
     if (!song.audioUrl) return;
@@ -418,193 +253,6 @@ export function SongsView({
     setActiveQuery(term);
   };
 
-  const resetUploadForm = () => {
-    setUploadTitle('');
-    setUploadArtist(authUser?.displayName || '');
-    setUploadMood('trending');
-    setUploadLang('Hindi');
-    setUploadAudioFile(null);
-    setUploadDurationLabel('Audio');
-    setUploadCoverDataUrl('');
-    setUploadOriginalConfirmed(true);
-    setUploadError(null);
-  };
-
-  const handleOpenUploadModal = () => {
-    resetUploadForm();
-    setUploadOpen(true);
-  };
-
-  const handlePickAudioFile = (file: File | null) => {
-    setUploadError(null);
-    if (!file) {
-      setUploadAudioFile(null);
-      setUploadDurationLabel('Audio');
-      return;
-    }
-    if (file.size > 50 * 1024 * 1024) {
-      setUploadError('Audio file 50MB se chhoti honi chahiye.');
-      return;
-    }
-    setUploadAudioFile(file);
-    if (!uploadTitle.trim()) {
-      const cleaned = file.name
-        .replace(/\.[a-z0-9]{2,5}$/i, '')
-        .replace(/[_-]+/g, ' ')
-        .trim()
-        .slice(0, 90);
-      if (cleaned) setUploadTitle(cleaned);
-    }
-    try {
-      const objUrl = URL.createObjectURL(file);
-      const probe = new Audio();
-      probe.preload = 'metadata';
-      probe.onloadedmetadata = () => {
-        if (Number.isFinite(probe.duration) && probe.duration > 0) {
-          setUploadDurationLabel(formatTimecode(Math.round(probe.duration)));
-        }
-        URL.revokeObjectURL(objUrl);
-      };
-      probe.onerror = () => URL.revokeObjectURL(objUrl);
-      probe.src = objUrl;
-    } catch {
-      // keep default 'Audio' label
-    }
-  };
-
-  const handlePickCoverFile = async (file: File | null) => {
-    if (!file) {
-      setUploadCoverDataUrl('');
-      return;
-    }
-    if (file.size > 12 * 1024 * 1024) {
-      setUploadError('Cover image 12MB se chhoti chunein.');
-      return;
-    }
-    try {
-      const compressed = await compressCoverImageToDataUrl(file);
-      setUploadCoverDataUrl(compressed);
-    } catch {
-      setUploadError('Cover photo read nahi ho payi.');
-    }
-  };
-
-  const handleSubmitUploadSong = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!authUser?.uid) {
-      setUploadError('Song upload karne ke liye pehle apni ID se Sign In karein.');
-      return;
-    }
-    const cleanTitle = uploadTitle.trim();
-    const cleanArtist = (uploadArtist || authUser.displayName || 'Creator').trim();
-    if (!cleanTitle) {
-      setUploadError('Song title likhna zaroori hai.');
-      return;
-    }
-    if (!uploadAudioFile) {
-      setUploadError('Kripya ek audio song file (.mp3, .wav, .m4a, .ogg) chunein.');
-      return;
-    }
-    if (!uploadOriginalConfirmed) {
-      setUploadError('Confirm karein ki ye aapka Original ya Copyright-Free song hai.');
-      return;
-    }
-    if (hasCopyrightRisk([cleanTitle, cleanArtist])) {
-      setUploadError('Copyright/Movie song upload allowed nahi hai. Sirf Original ya Free song upload karein.');
-      return;
-    }
-
-    setUploadBusy(true);
-    setUploadError(null);
-    try {
-      const tempId = `song-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-      const metaHeaders = await buildSongAuthHeaders(authUser, {
-        'Content-Type': 'application/json',
-      });
-      const metaRes = await fetch('/api/songs/uploaded', {
-        method: 'POST',
-        credentials: 'include',
-        headers: metaHeaders,
-        body: JSON.stringify({
-          id: tempId,
-          title: cleanTitle,
-          artist: cleanArtist,
-          mood: uploadMood,
-          language: uploadLang,
-          durationLabel: uploadDurationLabel,
-          coverDataUrl: uploadCoverDataUrl || undefined,
-        }),
-      });
-      const metaJson = (await metaRes.json().catch(() => ({}))) as {
-        ok?: boolean;
-        song?: SongItem;
-        error?: string;
-      };
-      if (!metaRes.ok || !metaJson.ok || !metaJson.song) {
-        throw new Error(metaJson.error || 'Song details save nahi ho payi.');
-      }
-
-      const mediaHeaders = await buildSongAuthHeaders(authUser, {
-        'Content-Type': uploadAudioFile.type || 'audio/mpeg',
-        'x-file-name': encodeURIComponent(uploadAudioFile.name || 'song.mp3'),
-      });
-      const mediaRes = await fetch(`/api/songs/uploaded/${encodeURIComponent(metaJson.song.id)}/media`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: mediaHeaders,
-        body: uploadAudioFile,
-      });
-      const mediaJson = (await mediaRes.json().catch(() => ({}))) as {
-        ok?: boolean;
-        song?: SongItem;
-        error?: string;
-      };
-      if (!mediaRes.ok || !mediaJson.ok || !mediaJson.song) {
-        throw new Error(mediaJson.error || 'Audio file upload nahi ho payi.');
-      }
-
-      const finalSong = mediaJson.song;
-      setUploadedSongs((prev) => [finalSong, ...prev.filter((s) => s.id !== finalSong.id)]);
-      setViewMode('uploads');
-      setUploadOpen(false);
-      resetUploadForm();
-      onToast('Song upload ho gaya — ab sabhi sun sakte hain!');
-    } catch (err) {
-      setUploadError(err instanceof Error ? err.message : 'Song upload fail ho gaya.');
-    } finally {
-      setUploadBusy(false);
-    }
-  };
-
-  const handleDeleteUploadedSong = async (song: SongItem) => {
-    if (!canDeleteSong(song)) {
-      onToast('Sirf jis ID se ye song upload hua hai wahi ise delete kar sakta hai.');
-      return;
-    }
-    setDeletingId(song.id);
-    try {
-      const headers = await buildSongAuthHeaders(authUser);
-      const res = await fetch(`/api/songs/uploaded/${encodeURIComponent(song.id)}`, {
-        method: 'DELETE',
-        credentials: 'include',
-        headers,
-      });
-      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
-      if (!res.ok || !data.ok) {
-        throw new Error(data.error || 'Delete nahi ho paya.');
-      }
-      setUploadedSongs((prev) => prev.filter((s) => s.id !== song.id));
-      setSavedSongs((prev) => prev.filter((s) => s.id !== song.id));
-      setPlayingSong((prev) => (prev?.id === song.id ? null : prev));
-      setConfirmDeleteId(null);
-      onToast('Aapka song permanently delete ho gaya.');
-    } catch (err) {
-      onToast(err instanceof Error ? err.message : 'Song delete nahi ho paya.');
-    } finally {
-      setDeletingId(null);
-    }
-  };
-
   return (
     <section className="w-full max-w-5xl mx-auto space-y-4 pt-2 pb-8">
       {/* DarshanDhana Music Studio Header */}
@@ -633,14 +281,6 @@ export function SongsView({
           <div className="flex items-center gap-2 flex-wrap">
             <button
               type="button"
-              onClick={handleOpenUploadModal}
-              className="h-8 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#052e16] text-xs font-black flex items-center gap-1.5 cursor-pointer transition-colors shadow"
-            >
-              <Upload className="w-3.5 h-3.5" />
-              <span>Upload Song</span>
-            </button>
-            <button
-              type="button"
               onClick={() => setViewMode(viewMode === 'saved' ? 'discover' : 'saved')}
               className={`h-8 px-3 rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer transition-colors ${
                 viewMode === 'saved'
@@ -654,7 +294,6 @@ export function SongsView({
             <button
               type="button"
               onClick={() => {
-                void loadUploadedSongs();
                 void loadSongs({ force: true });
               }}
               aria-label="Refresh songs"
@@ -726,24 +365,8 @@ export function SongsView({
         </div>
       </div>
 
-      {/* Mood & Genre Selector Chips + Uploaded Songs Chip */}
+      {/* Mood & Genre Selector Chips */}
       <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
-        <button
-          type="button"
-          onClick={() => {
-            setViewMode('uploads');
-            setSearchInput('');
-            setActiveQuery('');
-          }}
-          className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold whitespace-nowrap transition-colors cursor-pointer shrink-0 flex items-center gap-1.5 ${
-            viewMode === 'uploads'
-              ? 'bg-emerald-600 text-white shadow-sm'
-              : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-300'
-          }`}
-        >
-          <Upload className="w-3.5 h-3.5" />
-          <span>Uploaded ({uploadedSongs.length})</span>
-        </button>
         {SONG_MOODS.map((item) => {
           const isSelected = viewMode === 'discover' && mood === item.id && !activeQuery;
           return (
@@ -923,36 +546,6 @@ export function SongsView({
                   <Share2 className="w-3.5 h-3.5" />
                   <span>Share</span>
                 </button>
-                {canDeleteSong(playingSong) && (
-                  confirmDeleteId === playingSong.id ? (
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        disabled={deletingId === playingSong.id}
-                        onClick={() => void handleDeleteUploadedSong(playingSong)}
-                        className="h-8 px-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-extrabold cursor-pointer disabled:opacity-60"
-                      >
-                        {deletingId === playingSong.id ? 'Deleting...' : 'Confirm Delete'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteId(null)}
-                        className="h-8 px-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold cursor-pointer"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDeleteId(playingSong.id)}
-                      className="h-8 px-3 rounded-xl bg-rose-950/90 hover:bg-rose-700 border border-rose-400/40 text-rose-200 text-xs font-extrabold flex items-center gap-1 cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span>Delete</span>
-                    </button>
-                  )
-                )}
                 <button
                   type="button"
                   onClick={() => setPlayingSong(null)}
@@ -992,11 +585,9 @@ export function SongsView({
         <h2 className="font-display text-base sm:text-lg font-black text-[#4C0519] truncate">
           {viewMode === 'saved'
             ? `Aapke Saved Songs (${savedSongs.length})`
-            : viewMode === 'uploads'
-              ? `Uploaded Songs (${visibleList.length})`
-              : activeQuery
-                ? `Search Results: "${activeQuery}"`
-                : `${SONG_MOODS.find((m) => m.id === mood)?.label ?? 'Trending Hits'}`}
+            : activeQuery
+              ? `Search Results: "${activeQuery}"`
+              : `${SONG_MOODS.find((m) => m.id === mood)?.label ?? 'Trending Hits'}`}
         </h2>
         {viewMode === 'discover' && activeQuery && (
           <button
@@ -1012,26 +603,7 @@ export function SongsView({
         )}
       </div>
 
-      {/* Uploaded Songs Empty State */}
-      {viewMode === 'uploads' && visibleList.length === 0 ? (
-        <div className="rounded-3xl bg-white/95 border border-emerald-300 p-8 text-center space-y-3 shadow-sm">
-          <Upload className="w-10 h-10 text-emerald-600 mx-auto" />
-          <p className="font-display text-base font-extrabold text-[#4C0519]">
-            Abhi koi song upload nahi hua hai
-          </p>
-          <p className="text-xs sm:text-sm text-[#7A1B35]">
-            Apni ID se Sign In karein aur apna Original ya Copyright-Free gaana upload karein — sirf aapki ID hi use delete kar sakti hai.
-          </p>
-          <button
-            type="button"
-            onClick={handleOpenUploadModal}
-            className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold cursor-pointer inline-flex items-center gap-1.5"
-          >
-            <Upload className="w-3.5 h-3.5" />
-            <span>Upload Song</span>
-          </button>
-        </div>
-      ) : viewMode === 'saved' && savedSongs.length === 0 ? (
+      {viewMode === 'saved' && savedSongs.length === 0 ? (
         <div className="rounded-3xl bg-white/95 border border-[#FDA4AF]/70 p-8 text-center space-y-3 shadow-sm">
           <Heart className="w-10 h-10 text-[#E11D48] mx-auto" />
           <p className="font-display text-base font-extrabold text-[#4C0519]">
@@ -1101,12 +673,8 @@ export function SongsView({
                     <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent" />
 
                     {/* Artist / Label Badge */}
-                    <span
-                      className={`absolute top-2.5 left-2.5 max-w-[65%] truncate px-2 py-0.5 rounded-md text-white text-[10px] font-extrabold backdrop-blur-sm ${
-                        song.isUserUpload ? 'bg-emerald-700/90' : 'bg-black/75'
-                      }`}
-                    >
-                      {song.isUserUpload ? `Uploaded · ${song.ownerName || song.artist}` : song.artist}
+                    <span className="absolute top-2.5 left-2.5 max-w-[65%] truncate px-2 py-0.5 rounded-md bg-black/75 text-white text-[10px] font-extrabold backdrop-blur-sm">
+                      {song.artist}
                     </span>
 
                     {/* Duration or Time Badge */}
@@ -1208,43 +776,6 @@ export function SongsView({
                     >
                       <Share2 className="w-3 h-3" />
                     </button>
-                    {canDeleteSong(song) && (
-                      confirmDeleteId === song.id ? (
-                        <div
-                          className="flex items-center gap-1"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <button
-                            type="button"
-                            disabled={deletingId === song.id}
-                            onClick={() => void handleDeleteUploadedSong(song)}
-                            className="h-7 px-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-extrabold cursor-pointer disabled:opacity-60"
-                          >
-                            {deletingId === song.id ? '...' : 'Delete?'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteId(null)}
-                            className="h-7 px-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 text-[10px] font-bold cursor-pointer"
-                          >
-                            No
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setConfirmDeleteId(song.id);
-                          }}
-                          aria-label="Delete your uploaded song"
-                          title="Delete Song (Sirf aapki ID se)"
-                          className="h-7 w-7 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white flex items-center justify-center border border-rose-300 cursor-pointer transition-colors"
-                        >
-                          <Trash2 className="w-3 h-3" />
-                        </button>
-                      )
-                    )}
                   </div>
                 </div>
               </article>
@@ -1253,231 +784,6 @@ export function SongsView({
         </div>
       )}
 
-      {/* Upload Song Modal (Authenticated ID Required) */}
-      {uploadOpen && (
-        <div
-          className="fixed inset-0 z-[95] bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
-          onClick={() => {
-            if (!uploadBusy) setUploadOpen(false);
-          }}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-white text-[#4C0519] shadow-2xl border border-[#FDA4AF]/70"
-          >
-            <div className="sticky top-0 z-10 px-4 py-3 bg-gradient-to-r from-[#2B0410] to-[#6B0F2B] text-white flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Upload className="w-4 h-4 text-emerald-300" />
-                <h2 className="font-display text-sm sm:text-base font-black">
-                  Upload Song · Audio Section
-                </h2>
-              </div>
-              <button
-                type="button"
-                disabled={uploadBusy}
-                onClick={() => setUploadOpen(false)}
-                aria-label="Close upload modal"
-                className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {!authUser?.uid ? (
-              <div className="p-6 text-center space-y-4">
-                <div className="w-14 h-14 rounded-2xl bg-[#FFE4E8] text-[#E11D48] flex items-center justify-center mx-auto">
-                  <LogIn className="w-7 h-7" />
-                </div>
-                <div className="space-y-1">
-                  <h3 className="font-display text-base font-black text-[#4C0519]">
-                    Apni ID se Login zaroori hai
-                  </h3>
-                  <p className="text-xs text-[#7A1B35] leading-relaxed">
-                    Song upload aur delete karne ke liye apni ID se Sign In karein. Jis ID se song upload hoga, sirf wahi ID use delete kar sakti hai.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setUploadOpen(false);
-                    onRequestSignIn?.();
-                  }}
-                  className="w-full h-11 rounded-2xl bg-[#E11D48] hover:bg-[#BE123C] text-white text-sm font-black flex items-center justify-center gap-2 cursor-pointer shadow"
-                >
-                  <LogIn className="w-4 h-4" />
-                  <span>Sign In / Login Karein</span>
-                </button>
-              </div>
-            ) : (
-              <form onSubmit={handleSubmitUploadSong} className="p-4 space-y-3.5">
-                <div className="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-900">
-                  ID Verified: {authUser.displayName || authUser.email || 'Member'} — Sirf aapki ID is song ko delete kar sakti hai.
-                </div>
-
-                {/* Audio File Picker */}
-                <label className="block cursor-pointer">
-                  <span className="text-xs font-extrabold text-[#4C0519] block mb-1">
-                    Audio File (.mp3, .wav, .m4a, .ogg) *
-                  </span>
-                  <div className="rounded-2xl border-2 border-dashed border-[#FDA4AF] bg-[#FFF5F7] hover:bg-[#FFE4E8]/70 px-3 py-3 flex items-center gap-3 transition-colors">
-                    <span className="w-10 h-10 rounded-xl bg-[#E11D48] text-white flex items-center justify-center shrink-0">
-                      <Music className="w-5 h-5" />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs font-extrabold text-[#4C0519] truncate">
-                        {uploadAudioFile ? uploadAudioFile.name : 'Phone ya Gallery se Audio Song chunein'}
-                      </p>
-                      <p className="text-[11px] text-[#9F1239]">
-                        {uploadAudioFile
-                          ? `${(uploadAudioFile.size / (1024 * 1024)).toFixed(2)} MB · ${uploadDurationLabel}`
-                          : 'Max 50 MB · Direct playback'}
-                      </p>
-                    </div>
-                  </div>
-                  <input
-                    type="file"
-                    accept="audio/*,.mp3,.wav,.m4a,.ogg,.aac"
-                    className="hidden"
-                    onChange={(e) => handlePickAudioFile(e.target.files?.[0] ?? null)}
-                  />
-                </label>
-
-                {/* Cover Image Picker (Optional) */}
-                <label className="block cursor-pointer">
-                  <span className="text-xs font-extrabold text-[#4C0519] block mb-1">
-                    Cover Photo (Optional)
-                  </span>
-                  <div className="rounded-2xl border border-[#FDA4AF] bg-[#FFF8F9] p-2.5 flex items-center gap-3">
-                    {uploadCoverDataUrl ? (
-                      <img
-                        src={uploadCoverDataUrl}
-                        alt="Cover preview"
-                        className="w-16 h-11 rounded-xl object-cover shrink-0 border border-[#FDA4AF]"
-                      />
-                    ) : (
-                      <span className="w-16 h-11 rounded-xl bg-[#FFE4E8] text-[#9F1239] flex items-center justify-center shrink-0">
-                        <ImagePlus className="w-5 h-5" />
-                      </span>
-                    )}
-                    <span className="text-xs font-bold text-[#7A1B35] truncate">
-                      {uploadCoverDataUrl ? 'Cover photo selected (tap to change)' : 'Song ke liye poster/photo lagayein'}
-                    </span>
-                  </div>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={(e) => void handlePickCoverFile(e.target.files?.[0] ?? null)}
-                  />
-                </label>
-
-                <div className="space-y-2.5">
-                  <div>
-                    <label className="text-xs font-extrabold text-[#4C0519] block mb-1">
-                      Song Title *
-                    </label>
-                    <input
-                      type="text"
-                      value={uploadTitle}
-                      onChange={(e) => setUploadTitle(e.target.value)}
-                      maxLength={120}
-                      placeholder="e.g. Meri Subah Ki Dhun"
-                      className="w-full h-10 px-3 rounded-xl bg-[#FFF5F7] border border-[#FDA4AF] text-sm text-[#4C0519] focus:outline-none focus:ring-2 focus:ring-[#E11D48]"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="text-xs font-extrabold text-[#4C0519] block mb-1">
-                      Artist / Singer Name
-                    </label>
-                    <input
-                      type="text"
-                      value={uploadArtist}
-                      onChange={(e) => setUploadArtist(e.target.value)}
-                      maxLength={80}
-                      placeholder={authUser.displayName || 'Aapka naam'}
-                      className="w-full h-10 px-3 rounded-xl bg-[#FFF5F7] border border-[#FDA4AF] text-sm text-[#4C0519] focus:outline-none focus:ring-2 focus:ring-[#E11D48]"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <div>
-                      <label className="text-xs font-extrabold text-[#4C0519] block mb-1">
-                        Category / Mood
-                      </label>
-                      <select
-                        value={uploadMood}
-                        onChange={(e) => setUploadMood(e.target.value as SongMood)}
-                        className="w-full h-10 px-2.5 rounded-xl bg-[#FFF5F7] border border-[#FDA4AF] text-xs font-bold text-[#4C0519] focus:outline-none focus:ring-2 focus:ring-[#E11D48]"
-                      >
-                        {SONG_MOODS.map((m) => (
-                          <option key={m.id} value={m.id}>
-                            {m.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="text-xs font-extrabold text-[#4C0519] block mb-1">
-                        Language
-                      </label>
-                      <select
-                        value={uploadLang}
-                        onChange={(e) => setUploadLang(e.target.value)}
-                        className="w-full h-10 px-2.5 rounded-xl bg-[#FFF5F7] border border-[#FDA4AF] text-xs font-bold text-[#4C0519] focus:outline-none focus:ring-2 focus:ring-[#E11D48]"
-                      >
-                        <option value="Hindi">Hindi</option>
-                        <option value="Bhojpuri / Magahi">Bhojpuri / Magahi</option>
-                        <option value="English">English</option>
-                        <option value="Punjabi">Punjabi</option>
-                        <option value="Instrumental">Instrumental</option>
-                        <option value="Other">Other</option>
-                      </select>
-                    </div>
-                  </div>
-                </div>
-
-                <label className="flex items-start gap-2 cursor-pointer pt-1">
-                  <input
-                    type="checkbox"
-                    checked={uploadOriginalConfirmed}
-                    onChange={(e) => setUploadOriginalConfirmed(e.target.checked)}
-                    className="mt-0.5 accent-[#E11D48]"
-                  />
-                  <span className="text-[11px] font-semibold text-[#7A1B35] leading-snug">
-                    Main confirm karta/karti hoon ki ye mera Original ya 100% Copyright-Free song hai (koi film/copyrighted gaana nahi hai).
-                  </span>
-                </label>
-
-                {uploadError && (
-                  <div className="px-3 py-2 rounded-xl bg-rose-50 border border-rose-300 text-xs font-bold text-rose-800">
-                    {uploadError}
-                  </div>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={uploadBusy}
-                  className="w-full h-11 rounded-2xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-sm font-black flex items-center justify-center gap-2 cursor-pointer shadow-md"
-                >
-                  {uploadBusy ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Uploading Song...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Upload className="w-4 h-4" />
-                      <span>Publish Song</span>
-                    </>
-                  )}
-                </button>
-              </form>
-            )}
-          </div>
-        </div>
-      )}
     </section>
   );
 }

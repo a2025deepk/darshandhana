@@ -436,11 +436,8 @@ export function HomeFeed({
     .sort((a, b) => b.views - a.views)
     .slice(0, 3);
 
-  // Group into pairs of 2 full videos -> 1 Local Ad Banner (exclude ones already spotlighted at top unless My Uploads filter)
-  const feedVideos =
-    selectedCategory === 'My Uploads'
-      ? sortedVideos
-      : sortedVideos.filter((v) => !publishedTopIdSet.has(v.id));
+  // Group into pairs of 2 full videos -> 1 Local Ad Banner
+  const feedVideos = sortedVideos.filter((v) => !publishedTopIdSet.has(v.id));
 
   const pairs: VideoItem[][] = [];
   for (let i = 0; i < feedVideos.length; i += 2) {
@@ -935,11 +932,11 @@ export function HomeFeed({
                   <div className="bg-[#FFF5F7] p-8 text-center">
                     <h3 className="font-display text-lg font-bold text-[#4C0519]">
                       {selectedCategory === 'All'
-                        ? 'Abhi koi uploaded video nahi hai'
+                        ? 'Abhi koi video nahi mila'
                         : `No videos found in ${selectedCategory}`}
                     </h3>
                     <p className="text-sm text-[#881337] mt-1">
-                      Naya video upload karne ke liye niche Create (+) tab par tap karein.
+                      Live free videos load karne ke liye Refresh ya dusri category chunein.
                     </p>
                   </div>
                 ) : null
