@@ -29,6 +29,8 @@ import { hasCopyrightRisk } from '../utils/copyrightGuard';
 import {
   VoiceLang,
   attachMediaVolumeBoost,
+  buildTtsAudioUrl,
+  ensureMobileAudioSession,
   getSavedVolumeBoost,
   speakVoiceText,
   stopVoiceSpeech,
@@ -197,13 +199,24 @@ export function FreeSoundLibraryModal({
   };
 
   const handleUseTrack = (track: FreeSoundTrack) => {
+    ensureMobileAudioSession();
     stopPreview();
     const asset = getFreeSoundAudioAsset(track);
+    const spoken =
+      track.voiceOnly || track.spokenTextHi || track.spokenTextEn
+        ? (voiceLang === 'hi' ? track.spokenTextHi : track.spokenTextEn) ||
+          track.spokenTextEn ||
+          track.spokenTextHi ||
+          track.title
+        : null;
+    const realUrl = spoken
+      ? buildTtsAudioUrl(spoken, voiceLang)
+      : track.audioUrl || asset.url;
     onSelectSound(
       track,
       {
         blob: asset.blob,
-        url: track.audioUrl || asset.url,
+        url: realUrl,
       },
       voiceLang
     );

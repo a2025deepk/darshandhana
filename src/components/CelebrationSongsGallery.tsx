@@ -6,7 +6,15 @@ import {
   FreeSoundTrack,
   getFreeSoundAudioAsset,
 } from '../services/royaltyFreeAudio';
-import { VoiceLang, speakVoiceText, stopVoiceSpeech } from '../utils/voiceSound';
+import {
+  VoiceLang,
+  buildTtsAudioUrl,
+  ensureMobileAudioSession,
+  getSavedVolumeBoost,
+  saveVolumeBoost,
+  speakVoiceText,
+  stopVoiceSpeech,
+} from '../utils/voiceSound';
 
 interface CelebrationSongsGalleryProps {
   selectedSoundId?: string | null;
@@ -33,6 +41,7 @@ export function CelebrationSongsGallery({
   const [occasion, setOccasion] = useState<'all' | CelebrationOccasion>('all');
   const [voiceLang, setVoiceLang] = useState<VoiceLang>('hi');
   const [playingId, setPlayingId] = useState<string | null>(null);
+  const [volumeBoost, setVolumeBoost] = useState<number>(() => getSavedVolumeBoost());
 
   const celebrationTracks = useMemo(
     () =>
@@ -58,6 +67,7 @@ export function CelebrationSongsGallery({
     track.title;
 
   const handleTogglePlay = (track: FreeSoundTrack) => {
+    ensureMobileAudioSession();
     if (playingId === track.id) {
       stopPreview();
       return;
@@ -76,9 +86,12 @@ export function CelebrationSongsGallery({
   };
 
   const handleUseSong = (track: FreeSoundTrack) => {
+    ensureMobileAudioSession();
     stopPreview();
     const asset = getFreeSoundAudioAsset(track);
-    onSelectSong(track, { blob: asset.blob, url: track.audioUrl || asset.url }, voiceLang);
+    const line = getSpokenLine(track, voiceLang);
+    const realVoiceUrl = buildTtsAudioUrl(line, voiceLang);
+    onSelectSong(track, { blob: asset.blob, url: realVoiceUrl }, voiceLang);
   };
 
   const getOccasionIcon = (occ?: CelebrationOccasion) => {
@@ -96,10 +109,10 @@ export function CelebrationSongsGallery({
           </span>
           <div className="min-w-0">
             <h3 className="font-display text-xs sm:text-sm font-extrabold text-[#4C0519] truncate">
-              Celebration Voice Wishes (Bolne Wala Sound)
+              Celebration Voice Wishes (Loud Bolne Wala Sound)
             </h3>
             <p className="text-[11px] text-[#881337] truncate">
-              Real Spoken Voice · No Dhun · Happy Birthday · Anniversary · New Year · Marriage
+              Real Spoken Voice · Connected to Mobile Volume · Happy Birthday · Anniversary · New Year · Marriage
             </p>
           </div>
         </div>
@@ -145,6 +158,32 @@ export function CelebrationSongsGallery({
             </button>
           )}
         </div>
+      </div>
+
+      {/* Live Loudness / Mobile Volume Boost Slider (0% - 300%) */}
+      <div className="flex items-center gap-2.5 rounded-xl bg-white/90 border border-[#FECDD3] px-3 py-2">
+        <Volume2 className="w-4 h-4 text-[#E11D48] shrink-0" />
+        <span className="text-[11px] font-extrabold text-[#4C0519] shrink-0">
+          Volume Boost
+        </span>
+        <input
+          type="range"
+          min={0.5}
+          max={3}
+          step={0.1}
+          value={volumeBoost}
+          aria-label="Voice volume boost"
+          onChange={(e) => {
+            const val = Number(e.target.value);
+            setVolumeBoost(val);
+            saveVolumeBoost(val);
+            ensureMobileAudioSession();
+          }}
+          className="flex-1 accent-[#E11D48] cursor-pointer"
+        />
+        <span className="px-2 py-0.5 rounded-md bg-[#4C0519] text-amber-300 font-mono-num text-[10px] font-black shrink-0">
+          {Math.round(volumeBoost * 100)}%
+        </span>
       </div>
 
       {/* Occasion Filter Tabs */}

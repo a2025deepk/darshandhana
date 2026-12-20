@@ -24,6 +24,7 @@ import { LocalAd, VideoItem, VideoQuality } from '../types';
 import {
   attachMediaVolumeBoost,
   buildSpokenWishForItem,
+  ensureMobileAudioSession,
   getNextVolumeBoost,
   getSavedVolumeBoost,
   saveVolumeBoost,
@@ -101,9 +102,21 @@ export function VideoPlayerSurface({
   const [playerControlsVisible, setPlayerControlsVisible] = useState(!autoPlay);
   const [isPiPActive, setIsPiPActive] = useState(false);
   const [volumeBoost, setVolumeBoost] = useState<number>(() => getSavedVolumeBoost());
+  const [showVolumeSlider, setShowVolumeSlider] = useState(false);
   const [isVoiceSpeaking, setIsVoiceSpeaking] = useState(false);
   const [seekToast, setSeekToast] = useState<string | null>(null);
   const seekToastTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const onBoostChange = (ev: Event) => {
+      const next = (ev as CustomEvent<{ level?: number }>).detail?.level;
+      if (typeof next === 'number' && Number.isFinite(next)) {
+        setVolumeBoost(next);
+      }
+    };
+    window.addEventListener('darshandhana_volume_boost_changed', onBoostChange);
+    return () => window.removeEventListener('darshandhana_volume_boost_changed', onBoostChange);
+  }, []);
 
   // 5-Minute Unstoppable Mid-Roll Short Video Ad state
   const [activeMidRollAd, setActiveMidRollAd] = useState<LocalAd | null>(null);
@@ -1312,32 +1325,65 @@ export function VideoPlayerSurface({
                   )}
                 </button>
 
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    const next = getNextVolumeBoost(volumeBoost);
-                    setVolumeBoost(next);
-                    saveVolumeBoost(next);
-                    attachMediaVolumeBoost(videoElRef.current, next);
-                    attachMediaVolumeBoost(bgAudioRef.current, next);
-                    setIsMuted(false);
-                    setSeekToast(`Volume Boost ${Math.round(next * 100)}%`);
-                    if (seekToastTimerRef.current !== null) {
-                      window.clearTimeout(seekToastTimerRef.current);
-                    }
-                    seekToastTimerRef.current = window.setTimeout(() => {
-                      setSeekToast(null);
-                    }, 1200);
-                  }}
-                  title="Volume Boost (mobile volume ke sath tez chalega)"
-                  aria-label={`Volume Boost ${Math.round(volumeBoost * 100)} percent`}
-                  className={`px-1.5 py-0.5 rounded-md font-mono-num text-[10px] font-extrabold cursor-pointer ${
-                    volumeBoost > 1 ? 'bg-amber-400 text-[#2B020B]' : 'bg-white/15 text-white hover:bg-white/25'
-                  }`}
-                >
-                  {Math.round(volumeBoost * 100)}%
-                </button>
+                <div className="relative flex items-center">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      ensureMobileAudioSession();
+                      const next = getNextVolumeBoost(volumeBoost);
+                      setVolumeBoost(next);
+                      saveVolumeBoost(next);
+                      attachMediaVolumeBoost(videoElRef.current, next);
+                      attachMediaVolumeBoost(bgAudioRef.current, next);
+                      setIsMuted(false);
+                      setShowVolumeSlider((v) => !v);
+                      setSeekToast(`Volume Boost ${Math.round(next * 100)}%`);
+                      if (seekToastTimerRef.current !== null) {
+                        window.clearTimeout(seekToastTimerRef.current);
+                      }
+                      seekToastTimerRef.current = window.setTimeout(() => {
+                        setSeekToast(null);
+                      }, 1200);
+                    }}
+                    title="Volume Boost (mobile volume ke sath tez chalega)"
+                    aria-label={`Volume Boost ${Math.round(volumeBoost * 100)} percent`}
+                    className={`px-1.5 py-0.5 rounded-md font-mono-num text-[10px] font-extrabold cursor-pointer ${
+                      volumeBoost > 1 ? 'bg-amber-400 text-[#2B020B]' : 'bg-white/15 text-white hover:bg-white/25'
+                    }`}
+                  >
+                    {Math.round(volumeBoost * 100)}%
+                  </button>
+                  {showVolumeSlider && (
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="absolute bottom-9 left-0 z-40 rounded-xl bg-black/90 backdrop-blur-md border border-amber-300/60 px-3 py-2 flex items-center gap-2 shadow-2xl min-w-[175px]"
+                    >
+                      <Volume2 className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                      <input
+                        type="range"
+                        min={0}
+                        max={3}
+                        step={0.1}
+                        value={effectiveMainMuted ? 0 : volumeBoost}
+                        aria-label="Player volume boost slider"
+                        onChange={(e) => {
+                          ensureMobileAudioSession();
+                          const val = Number(e.target.value);
+                          setVolumeBoost(val);
+                          saveVolumeBoost(val);
+                          setIsMuted(val <= 0.001);
+                          attachMediaVolumeBoost(videoElRef.current, val);
+                          attachMediaVolumeBoost(bgAudioRef.current, val);
+                        }}
+                        className="flex-1 accent-amber-400 cursor-pointer"
+                      />
+                      <span className="font-mono-num text-[10px] font-black text-amber-300 w-8 text-right">
+                        {Math.round((effectiveMainMuted ? 0 : volumeBoost) * 100)}%
+                      </span>
+                    </div>
+                  )}
+                </div>
 
                 <button
                   type="button"

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import * as webpush from 'web-push';
 import { WebSocketServer, type WebSocket } from 'ws';
 import {
   fetchWatermarkFreeSectionVideos,
@@ -48,6 +49,8 @@ const SAMVAD_CONTACTS_JSON_PATH = path.resolve(DATA_DIR, 'samvad-contacts.json')
 const APP_ACCOUNTS_JSON_PATH = path.resolve(DATA_DIR, 'app-accounts.json');
 const APP_TELEMETRY_JSON_PATH = path.resolve(DATA_DIR, 'app-telemetry.json');
 const OWNER_CONFIG_JSON_PATH = path.resolve(DATA_DIR, 'owner-config.json');
+const VAPID_KEYS_JSON_PATH = path.resolve(DATA_DIR, 'vapid-keys.json');
+const PUSH_SUBS_JSON_PATH = path.resolve(DATA_DIR, 'push-subscriptions.json');
 
 try {
   fs.mkdirSync(UPLOADS_DIR, { recursive: true });
@@ -5532,6 +5535,242 @@ async function startServer() {
       samvadCirclesCount: samvadData.circles.length,
       samvadMessagesCount: samvadData.messages.length,
     });
+  });
+
+  // ── Real Web Push Notifications (works even when app is minimized/closed) ──
+  const loadOrCreateVapidKeys = (): { publicKey: string; privateKey: string } => {
+    const envPub = process.env.VAPID_PUBLIC_KEY?.trim();
+    const envPriv = process.env.VAPID_PRIVATE_KEY?.trim();
+    if (envPub && envPriv) return { publicKey: envPub, privateKey: envPriv };
+    try {
+      if (fs.existsSync(VAPID_KEYS_JSON_PATH)) {
+        const parsed = JSON.parse(fs.readFileSync(VAPID_KEYS_JSON_PATH, 'utf8')) as {
+          publicKey?: string;
+          privateKey?: string;
+        };
+        if (parsed.publicKey && parsed.privateKey) {
+          return { publicKey: parsed.publicKey, privateKey: parsed.privateKey };
+        }
+      }
+    } catch {
+      // regenerate
+    }
+    const generated = webpush.generateVAPIDKeys();
+    try {
+      fs.writeFileSync(VAPID_KEYS_JSON_PATH, JSON.stringify(generated, null, 2), 'utf8');
+    } catch {
+      // keep in memory
+    }
+    return generated;
+  };
+
+  const vapidKeys = loadOrCreateVapidKeys();
+  try {
+    webpush.setVapidDetails(
+      'mailto:notifications@darshandhana.app',
+      vapidKeys.publicKey,
+      vapidKeys.privateKey
+    );
+  } catch {
+    // ignore invalid env key edge cases
+  }
+
+  interface StoredPushSub {
+    endpoint: string;
+    expirationTime?: number | null;
+    keys: { p256dh: string; auth: string };
+    savedAtMs: number;
+  }
+
+  const loadPushSubs = (): StoredPushSub[] => {
+    try {
+      if (!fs.existsSync(PUSH_SUBS_JSON_PATH)) return [];
+      const parsed = JSON.parse(fs.readFileSync(PUSH_SUBS_JSON_PATH, 'utf8'));
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  };
+
+  const savePushSubs = (subs: StoredPushSub[]) => {
+    try {
+      fs.writeFileSync(PUSH_SUBS_JSON_PATH, JSON.stringify(subs.slice(-500), null, 2), 'utf8');
+    } catch {
+      // ignore write errors
+    }
+  };
+
+  const sendWebPushToSubs = async (
+    targets: StoredPushSub[],
+    payload: { title: string; body: string; url?: string; tag?: string }
+  ): Promise<number> => {
+    let sent = 0;
+    const deadEndpoints = new Set<string>();
+    const serialized = JSON.stringify({
+      title: payload.title,
+      body: payload.body,
+      url: payload.url || '/?tab=notifications',
+      tag: payload.tag || `dd-push-${Date.now()}`,
+      icon: '/assets/darshandhana-logo-512.png?v=2',
+      badge: '/assets/darshandhana-logo-512.png?v=2',
+    });
+
+    await Promise.all(
+      targets.map(async (sub) => {
+        try {
+          await webpush.sendNotification(
+            {
+              endpoint: sub.endpoint,
+              expirationTime: sub.expirationTime ?? null,
+              keys: sub.keys,
+            },
+            serialized,
+            { TTL: 60 * 60 * 24, urgency: 'high' }
+          );
+          sent += 1;
+        } catch (err: unknown) {
+          const statusCode = (err as { statusCode?: number })?.statusCode;
+          if (statusCode === 404 || statusCode === 410) {
+            deadEndpoints.add(sub.endpoint);
+          }
+        }
+      })
+    );
+
+    if (deadEndpoints.size > 0) {
+      const remaining = loadPushSubs().filter((s) => !deadEndpoints.has(s.endpoint));
+      savePushSubs(remaining);
+    }
+    return sent;
+  };
+
+  app.get('/api/push/public-key', (_req: Request, res: Response) => {
+    res.json({ publicKey: vapidKeys.publicKey });
+  });
+
+  app.post('/api/push/subscribe', (req: Request, res: Response) => {
+    const body = req.body as {
+      subscription?: { endpoint?: string; expirationTime?: number | null; keys?: { p256dh?: string; auth?: string } };
+    };
+    const sub = body?.subscription;
+    if (
+      !sub ||
+      typeof sub.endpoint !== 'string' ||
+      !sub.endpoint.startsWith('https://') ||
+      !sub.keys?.p256dh ||
+      !sub.keys?.auth
+    ) {
+      res.status(400).json({ error: 'Invalid push subscription' });
+      return;
+    }
+    const existing = loadPushSubs().filter((s) => s.endpoint !== sub.endpoint);
+    existing.push({
+      endpoint: sub.endpoint,
+      expirationTime: sub.expirationTime ?? null,
+      keys: { p256dh: String(sub.keys.p256dh), auth: String(sub.keys.auth) },
+      savedAtMs: Date.now(),
+    });
+    savePushSubs(existing);
+    res.json({ ok: true, count: existing.length });
+  });
+
+  app.post('/api/push/unsubscribe', (req: Request, res: Response) => {
+    const endpoint = String((req.body as { endpoint?: string })?.endpoint || '');
+    if (endpoint) {
+      savePushSubs(loadPushSubs().filter((s) => s.endpoint !== endpoint));
+    }
+    res.json({ ok: true });
+  });
+
+  app.post('/api/push/test', async (req: Request, res: Response) => {
+    const body = req.body as {
+      title?: string;
+      body?: string;
+      url?: string;
+      delaySec?: number;
+      endpoint?: string;
+    };
+    const title = String(body?.title || 'DarshanDhana').slice(0, 80);
+    const message = String(
+      body?.body || 'Push Notification Ready — App ke bahar bhi alert aayega!'
+    ).slice(0, 220);
+    const url = String(body?.url || '/?tab=notifications').slice(0, 200);
+    const delaySec = Math.max(0, Math.min(10, Number(body?.delaySec || 0)));
+    const allSubs = loadPushSubs();
+    const targets = body?.endpoint
+      ? allSubs.filter((s) => s.endpoint === body.endpoint)
+      : allSubs;
+
+    if (targets.length === 0) {
+      res.json({ ok: false, sent: 0, reason: 'no_subscriptions' });
+      return;
+    }
+
+    if (delaySec > 0) {
+      setTimeout(() => {
+        void sendWebPushToSubs(targets, { title, body: message, url, tag: `dd-bg-test-${Date.now()}` });
+      }, delaySec * 1000);
+      res.json({ ok: true, scheduled: true, delaySec, targetCount: targets.length });
+      return;
+    }
+
+    const sent = await sendWebPushToSubs(targets, { title, body: message, url, tag: `dd-test-${Date.now()}` });
+    res.json({ ok: sent > 0, sent, targetCount: targets.length });
+  });
+
+  // ── Same-Origin Loud Spoken Voice MP3 Proxy (/api/tts) for Mobile Media Volume ──
+  const splitTtsChunks = (text: string, maxLen = 175): string[] => {
+    const cleaned = text.replace(/\s+/g, ' ').trim();
+    if (!cleaned) return [];
+    const chunks: string[] = [];
+    let rest = cleaned;
+    while (rest.length > maxLen) {
+      let cut = rest.lastIndexOf('।', maxLen);
+      if (cut < maxLen * 0.45) cut = rest.lastIndexOf('.', maxLen);
+      if (cut < maxLen * 0.45) cut = rest.lastIndexOf('!', maxLen);
+      if (cut < maxLen * 0.45) cut = rest.lastIndexOf(',', maxLen);
+      if (cut < maxLen * 0.45) cut = rest.lastIndexOf(' ', maxLen);
+      if (cut <= 0) cut = maxLen;
+      chunks.push(rest.slice(0, cut + 1).trim());
+      rest = rest.slice(cut + 1).trim();
+    }
+    if (rest) chunks.push(rest);
+    return chunks.slice(0, 5);
+  };
+
+  app.get('/api/tts', async (req: Request, res: Response) => {
+    const rawText = String(req.query.text || '').trim().slice(0, 600);
+    const rawLang = String(req.query.lang || 'hi').toLowerCase();
+    const lang = rawLang === 'en' ? 'en' : 'hi';
+    if (!rawText) {
+      res.status(400).json({ error: 'Missing text parameter' });
+      return;
+    }
+
+    try {
+      const chunks = splitTtsChunks(rawText, 175);
+      const mp3Buffers: Buffer[] = [];
+      for (const chunk of chunks) {
+        const ttsUrl = `https://translate.google.com/translate_tts?ie=UTF-8&tl=${encodeURIComponent(
+          lang
+        )}&client=tw-ob&q=${encodeURIComponent(chunk)}`;
+        const upstream = await fetch(ttsUrl, {
+          headers: { 'User-Agent': 'Mozilla/5.0' },
+        });
+        if (!upstream.ok) {
+          throw new Error(`TTS upstream ${upstream.status}`);
+        }
+        const ab = await upstream.arrayBuffer();
+        mp3Buffers.push(Buffer.from(ab));
+      }
+      const combined = Buffer.concat(mp3Buffers);
+      res.setHeader('Content-Type', 'audio/mpeg');
+      res.setHeader('Content-Length', String(combined.length));
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.send(combined);
+    } catch {
+      res.status(502).json({ error: 'Voice synthesis unavailable' });
+    }
   });
 
   const isProd = process.env.NODE_ENV === 'production';

@@ -136,12 +136,15 @@ import {
   NOTIF_HISTORY_CHANGE_EVENT,
   registerNotificationServiceWorker,
   requestSystemNotificationPermission,
+  scheduleBackgroundTestNotification,
   sendSystemNotification,
   setPerAppNotifPref,
   setSystemNotificationPrefEnabled,
+  subscribeDeviceToWebPush,
   SystemNotifPermission,
   UNIFIED_NOTIF_CHANGE_EVENT,
 } from './services/pushNotifications';
+import { initMobileVolumeUnlock } from './utils/voiceSound';
 import {
   LegalPageId,
   LegalPageModal,
@@ -717,6 +720,8 @@ export default function App() {
       // ignore storage/history errors
     }
     void registerNotificationServiceWorker();
+    void subscribeDeviceToWebPush();
+    initMobileVolumeUnlock();
 
     const syncPerm = () => {
       setNotifPermission(getSystemNotificationPermission());
@@ -4145,6 +4150,15 @@ export default function App() {
             onClearAll={() => clearNotificationHistory()}
             onNavigateTab={(tab, url) => handleNavigateNotificationDeepLink(url, tab)}
             onTriggerTestNotification={() => void handleSendTestNotification()}
+            onTriggerBackgroundTest={() => {
+              void scheduleBackgroundTestNotification(5).then((ok) => {
+                if (ok) {
+                  showToast('5 second baad app ke bahar Push Notification aayega — ab app minimize karein!');
+                } else {
+                  showToast('Pehle Notifications Allow karein taaki app ke bahar alert gir sake.');
+                }
+              });
+            }}
           />
         ) : activeTab === 'guide' ? (
           <AppGuideNoticeView

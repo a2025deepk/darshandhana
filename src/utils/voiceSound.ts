@@ -1,38 +1,66 @@
 import { VideoItem } from '../types';
 
 export type VoiceLang = 'hi' | 'en';
-export const VOLUME_BOOST_STEPS = [1, 1.5, 2, 2.5] as const;
-const BOOST_STORAGE_KEY = 'darshandhana_volume_boost_v1';
+export const VOLUME_BOOST_STEPS = [1, 1.5, 2, 2.5, 3] as const;
+const BOOST_STORAGE_KEY = 'darshandhana_volume_boost_v2';
 
 let activeLoopTimer: number | null = null;
 let activeSpeechToken = 0;
+let sharedVoiceAudioEl: HTMLAudioElement | null = null;
+let unlockListenersInstalled = false;
 
 export function getSavedVolumeBoost(): number {
   try {
     const raw = window.localStorage.getItem(BOOST_STORAGE_KEY);
     const num = Number(raw);
-    if (Number.isFinite(num) && num >= 1 && num <= 3) return num;
+    if (Number.isFinite(num) && num >= 0 && num <= 3) return num;
   } catch {
     // Ignore storage errors
   }
-  // Loud, clear mobile-friendly default (180% boost with soft limiter)
-  return 2;
+  // Extra loud, distortion-free mobile default (250% GainNode boost with compressor limiter!)
+  return 2.5;
 }
 
 export function saveVolumeBoost(level: number): void {
+  const safe = Math.max(0, Math.min(3, level));
   try {
-    window.localStorage.setItem(BOOST_STORAGE_KEY, String(level));
+    window.localStorage.setItem(BOOST_STORAGE_KEY, String(safe));
   } catch {
     // Ignore storage errors
+  }
+  if (sharedVoiceAudioEl) {
+    attachMediaVolumeBoost(sharedVoiceAudioEl, safe);
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('darshandhana_volume_boost_changed', { detail: { level: safe } }));
   }
 }
 
 export function getNextVolumeBoost(current: number): number {
-  const idx = VOLUME_BOOST_STEPS.findIndex((s) => Math.abs(s - current) < 0.05);
+  const idx = VOLUME_BOOST_STEPS.findIndex((s) => Math.abs(s - current) < 0.15);
   return VOLUME_BOOST_STEPS[(idx + 1) % VOLUME_BOOST_STEPS.length];
 }
 
-// Keep a single shared AudioContext + per-element graph so GainNode boosting never throws
+/**
+ * Connects web audio/media output to the phone's Media Volume stream (even on iOS silent switch)
+ * so hardware Volume + / - side buttons control loudness directly.
+ */
+export function ensureMobileAudioSession(): void {
+  if (typeof navigator === 'undefined') return;
+  try {
+    const nav = navigator as unknown as { audioSession?: { type: string } };
+    if (nav.audioSession) {
+      nav.audioSession.type = 'playback';
+    }
+  } catch {
+    // Ignore on browsers without AudioSession API
+  }
+  const ctx = ensureBoostContext();
+  if (ctx && ctx.state === 'suspended') {
+    ctx.resume().catch(() => {});
+  }
+}
+
 interface BoostNodeEntry {
   ctx: AudioContext;
   gain: GainNode;
@@ -63,17 +91,29 @@ function ensureBoostContext(): AudioContext | null {
   }
 }
 
+export function initMobileVolumeUnlock(): void {
+  if (unlockListenersInstalled || typeof window === 'undefined') return;
+  unlockListenersInstalled = true;
+  const unlock = () => {
+    ensureMobileAudioSession();
+  };
+  window.addEventListener('pointerdown', unlock, { passive: true });
+  window.addEventListener('touchstart', unlock, { passive: true });
+}
+
 /**
- * Safely boosts HTML <video>/<audio> loudness via Web Audio GainNode + DynamicsCompressor
- * limiter so mobile hardware volume buttons scale a louder, distortion-free signal.
- * Falls back cleanly to native `el.volume = 1` on CORS-restricted streams.
+ * Safely boosts HTML <video>/<audio> loudness up to 300% via Web Audio GainNode +
+ * DynamicsCompressor limiter so mobile hardware volume keys scale a genuinely LOUD, crisp signal.
+ * Falls back cleanly to native `el.volume` (0..1) on cross-origin CORS-restricted URLs.
  */
 export function attachMediaVolumeBoost(el: HTMLMediaElement | null, boostLevel: number): void {
   if (!el) return;
-  const safeBoost = Math.max(1, Math.min(3, boostLevel || 1));
-  el.volume = 1;
+  const safeBoost = Math.max(0, Math.min(3, boostLevel));
+  // For native element: full 1.0 when boost >= 1, proportional when muted/lowered below 100%
+  el.volume = Math.min(1, safeBoost);
+  el.muted = safeBoost <= 0.001;
 
-  // Never hijack cross-origin URLs without CORS headers, as Web Audio silences tainted streams.
+  // Never hijack cross-origin URLs without CORS headers (prevents silenced tainted streams)
   const src = el.currentSrc || el.getAttribute('src') || '';
   if (src && /^https?:\/\//i.test(src)) {
     try {
@@ -92,7 +132,7 @@ export function attachMediaVolumeBoost(el: HTMLMediaElement | null, boostLevel: 
       if (existing.ctx.state === 'suspended') {
         existing.ctx.resume().catch(() => {});
       }
-      existing.gain.gain.value = safeBoost;
+      existing.gain.gain.value = safeBoost <= 0.001 ? 0 : Math.max(1, safeBoost);
       return;
     }
 
@@ -101,15 +141,15 @@ export function attachMediaVolumeBoost(el: HTMLMediaElement | null, boostLevel: 
 
     const source = ctx.createMediaElementSource(el);
     const gain = ctx.createGain();
-    gain.gain.value = safeBoost;
+    gain.gain.value = safeBoost <= 0.001 ? 0 : Math.max(1, safeBoost);
 
-    // Gentle compressor limiter prevents harsh crackle on phone speakers at 200%-250%
+    // Punchy mobile loudspeaker limiter (loud headroom without harsh clipping)
     const compressor = ctx.createDynamicsCompressor();
-    compressor.threshold.value = -10;
-    compressor.knee.value = 18;
-    compressor.ratio.value = 8;
-    compressor.attack.value = 0.005;
-    compressor.release.value = 0.12;
+    compressor.threshold.value = -14;
+    compressor.knee.value = 14;
+    compressor.ratio.value = 10;
+    compressor.attack.value = 0.003;
+    compressor.release.value = 0.1;
 
     source.connect(gain);
     gain.connect(compressor);
@@ -117,9 +157,13 @@ export function attachMediaVolumeBoost(el: HTMLMediaElement | null, boostLevel: 
 
     mediaBoostMap.set(el, { ctx, gain });
   } catch {
-    // Gracefully keep native full volume (1.0)
-    el.volume = 1;
+    el.volume = Math.min(1, safeBoost);
   }
+}
+
+export function buildTtsAudioUrl(text: string, lang: VoiceLang = 'hi'): string {
+  const clean = text.replace(/\s+/g, ' ').trim().slice(0, 550);
+  return `/api/tts?lang=${lang === 'en' ? 'en' : 'hi'}&text=${encodeURIComponent(clean)}`;
 }
 
 export function stopVoiceSpeech(): void {
@@ -127,6 +171,14 @@ export function stopVoiceSpeech(): void {
   if (activeLoopTimer !== null) {
     window.clearTimeout(activeLoopTimer);
     activeLoopTimer = null;
+  }
+  if (sharedVoiceAudioEl) {
+    try {
+      sharedVoiceAudioEl.pause();
+      sharedVoiceAudioEl.currentTime = 0;
+    } catch {
+      // Ignore
+    }
   }
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     try {
@@ -167,6 +219,60 @@ export function detectTextLang(text: string, fallback: VoiceLang = 'hi'): VoiceL
   return fallback;
 }
 
+function speakBrowserFallback(
+  clean: string,
+  targetLang: VoiceLang,
+  token: number,
+  options?: {
+    loop?: boolean;
+    rate?: number;
+    pitch?: number;
+    onStart?: () => void;
+    onEnd?: () => void;
+  }
+): boolean {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    options?.onEnd?.();
+    return false;
+  }
+  try {
+    const utter = new SpeechSynthesisUtterance(clean);
+    const voice = pickClearVoice(targetLang);
+    if (voice) utter.voice = voice;
+    utter.lang = targetLang === 'hi' ? 'hi-IN' : 'en-IN';
+    utter.volume = 1;
+    utter.rate = options?.rate ?? (targetLang === 'hi' ? 0.94 : 0.96);
+    utter.pitch = options?.pitch ?? 1.03;
+
+    utter.onstart = () => {
+      if (token === activeSpeechToken) options?.onStart?.();
+    };
+    utter.onend = () => {
+      if (token !== activeSpeechToken) return;
+      if (options?.loop) {
+        activeLoopTimer = window.setTimeout(() => {
+          if (token === activeSpeechToken) speakBrowserFallback(clean, targetLang, token, options);
+        }, 1200);
+      } else {
+        options?.onEnd?.();
+      }
+    };
+    utter.onerror = () => {
+      if (token === activeSpeechToken) options?.onEnd?.();
+    };
+    window.speechSynthesis.speak(utter);
+    return true;
+  } catch {
+    if (token === activeSpeechToken) options?.onEnd?.();
+    return false;
+  }
+}
+
+/**
+ * Plays LOUD, real spoken MP3 audio through our same-origin `/api/tts` route +
+ * Web Audio 250%-300% GainNode booster so it uses the phone's HARDWARE MEDIA VOLUME stream!
+ * Automatically falls back to browser speechSynthesis only if network/offline.
+ */
 export function speakVoiceText(
   text: string,
   options?: {
@@ -179,53 +285,60 @@ export function speakVoiceText(
   }
 ): boolean {
   const clean = text.trim();
-  if (!clean || typeof window === 'undefined' || !('speechSynthesis' in window)) {
+  if (!clean || typeof window === 'undefined') {
     options?.onEnd?.();
     return false;
   }
 
+  ensureMobileAudioSession();
   stopVoiceSpeech();
   const token = activeSpeechToken;
   const targetLang: VoiceLang = options?.lang ?? detectTextLang(clean, 'hi');
 
-  const runOnce = () => {
-    if (token !== activeSpeechToken) return;
-    try {
-      const utter = new SpeechSynthesisUtterance(clean);
-      const voice = pickClearVoice(targetLang);
-      if (voice) utter.voice = voice;
-      utter.lang = targetLang === 'hi' ? 'hi-IN' : 'en-IN';
-      // Always speak at full native loudness so mobile side volume keys scale loudly
-      utter.volume = 1;
-      utter.rate = options?.rate ?? (targetLang === 'hi' ? 0.94 : 0.96);
-      utter.pitch = options?.pitch ?? 1.03;
-
-      utter.onstart = () => {
-        if (token === activeSpeechToken) options?.onStart?.();
-      };
-      utter.onend = () => {
-        if (token !== activeSpeechToken) return;
-        if (options?.loop) {
-          activeLoopTimer = window.setTimeout(() => {
-            if (token === activeSpeechToken) runOnce();
-          }, 1400);
-        } else {
-          options?.onEnd?.();
-        }
-      };
-      utter.onerror = () => {
-        if (token === activeSpeechToken) options?.onEnd?.();
-      };
-
-      window.speechSynthesis.speak(utter);
-    } catch {
-      if (token === activeSpeechToken) options?.onEnd?.();
+  try {
+    if (!sharedVoiceAudioEl) {
+      sharedVoiceAudioEl = new Audio();
+      sharedVoiceAudioEl.preload = 'auto';
     }
-  };
+    const audio = sharedVoiceAudioEl;
+    audio.src = buildTtsAudioUrl(clean, targetLang);
+    audio.loop = false;
+    attachMediaVolumeBoost(audio, getSavedVolumeBoost());
 
-  // Short delay ensures Android Chrome finishes previous cancel() cleanly
-  activeLoopTimer = window.setTimeout(runOnce, 30);
-  return true;
+    audio.onplay = () => {
+      if (token === activeSpeechToken) options?.onStart?.();
+    };
+    audio.onended = () => {
+      if (token !== activeSpeechToken) return;
+      if (options?.loop) {
+        activeLoopTimer = window.setTimeout(() => {
+          if (token !== activeSpeechToken) return;
+          audio.currentTime = 0;
+          attachMediaVolumeBoost(audio, getSavedVolumeBoost());
+          audio.play().catch(() => {
+            speakBrowserFallback(clean, targetLang, token, options);
+          });
+        }, 1200);
+      } else {
+        options?.onEnd?.();
+      }
+    };
+    audio.onerror = () => {
+      if (token !== activeSpeechToken) return;
+      speakBrowserFallback(clean, targetLang, token, options);
+    };
+
+    const playPromise = audio.play();
+    if (playPromise && typeof playPromise.catch === 'function') {
+      playPromise.catch(() => {
+        if (token !== activeSpeechToken) return;
+        speakBrowserFallback(clean, targetLang, token, options);
+      });
+    }
+    return true;
+  } catch {
+    return speakBrowserFallback(clean, targetLang, token, options);
+  }
 }
 
 export function buildSpokenWishForItem(video: VideoItem, lang: VoiceLang = 'hi'): string {

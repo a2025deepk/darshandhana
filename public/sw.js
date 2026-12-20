@@ -122,3 +122,34 @@ self.addEventListener('notificationclick', (event) => {
       })
   );
 });
+
+// Allow app page to schedule a background OS notification inside the Service Worker
+self.addEventListener('message', (event) => {
+  const data = event.data;
+  if (!data || data.type !== 'DD_SCHEDULE_NOTIFICATION') return;
+  const delayMs = Math.max(0, Math.min(15000, Number(data.delayMs || 0)));
+  const title = data.title || 'DarshanDhana';
+  const options = {
+    body: data.body || 'New alert from DarshanDhana!',
+    icon: data.icon || DEFAULT_ICON,
+    badge: data.badge || DEFAULT_ICON,
+    tag: data.tag || `dd-sw-${Date.now()}`,
+    renotify: true,
+    requireInteraction: false,
+    vibrate: [220, 100, 220],
+    timestamp: Date.now() + delayMs,
+    actions: [
+      { action: 'open', title: 'Open / खोलें' },
+      { action: 'dismiss', title: 'Dismiss / हटाएं' },
+    ],
+    data: { url: data.url || '/?tab=notifications' },
+  };
+  event.waitUntil(
+    new Promise((resolve) => {
+      setTimeout(() => {
+        self.registration.showNotification(title, options).then(resolve).catch(resolve);
+      }, delayMs);
+    })
+  );
+});
+

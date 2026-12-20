@@ -293,6 +293,111 @@ export function registerNotificationServiceWorker(): Promise<ServiceWorkerRegist
   return swRegPromise;
 }
 
+function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = window.atob(base64);
+  const buffer = new ArrayBuffer(rawData.length);
+  const outputArray = new Uint8Array(buffer);
+  for (let i = 0; i < rawData.length; i += 1) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
+export async function subscribeDeviceToWebPush(): Promise<{ subscribed: boolean; endpoint?: string }> {
+  if (typeof window === 'undefined' || !('serviceWorker' in navigator) || !('PushManager' in window)) {
+    return { subscribed: false };
+  }
+  if (getSystemNotificationPermission() !== 'granted') {
+    return { subscribed: false };
+  }
+  try {
+    const reg = await registerNotificationServiceWorker();
+    if (!reg || !reg.pushManager) return { subscribed: false };
+
+    const keyRes = await fetch('/api/push/public-key');
+    if (!keyRes.ok) return { subscribed: false };
+    const { publicKey } = (await keyRes.json()) as { publicKey?: string };
+    if (!publicKey) return { subscribed: false };
+
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(publicKey),
+      });
+    }
+
+    const subJson = sub.toJSON();
+    const saveRes = await fetch('/api/push/subscribe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ subscription: subJson }),
+    });
+    return { subscribed: saveRes.ok, endpoint: sub.endpoint };
+  } catch {
+    return { subscribed: false };
+  }
+}
+
+export async function scheduleBackgroundTestNotification(delaySec = 5): Promise<boolean> {
+  const title = 'DarshanDhana Push Alert';
+  const body = 'App ke bahar bhi notification aa raha hai! Tap karke kholein.';
+  const url = '/?tab=notifications';
+
+  // Ensure permission + push subscription first
+  const perm = await requestSystemNotificationPermission();
+  if (perm.permission !== 'granted') return false;
+
+  // 1. Try real VAPID Web Push from backend (delivers even if tab is closed!)
+  let sentServerPush = false;
+  try {
+    const subInfo = await subscribeDeviceToWebPush();
+    if (subInfo.subscribed) {
+      const res = await fetch('/api/push/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title,
+          body,
+          url,
+          delaySec,
+          endpoint: subInfo.endpoint,
+        }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { ok?: boolean };
+        sentServerPush = Boolean(data.ok);
+      }
+    }
+  } catch {
+    // Fall back to Service Worker message scheduler below
+  }
+
+  // 2. Also schedule inside Service Worker so minimized Android Chrome drops it reliably
+  if (!sentServerPush) {
+    try {
+      const reg = await registerNotificationServiceWorker();
+      const target = reg?.active || navigator.serviceWorker.controller;
+      if (target) {
+        target.postMessage({
+          type: 'DD_SCHEDULE_NOTIFICATION',
+          title,
+          body,
+          url,
+          delayMs: delaySec * 1000,
+          tag: `dd-bg-test-${Date.now()}`,
+        });
+        return true;
+      }
+    } catch {
+      // Ignore
+    }
+  }
+  return sentServerPush;
+}
+
 export async function requestSystemNotificationPermission(): Promise<{
   permission: SystemNotifPermission;
   registered: boolean;
@@ -311,6 +416,9 @@ export async function requestSystemNotificationPermission(): Promise<{
   }
 
   const reg = await registerNotificationServiceWorker();
+  if (permission === 'granted') {
+    void subscribeDeviceToWebPush();
+  }
   return {
     permission,
     registered: Boolean(reg),

@@ -33,6 +33,7 @@ interface NotificationCenterViewProps {
   onClearAll: () => void;
   onNavigateTab: (tab: TabId, url?: string) => void;
   onTriggerTestNotification: () => void;
+  onTriggerBackgroundTest?: () => void;
 }
 
 const APP_META: Record<
@@ -98,6 +99,7 @@ export const NotificationCenterView: React.FC<NotificationCenterViewProps> = ({
   onClearAll,
   onNavigateTab,
   onTriggerTestNotification,
+  onTriggerBackgroundTest,
 }) => {
   const { t } = useAppLanguage();
   const [filterApp, setFilterApp] = useState<'all' | AppSectionKey>('all');
@@ -146,26 +148,50 @@ export const NotificationCenterView: React.FC<NotificationCenterViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {sysPermission !== 'granted' && sysPermission !== 'unsupported' && (
+            {sysPermission === 'granted' ? (
+              <span className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500/25 border border-emerald-400/50 px-3 py-2 text-[11px] font-black text-emerald-200">
+                <BellRing className="h-3.5 w-3.5 text-emerald-300" />
+                {t('ऐप के बाहर Push चालू है ✓', 'Outside-App Push ON ✓')}
+              </span>
+            ) : sysPermission !== 'unsupported' ? (
               <button
                 type="button"
                 onClick={onEnableSystemAlerts}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3 py-2 text-[11px] font-black text-amber-950 shadow hover:bg-amber-300"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3 py-2 text-[11px] font-black text-amber-950 shadow hover:bg-amber-300 cursor-pointer"
               >
                 <Bell className="h-3.5 w-3.5" />
-                {t('फोन पॉप-अप चालू करें', 'Allow OS Alerts')}
+                {t('ऐप के बाहर Push चालू करें', 'Enable Outside-App Push')}
               </button>
-            )}
+            ) : null}
             <button
               type="button"
               onClick={onTriggerTestNotification}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-3 py-2 text-[11px] font-black text-amber-100 hover:bg-white/20 border border-white/15"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-3 py-2 text-[11px] font-black text-amber-100 hover:bg-white/20 border border-white/15 cursor-pointer"
             >
               <Sparkles className="h-3.5 w-3.5 text-amber-300" />
-              {t('टेस्ट नोटिफिकेशन भेजें', 'Send Test Notification')}
+              {t('टेस्ट अलर्ट', 'Test Alert')}
             </button>
+            {onTriggerBackgroundTest && (
+              <button
+                type="button"
+                onClick={onTriggerBackgroundTest}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#E11D48] to-[#9333EA] px-3 py-2 text-[11px] font-black text-white shadow hover:brightness-110 cursor-pointer"
+              >
+                <BellRing className="h-3.5 w-3.5" />
+                {t('5s बाद बाहर Push टेस्ट', '5s Outside-App Test')}
+              </button>
+            )}
           </div>
         </div>
+
+        {sysPermission === 'denied' && (
+          <div className="mt-3 rounded-2xl bg-rose-950/80 border border-rose-400/50 px-3.5 py-2.5 text-[11px] font-bold text-rose-100">
+            {t(
+              '⚠️ ब्राउज़र में नोटिफिकेशन Block है। ऊपर एड्रेस बार के 🔒 लॉक आइकन पर टैप करें → Permissions → Notifications को Allow करें।',
+              '⚠️ Notifications are blocked in your browser. Tap the 🔒 icon in the address bar → Permissions → Set Notifications to Allow.'
+            )}
+          </div>
+        )}
 
         {/* Per-App ON/OFF Notification Controls (1, 2 + Master) */}
         <div className="mt-4 grid grid-cols-3 gap-2">
