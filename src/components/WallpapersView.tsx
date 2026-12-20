@@ -739,6 +739,7 @@ export function WallpapersView({
           onClick={() => setPreviewItem(null)}
         >
           <div
+            data-wallpaper-modal="true"
             className="relative w-full max-w-sm rounded-3xl overflow-hidden bg-[#120E16] border border-amber-400/35 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
@@ -756,13 +757,38 @@ export function WallpapersView({
               />
               <div className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/30 to-black/25 pointer-events-none" />
 
-              <button
-                type="button"
-                onClick={() => setPreviewItem(null)}
-                className="absolute top-3 right-3 w-8 h-8 rounded-full bg-black/70 text-white flex items-center justify-center hover:bg-rose-600 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <div className="absolute top-3 right-3 flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    const el = (e.currentTarget.closest('[data-wallpaper-modal]') || document.documentElement) as HTMLElement;
+                    if (document.fullscreenElement) {
+                      void document.exitFullscreen().catch(() => {});
+                    } else if (typeof el.requestFullscreen === 'function') {
+                      void el.requestFullscreen().catch(() => {});
+                    }
+                  }}
+                  aria-label="Full Screen Image"
+                  title="Full Screen"
+                  className="h-8 px-2.5 rounded-full bg-[#ff5722] hover:bg-[#e64a19] text-white text-[11px] font-extrabold flex items-center gap-1 cursor-pointer shadow"
+                >
+                  <Maximize2 className="w-3.5 h-3.5" />
+                  <span>Full</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (document.fullscreenElement) {
+                      void document.exitFullscreen().catch(() => {});
+                    }
+                    setPreviewItem(null);
+                  }}
+                  className="w-8 h-8 rounded-full bg-black/70 text-white flex items-center justify-center hover:bg-rose-600 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
 
               <span className="absolute top-3 left-3 px-2.5 py-1 rounded-lg bg-black/70 border border-amber-400/40 text-[10px] font-extrabold text-amber-200">
                 {previewItem.licenseLabel} · No Copyright

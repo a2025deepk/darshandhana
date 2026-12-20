@@ -557,7 +557,7 @@ export function HomeFeed({
           </div>
           {publishedTopVideos.map((video) => {
             const isLiked = likedIds.has(video.id);
-            const displayLikes = video.likes + (isLiked ? 1 : 0);
+            const displayLikes = Math.max(0, video.likes);
             const isAutoPreview = autoPlayPreviewId === video.id && Boolean(video.videoUrl);
 
             return (
@@ -733,8 +733,25 @@ export function HomeFeed({
                   </div>
 
                   <div className="absolute left-3 right-16 bottom-3">
-                    <div className="font-display text-sm sm:text-base font-extrabold text-white drop-shadow truncate">
-                      {video.title}
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className="font-display text-sm sm:text-base font-extrabold text-white drop-shadow truncate">
+                        {video.title}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onToggleSubscribe(video.handle);
+                        }}
+                        aria-label="Subscribe channel"
+                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold shrink-0 cursor-pointer shadow transition-colors ${
+                          subscribedHandles.has(video.handle)
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-[#E11D48] hover:bg-[#BE123C] text-white'
+                        }`}
+                      >
+                        {subscribedHandles.has(video.handle) ? 'Sub ✓' : 'Subscribe'}
+                      </button>
                     </div>
                     <p className="text-xs text-rose-50/95 line-clamp-2 drop-shadow mt-0.5">
                       {video.handle} · {video.caption}
@@ -909,7 +926,7 @@ export function HomeFeed({
                 <Fragment key={pair[0]?.id ?? pairIdx}>
                   {pair.map((video) => {
                     const isLiked = likedIds.has(video.id);
-                    const displayLikes = video.likes + (isLiked ? 1 : 0);
+                    const displayLikes = Math.max(0, video.likes);
                     const isAutoPreview = autoPlayPreviewId === video.id && Boolean(video.videoUrl);
 
                     return (

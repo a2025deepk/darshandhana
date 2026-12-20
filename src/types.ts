@@ -119,7 +119,28 @@ export interface NewsVideoItem {
 
 export type VideoFormat = 'full' | 'short';
 
-export type VideoQuality = 'Auto' | '480p' | '720p' | '1080p';
+export type VideoQuality =
+  | 'Auto'
+  | '144p'
+  | '240p'
+  | '360p'
+  | '480p'
+  | '720p HD'
+  | '1080p Full HD'
+  | '1440p 2K'
+  | '2160p 4K';
+
+export type AudioEqPreset =
+  | 'normal'
+  | 'hall'
+  | 'jazz'
+  | 'bass'
+  | 'vocal'
+  | 'pop'
+  | 'rock'
+  | 'classic';
+
+export type DualAudioLang = 'original' | 'hi' | 'en';
 
 export type ModerationStatus = 'pending' | 'approved' | 'warning' | 'rejected';
 
@@ -203,6 +224,7 @@ export interface VideoItem {
   durationLabel: string;
   views: number;
   likes: number;
+  dislikes?: number;
   comments: CommentItem[];
   thumbnail: string;
   avatarBg: string;

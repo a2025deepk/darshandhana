@@ -177,12 +177,12 @@ export function CommentsDrawer({
   return (
     <div
       data-interactive="true"
-      className="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-black/55 p-0 sm:p-4"
+      className="fixed inset-0 z-[95] flex items-end sm:items-center justify-center bg-black/60 p-0 sm:p-4"
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-lg rounded-t-2xl sm:rounded-3xl bg-[#0F0F0F] text-white border border-white/15 shadow-2xl h-[68dvh] sm:max-h-[82vh] flex flex-col overflow-hidden"
+        className="w-full max-w-lg rounded-t-2xl sm:rounded-3xl bg-[#0F0F0F] text-white border border-white/15 shadow-2xl h-[82dvh] max-h-[92dvh] sm:max-h-[82vh] flex flex-col overflow-hidden"
       >
         <div className="w-10 h-1 bg-white/25 rounded-full mx-auto mt-2.5 sm:hidden" />
 
@@ -423,7 +423,10 @@ export function CommentsDrawer({
               type="text"
               value={text}
               onChange={(e) => setText(e.target.value)}
-              placeholder="Comment..."
+              onFocus={(e) => e.currentTarget.scrollIntoView({ block: 'nearest' })}
+              enterKeyHint="send"
+              autoComplete="off"
+              placeholder="Comment likhein..."
               className="flex-1 h-10 px-4 rounded-full bg-[#222222] text-sm text-white placeholder:text-[#9CA3AF] focus:outline-none focus:ring-1 focus:ring-white/40"
             />
             {text.trim() ? (

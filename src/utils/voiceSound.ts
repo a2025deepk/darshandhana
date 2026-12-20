@@ -1,4 +1,4 @@
-import { VideoItem } from '../types';
+import { AudioEqPreset, VideoItem } from '../types';
 
 export type VoiceLang = 'hi' | 'en';
 export const VOLUME_BOOST_STEPS = [1, 1.5, 2, 2.5, 3] as const;
@@ -62,9 +62,63 @@ export function ensureMobileAudioSession(): void {
   }
 }
 
+export const AUDIO_EQ_STORAGE_KEY = 'darshandhana_audio_eq_v1';
+
+export const AUDIO_EQ_PRESETS: ReadonlyArray<{
+  id: AudioEqPreset;
+  label: string;
+  bass: number;
+  mid: number;
+  treble: number;
+  hallWet: number;
+}> = [
+  { id: 'normal', label: 'Normal', bass: 0, mid: 0, treble: 0, hallWet: 0 },
+  { id: 'hall', label: 'Hall', bass: 2, mid: -1, treble: 2.5, hallWet: 0.28 },
+  { id: 'jazz', label: 'Jazz', bass: 4, mid: 1, treble: 3, hallWet: 0.08 },
+  { id: 'bass', label: 'Bass', bass: 9, mid: 0, treble: 1, hallWet: 0 },
+  { id: 'vocal', label: 'Vocal', bass: -2, mid: 6, treble: 2.5, hallWet: 0 },
+  { id: 'pop', label: 'Pop', bass: 4, mid: -1, treble: 5, hallWet: 0.04 },
+  { id: 'rock', label: 'Rock', bass: 6, mid: -1, treble: 5, hallWet: 0.04 },
+  { id: 'classic', label: 'Classic', bass: 1.5, mid: 2, treble: 3.5, hallWet: 0.14 },
+];
+
+export function getSavedAudioEqPreset(): AudioEqPreset {
+  try {
+    const raw = window.localStorage.getItem(AUDIO_EQ_STORAGE_KEY);
+    if (raw && AUDIO_EQ_PRESETS.some((p) => p.id === raw)) {
+      return raw as AudioEqPreset;
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return 'normal';
+}
+
+export function saveAudioEqPreset(preset: AudioEqPreset): void {
+  try {
+    window.localStorage.setItem(AUDIO_EQ_STORAGE_KEY, preset);
+  } catch {
+    // Ignore storage errors
+  }
+  if (sharedVoiceAudioEl) {
+    attachMediaVolumeBoost(sharedVoiceAudioEl, getSavedVolumeBoost(), { preserveMuted: true, eqPreset: preset });
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('darshandhana_audio_eq_changed', { detail: { preset } }));
+  }
+}
+
+function getEqSpec(preset: AudioEqPreset) {
+  return AUDIO_EQ_PRESETS.find((p) => p.id === preset) ?? AUDIO_EQ_PRESETS[0];
+}
+
 interface BoostNodeEntry {
   ctx: AudioContext;
   gain: GainNode;
+  bassFilter: BiquadFilterNode;
+  midFilter: BiquadFilterNode;
+  trebleFilter: BiquadFilterNode;
+  hallGain: GainNode;
 }
 const mediaBoostMap = new WeakMap<HTMLMediaElement, BoostNodeEntry>();
 let sharedBoostCtx: AudioContext | null = null;
@@ -117,19 +171,28 @@ function isCrossOriginWithoutCors(el: HTMLMediaElement): boolean {
   return false;
 }
 
+function applyEqToEntry(entry: BoostNodeEntry, preset: AudioEqPreset): void {
+  const spec = getEqSpec(preset);
+  entry.bassFilter.gain.value = spec.bass;
+  entry.midFilter.gain.value = spec.mid;
+  entry.trebleFilter.gain.value = spec.treble;
+  entry.hallGain.gain.value = spec.hallWet;
+}
+
 /**
  * Keeps HTML <video>/<audio> routed NATIVELY to the phone's hardware Media Volume stream at full 1.0
- * whenever boost <= 100% or AudioContext is not yet running — preventing silence/suppression on mobile.
- * Only attaches Web Audio GainNode boost when the user explicitly boosts > 100% on a CORS-safe stream
- * with a running AudioContext and a transparent ceiling limiter (never crushes dialogue or music).
+ * whenever boost <= 100% and EQ is 'normal' or AudioContext is not yet running — preventing silence on mobile.
+ * Only attaches Web Audio GainNode + 3-band EQ + Hall Reverb when explicitly boosted > 100% or EQ != 'normal'
+ * on a CORS-safe stream with a running AudioContext and a gentle transparent limiter.
  */
 export function attachMediaVolumeBoost(
   el: HTMLMediaElement | null,
   boostLevel: number,
-  options?: { preserveMuted?: boolean }
+  options?: { preserveMuted?: boolean; eqPreset?: AudioEqPreset }
 ): void {
   if (!el) return;
   const safeBoost = Math.max(0, Math.min(3, boostLevel));
+  const preset: AudioEqPreset = options?.eqPreset ?? getSavedAudioEqPreset();
   el.volume = safeBoost <= 0.001 ? 0 : Math.min(1, safeBoost);
   if (!options?.preserveMuted) {
     el.muted = safeBoost <= 0.001;
@@ -141,11 +204,12 @@ export function attachMediaVolumeBoost(
       existing.ctx.resume().catch(() => {});
     }
     existing.gain.gain.value = safeBoost <= 0.001 ? 0 : Math.max(1, safeBoost);
+    applyEqToEntry(existing, preset);
     return;
   }
 
-  // Do NOT hijack native media elements when at/below 100% volume (prevents mobile WebView silence!)
-  if (safeBoost <= 1.05) {
+  // Do NOT hijack native media elements when at/below 100% volume and Normal EQ (prevents mobile WebView silence!)
+  if (safeBoost <= 1.05 && preset === 'normal') {
     return;
   }
 
@@ -156,12 +220,35 @@ export function attachMediaVolumeBoost(
 
   try {
     const ctx = ensureBoostContext();
-    // Critical safety check: NEVER call createMediaElementSource while AudioContext is suspended
     if (!ctx || ctx.state !== 'running') return;
 
     const source = ctx.createMediaElementSource(el);
     const gain = ctx.createGain();
-    gain.gain.value = safeBoost;
+    gain.gain.value = safeBoost <= 0.001 ? 0 : Math.max(1, safeBoost);
+
+    const bassFilter = ctx.createBiquadFilter();
+    bassFilter.type = 'lowshelf';
+    bassFilter.frequency.value = 140;
+
+    const midFilter = ctx.createBiquadFilter();
+    midFilter.type = 'peaking';
+    midFilter.frequency.value = 1200;
+    midFilter.Q.value = 1.1;
+
+    const trebleFilter = ctx.createBiquadFilter();
+    trebleFilter.type = 'highshelf';
+    trebleFilter.frequency.value = 4200;
+
+    // Lightweight Hall reverb bus (delay + feedback damping)
+    const hallDelay = ctx.createDelay(0.5);
+    hallDelay.delayTime.value = 0.085;
+    const hallFeedback = ctx.createGain();
+    hallFeedback.gain.value = 0.28;
+    const hallFilter = ctx.createBiquadFilter();
+    hallFilter.type = 'lowpass';
+    hallFilter.frequency.value = 2800;
+    const hallGain = ctx.createGain();
+    hallGain.gain.value = 0;
 
     // Gentle transparent ceiling limiter (prevents clipping without squashing/ducking voices)
     const compressor = ctx.createDynamicsCompressor();
@@ -171,11 +258,27 @@ export function attachMediaVolumeBoost(
     compressor.attack.value = 0.002;
     compressor.release.value = 0.08;
 
-    source.connect(gain);
+    source.connect(bassFilter);
+    bassFilter.connect(midFilter);
+    midFilter.connect(trebleFilter);
+    trebleFilter.connect(gain);
+
+    // Dry path
     gain.connect(compressor);
+
+    // Hall echo wet path
+    gain.connect(hallDelay);
+    hallDelay.connect(hallFilter);
+    hallFilter.connect(hallFeedback);
+    hallFeedback.connect(hallDelay);
+    hallFilter.connect(hallGain);
+    hallGain.connect(compressor);
+
     compressor.connect(ctx.destination);
 
-    mediaBoostMap.set(el, { ctx, gain });
+    const entry: BoostNodeEntry = { ctx, gain, bassFilter, midFilter, trebleFilter, hallGain };
+    applyEqToEntry(entry, preset);
+    mediaBoostMap.set(el, entry);
   } catch {
     el.volume = safeBoost <= 0.001 ? 0 : Math.min(1, safeBoost);
   }

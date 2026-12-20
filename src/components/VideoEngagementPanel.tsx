@@ -58,12 +58,14 @@ interface VideoEngagementPanelProps {
   subscribers?: number;
   views: number;
   likes: number;
+  dislikes?: number;
   publishedAt: string;
   caption: string;
   hashtags?: string[];
   category?: string;
   locationText?: string;
   isLiked: boolean;
+  isDisliked?: boolean;
   isSubscribed: boolean;
   isSaved?: boolean;
   comments: EngagementComment[];
@@ -74,6 +76,7 @@ interface VideoEngagementPanelProps {
   showRotateButton?: boolean;
   isLandscapeFullscreen?: boolean;
   onToggleLike: () => void;
+  onToggleDislike?: () => void;
   onToggleSubscribe: () => void;
   onToggleSave?: () => void;
   onShare: () => void;
@@ -110,11 +113,13 @@ export function VideoEngagementPanel({
   subscribers = 0,
   views,
   likes,
+  dislikes = 0,
   publishedAt,
   caption,
   hashtags = [],
   category,
   isLiked,
+  isDisliked = false,
   isSubscribed,
   isSaved = false,
   comments,
@@ -124,6 +129,7 @@ export function VideoEngagementPanel({
   showRotateButton = false,
   isLandscapeFullscreen = false,
   onToggleLike,
+  onToggleDislike,
   onToggleSubscribe,
   onToggleSave,
   onShare,
@@ -132,7 +138,8 @@ export function VideoEngagementPanel({
   onRotate,
   onClosePlayer,
 }: VideoEngagementPanelProps) {
-  const [disliked, setDisliked] = useState(false);
+  const [localDisliked, setLocalDisliked] = useState(false);
+  const disliked = onToggleDislike ? isDisliked : localDisliked;
   const [notifPref, setNotifPref] = useState<NotificationPref>('personalized');
   const [activeSheet, setActiveSheet] = useState<
     null | 'comments' | 'description' | 'notifications'
@@ -167,8 +174,9 @@ export function VideoEngagementPanel({
   const resolvedCommenterName = (currentUserName || guestName).trim();
   const resolvedCommenterEmail = (currentUserEmail || guestEmail).trim();
 
-  const displayLikes = likes + (isLiked ? 1 : 0);
-  const displaySubscribers = Math.max(0, subscribers + (isSubscribed ? 1 : 0));
+  const displayLikes = Math.max(0, likes);
+  const displayDislikes = Math.max(0, dislikes);
+  const displaySubscribers = Math.max(0, subscribers);
   const subscriberCountLabel = `${formatCompactCount(displaySubscribers)} ${
     displaySubscribers === 1 ? 'subscriber' : 'subscribers'
   }`;
@@ -188,15 +196,19 @@ export function VideoEngagementPanel({
   const previewComment = comments[0] ?? null;
 
   const handleLikeClick = () => {
-    if (!isLiked && disliked) {
-      setDisliked(false);
+    if (!onToggleDislike && !isLiked && localDisliked) {
+      setLocalDisliked(false);
     }
     onToggleLike();
   };
 
   const handleDislikeClick = () => {
-    const next = !disliked;
-    setDisliked(next);
+    if (onToggleDislike) {
+      onToggleDislike();
+      return;
+    }
+    const next = !localDisliked;
+    setLocalDisliked(next);
     if (next && isLiked) {
       onToggleLike();
     }
@@ -437,11 +449,12 @@ export function VideoEngagementPanel({
               type="button"
               onClick={handleDislikeClick}
               aria-label={disliked ? 'Remove dislike' : 'Dislike video'}
-              className={`h-full px-2.5 flex items-center justify-center transition-colors cursor-pointer ${
+              className={`h-full px-3 flex items-center gap-1.5 text-xs font-bold transition-colors cursor-pointer ${
                 disliked ? 'text-white bg-white/15' : 'text-[#F1F1F1] hover:bg-white/10'
               }`}
             >
               <ThumbsDown className={`w-4 h-4 ${disliked ? 'fill-white text-white' : ''}`} />
+              <span className="font-mono-num">{formatCompactCount(displayDislikes)}</span>
             </button>
           </div>
 
@@ -545,12 +558,17 @@ export function VideoEngagementPanel({
         </button>
       </div>
 
-      {/* SHEET 1: YOUTUBE-STYLE COMMENTS SHEET (Stays Below the Playing Video!) */}
+      {/* SHEET 1: YOUTUBE-STYLE COMMENTS SHEET (Mobile keyboard-safe!) */}
       {activeSheet === 'comments' && (
         <div
           data-interactive="true"
-          className="fixed inset-x-0 bottom-0 top-[300px] sm:top-[360px] z-[80] flex flex-col bg-[#0F0F0F] text-white rounded-t-2xl shadow-[0_-12px_40px_rgba(0,0,0,0.75)] border-t border-white/15"
+          className="fixed inset-0 z-[95] flex flex-col justify-end bg-black/60"
+          onClick={() => setActiveSheet(null)}
         >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full h-[80dvh] max-h-[92dvh] sm:max-h-[82vh] flex flex-col bg-[#0F0F0F] text-white rounded-t-2xl shadow-[0_-12px_40px_rgba(0,0,0,0.75)] border-t border-white/15 overflow-hidden"
+          >
           {/* Top Drag Handle */}
           <div className="flex justify-center pt-2 pb-1">
             <span className="w-10 h-1 rounded-full bg-white/25" />
@@ -796,7 +814,10 @@ export function VideoEngagementPanel({
                 type="text"
                 value={commentInput}
                 onChange={(e) => setCommentInput(e.target.value)}
-                placeholder="Comment..."
+                onFocus={(e) => e.currentTarget.scrollIntoView({ block: 'nearest' })}
+                enterKeyHint="send"
+                autoComplete="off"
+                placeholder="Comment likhein..."
                 className="flex-1 h-10 px-4 rounded-full bg-[#222222] text-sm text-white placeholder:text-[#9CA3AF] focus:outline-none focus:ring-1 focus:ring-white/40"
               />
               {commentInput.trim() ? (
@@ -823,15 +844,21 @@ export function VideoEngagementPanel({
               )}
             </div>
           </form>
+          </div>
         </div>
       )}
 
-      {/* SHEET 2: DESCRIPTION SHEET ("...more" — Matches Screenshots 123700 & 123705!) */}
+      {/* SHEET 2: DESCRIPTION SHEET (Mobile keyboard-safe!) */}
       {activeSheet === 'description' && (
         <div
           data-interactive="true"
-          className="fixed inset-x-0 bottom-0 top-[300px] sm:top-[360px] z-[80] flex flex-col bg-[#0F0F0F] text-white rounded-t-2xl shadow-[0_-12px_40px_rgba(0,0,0,0.75)] border-t border-white/15"
+          className="fixed inset-0 z-[95] flex flex-col justify-end bg-black/60"
+          onClick={() => setActiveSheet(null)}
         >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full h-[78dvh] max-h-[92dvh] sm:max-h-[82vh] flex flex-col bg-[#0F0F0F] text-white rounded-t-2xl shadow-[0_-12px_40px_rgba(0,0,0,0.75)] border-t border-white/15 overflow-hidden"
+          >
           <div className="flex justify-center pt-2 pb-1">
             <span className="w-10 h-1 rounded-full bg-white/25" />
           </div>
@@ -914,6 +941,7 @@ export function VideoEngagementPanel({
                 </div>
               )}
             </div>
+          </div>
           </div>
         </div>
       )}

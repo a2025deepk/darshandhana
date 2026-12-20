@@ -20,13 +20,16 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { formatTimecode, LOCAL_ADS } from '../data/initialData';
 import { useAutoLandscapePlayer } from '../hooks/useAutoLandscapePlayer';
 import { useAutoNetworkQuality } from '../hooks/useAutoNetworkQuality';
-import { LocalAd, VideoItem, VideoQuality } from '../types';
+import { AudioEqPreset, DualAudioLang, LocalAd, VideoItem, VideoQuality } from '../types';
 import {
   attachMediaVolumeBoost,
+  AUDIO_EQ_PRESETS,
   buildSpokenWishForItem,
   ensureMobileAudioSession,
   getNextVolumeBoost,
+  getSavedAudioEqPreset,
   getSavedVolumeBoost,
+  saveAudioEqPreset,
   saveVolumeBoost,
   speakVoiceText,
   stopVoiceSpeech,
@@ -68,8 +71,17 @@ interface VideoPlayerSurfaceProps {
   onClosePlayer?: () => void;
 }
 
-const SPEEDS = [1, 1.25, 1.5, 2];
-const QUALITIES: VideoQuality[] = ['Auto', '480p', '720p', '1080p'];
+const QUALITIES: VideoQuality[] = [
+  'Auto',
+  '144p',
+  '240p',
+  '360p',
+  '480p',
+  '720p HD',
+  '1080p Full HD',
+  '1440p 2K',
+  '2160p 4K',
+];
 const MID_ROLL_INTERVAL_SEC = 300; // Every 5 minutes (300 seconds)
 const MID_ROLL_DURATION_SEC = 8; // 8-second unstoppable short video ad
 
@@ -90,10 +102,12 @@ export function VideoPlayerSurface({
   const [isMuted, setIsMuted] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [mediaDuration, setMediaDuration] = useState<number>(video.durationSec);
-  const [speedIdx, setSpeedIdx] = useState(0);
   const [quality, setQuality] = useState<VideoQuality>('Auto');
   const { autoQuality, reportBuffering } = useAutoNetworkQuality();
-  const effectiveQuality = quality === 'Auto' ? autoQuality : quality;
+  const displayAutoQuality: VideoQuality = autoQuality === '1080p' ? '1080p Full HD' : '480p';
+  const effectiveQuality: VideoQuality = quality === 'Auto' ? displayAutoQuality : quality;
+  const [eqPreset, setEqPreset] = useState<AudioEqPreset>(() => getSavedAudioEqPreset());
+  const [dualAudioLang, setDualAudioLang] = useState<DualAudioLang>('original');
   const [zoom, setZoom] = useState(1);
   const [wideStretch, setWideStretch] = useState(1);
   const [extraHeightPx, setExtraHeightPx] = useState(0);
@@ -116,8 +130,16 @@ export function VideoPlayerSurface({
         setVolumeBoost(next);
       }
     };
+    const onEqChange = (ev: Event) => {
+      const next = (ev as CustomEvent<{ preset?: AudioEqPreset }>).detail?.preset;
+      if (next) setEqPreset(next);
+    };
     window.addEventListener('darshandhana_volume_boost_changed', onBoostChange);
-    return () => window.removeEventListener('darshandhana_volume_boost_changed', onBoostChange);
+    window.addEventListener('darshandhana_audio_eq_changed', onEqChange);
+    return () => {
+      window.removeEventListener('darshandhana_volume_boost_changed', onBoostChange);
+      window.removeEventListener('darshandhana_audio_eq_changed', onEqChange);
+    };
   }, []);
 
   // 5-Minute Unstoppable Mid-Roll Short Video Ad state
@@ -140,7 +162,6 @@ export function VideoPlayerSurface({
   isPlayingRef.current = isPlaying;
   showToolsTrayRef.current = showToolsTray;
 
-  const playbackRate = SPEEDS[speedIdx];
   const isLongVideo = video.format === 'full';
   const adPlaying = activeMidRollAd !== null && adRemainingSec > 0;
   const externalVideoLink =
@@ -172,7 +193,7 @@ export function VideoPlayerSurface({
     exitLandscapeFullscreen,
     toggleLandscapeFullscreen,
   } = useAutoLandscapePlayer({
-    enabled: isLongVideo && !compactControls,
+    enabled: true,
     containerRef,
     isYouTubeEmbed: false,
   });
@@ -256,10 +277,17 @@ export function VideoPlayerSurface({
 
   // Main video sound MUST pause/mute while the short video ad plays, while main video keeps playing!
   const effectiveMainMuted = isMuted || adPlaying;
-  const shouldUseBgAudio = Boolean(externalAudioLink) && !bgAudioFailed && !video.spokenAudioText;
+  const dualLangActive = dualAudioLang !== 'original';
+  const shouldUseBgAudio =
+    Boolean(externalAudioLink) && !bgAudioFailed && !video.spokenAudioText && !dualLangActive;
   const videoElementMuted =
-    effectiveMainMuted || autoplayBlockedMuted || Boolean(video.spokenAudioText) || shouldUseBgAudio;
-  const bgAudioElementMuted = effectiveMainMuted || autoplayBlockedMuted || Boolean(video.spokenAudioText);
+    effectiveMainMuted ||
+    autoplayBlockedMuted ||
+    Boolean(video.spokenAudioText) ||
+    shouldUseBgAudio ||
+    dualLangActive;
+  const bgAudioElementMuted =
+    effectiveMainMuted || autoplayBlockedMuted || Boolean(video.spokenAudioText) || dualLangActive;
 
   useEffect(() => {
     setCurrentTime(0);
@@ -274,6 +302,7 @@ export function VideoPlayerSurface({
     setAdRemainingSec(0);
     setAutoplayBlockedMuted(false);
     setBgAudioFailed(false);
+    setDualAudioLang('original');
     lastTriggeredBucketRef.current = 0;
     resetPinchZoom();
   }, [video.id, autoPlay, resetPinchZoom]);
@@ -367,24 +396,24 @@ export function VideoPlayerSurface({
     return stopAdAudio;
   }, [adPlaying]);
 
-  // Lightweight volume & playback-rate sync (does NOT interrupt or restart play()!)
+  // Lightweight volume & EQ sync (does NOT interrupt or restart play()!)
   useEffect(() => {
     const el = videoElRef.current;
     const bgAudio = bgAudioRef.current;
     const safeVol = volumeBoost <= 0.001 ? 0 : Math.min(1, volumeBoost);
     if (el) {
-      el.playbackRate = playbackRate;
+      el.playbackRate = 1;
       el.volume = safeVol;
       el.muted = videoElementMuted;
-      attachMediaVolumeBoost(el, volumeBoost, { preserveMuted: true });
+      attachMediaVolumeBoost(el, volumeBoost, { preserveMuted: true, eqPreset });
     }
     if (bgAudio) {
-      bgAudio.playbackRate = playbackRate;
+      bgAudio.playbackRate = 1;
       bgAudio.volume = safeVol;
       bgAudio.muted = bgAudioElementMuted;
-      attachMediaVolumeBoost(bgAudio, volumeBoost, { preserveMuted: true });
+      attachMediaVolumeBoost(bgAudio, volumeBoost, { preserveMuted: true, eqPreset });
     }
-  }, [volumeBoost, playbackRate, videoElementMuted, bgAudioElementMuted, externalVideoLink, externalAudioLink]);
+  }, [volumeBoost, eqPreset, videoElementMuted, bgAudioElementMuted, externalVideoLink, externalAudioLink]);
 
   // Real HTML5 video + optional royalty-free background music synchronization (Sound ON by default!)
   useEffect(() => {
@@ -396,12 +425,12 @@ export function VideoPlayerSurface({
 
     el.muted = videoElementMuted;
     el.volume = volumeBoost <= 0.001 ? 0 : Math.min(1, volumeBoost);
-    el.playbackRate = playbackRate;
+    el.playbackRate = 1;
 
     if (bgAudio && externalAudioLink) {
       bgAudio.muted = bgAudioElementMuted;
       bgAudio.volume = volumeBoost <= 0.001 ? 0 : Math.min(1, volumeBoost);
-      bgAudio.playbackRate = playbackRate;
+      bgAudio.playbackRate = 1;
     }
 
     const attachAudioUnlock = () => {
@@ -524,7 +553,7 @@ export function VideoPlayerSurface({
     const tickMs = 250;
     const id = window.setInterval(() => {
       setCurrentTime((prev) => {
-        const next = prev + (tickMs / 1000) * playbackRate;
+        const next = prev + tickMs / 1000;
         if (next >= video.durationSec) {
           lastTriggeredBucketRef.current = 0;
           return 0;
@@ -533,7 +562,7 @@ export function VideoPlayerSurface({
       });
     }, tickMs);
     return () => window.clearInterval(id);
-  }, [isPlaying, playbackRate, video.durationSec, externalVideoLink, video.youtubeId]);
+  }, [isPlaying, video.durationSec, externalVideoLink, video.youtubeId]);
 
   useEffect(() => {
     if (!rewarded && currentTime >= 5 && onCoinEarned) {
@@ -624,12 +653,7 @@ export function VideoPlayerSurface({
   const progressPct =
     effectiveDuration > 0 ? Math.min(100, (currentTime / effectiveDuration) * 100) : 0;
 
-  const qualityFilterClass =
-    effectiveQuality === '480p'
-      ? 'contrast-[0.98]'
-      : effectiveQuality === '1080p'
-        ? 'contrast-[1.06] saturate-[1.08]'
-        : '';
+  const qualityFilterClass = '';
 
   const combinedZoom = Number((zoom * pinchZoom).toFixed(3));
   const mediaTransform =
@@ -1199,37 +1223,126 @@ export function VideoPlayerSurface({
               <button
                 type="button"
                 onClick={() => setShowToolsTray((s) => !s)}
-                aria-label="Video zoom, width slide & quality tools"
+                aria-label="Audio language, sound EQ, quality & zoom tools"
                 className={`px-2.5 py-1.5 rounded-lg text-white text-[11px] font-bold backdrop-blur-sm flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
-                  showToolsTray || zoom > 1 || wideStretch > 1
+                  showToolsTray || zoom > 1 || wideStretch > 1 || eqPreset !== 'normal' || dualAudioLang !== 'original'
                     ? 'bg-[#E11D48]'
                     : 'bg-black/60 hover:bg-black/80'
                 }`}
               >
                 <SlidersHorizontal className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Zoom / Wide</span>
+                <span className="hidden sm:inline">Sound / Tools</span>
               </button>
             </div>
           </div>
         )}
 
-        {/* Zoom + Wide Stretch + Auto Quality Interactive Tray */}
+        {/* Dual Language Audio + Sound Mode EQ + Display Quality + Zoom/Wide Tray */}
         {showToolsTray && controlsVisible && !landscapeFullscreen && (
           <div
             data-interactive="true"
-            className="absolute top-12 right-2.5 z-30 w-64 rounded-2xl bg-[#2A0812]/92 backdrop-blur-md border border-rose-300/30 p-3.5 text-white space-y-3 shadow-2xl"
+            className="absolute top-12 right-2.5 z-30 w-72 max-h-[75vh] overflow-y-auto rounded-2xl bg-[#2A0812]/95 backdrop-blur-md border border-rose-300/30 p-3.5 text-white space-y-3 shadow-2xl"
           >
             <div>
-              <div className="text-[11px] font-bold text-rose-200 mb-1.5">
-                Video Quality ({quality === 'Auto' ? `Auto · ${effectiveQuality}` : quality})
+              <div className="text-[11px] font-bold text-amber-200 mb-1.5">
+                Dual Language Audio
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(
+                  [
+                    { id: 'original', label: 'Original' },
+                    { id: 'hi', label: 'हिंदी' },
+                    { id: 'en', label: 'English' },
+                  ] as ReadonlyArray<{ id: DualAudioLang; label: string }>
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      ensureMobileAudioSession();
+                      setDualAudioLang(opt.id);
+                      if (opt.id === 'original') {
+                        stopVoiceSpeech();
+                        setIsVoiceSpeaking(false);
+                        setSeekToast('Audio: Original');
+                      } else {
+                        setIsMuted(false);
+                        setAutoplayBlockedMuted(false);
+                        speakVoiceText(buildSpokenWishForItem(video, opt.id), {
+                          lang: opt.id,
+                          loop: false,
+                          onStart: () => setIsVoiceSpeaking(true),
+                          onEnd: () => setIsVoiceSpeaking(false),
+                        });
+                        setSeekToast(`Audio: ${opt.label}`);
+                      }
+                      if (seekToastTimerRef.current !== null) {
+                        window.clearTimeout(seekToastTimerRef.current);
+                      }
+                      seekToastTimerRef.current = window.setTimeout(() => setSeekToast(null), 1300);
+                    }}
+                    className={`py-1.5 rounded-lg text-[11px] font-extrabold cursor-pointer transition-colors ${
+                      dualAudioLang === opt.id
+                        ? 'bg-amber-400 text-[#2B020B]'
+                        : 'bg-white/10 text-rose-100 hover:bg-white/20'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <div className="text-[11px] font-bold text-emerald-200 mb-1.5">
+                Sound Mode / Equalizer ({AUDIO_EQ_PRESETS.find((p) => p.id === eqPreset)?.label || 'Normal'})
               </div>
               <div className="grid grid-cols-4 gap-1.5">
+                {AUDIO_EQ_PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => {
+                      ensureMobileAudioSession();
+                      setEqPreset(preset.id);
+                      saveAudioEqPreset(preset.id);
+                      attachMediaVolumeBoost(videoElRef.current, volumeBoost, {
+                        preserveMuted: true,
+                        eqPreset: preset.id,
+                      });
+                      attachMediaVolumeBoost(bgAudioRef.current, volumeBoost, {
+                        preserveMuted: true,
+                        eqPreset: preset.id,
+                      });
+                      setSeekToast(`Sound: ${preset.label}`);
+                      if (seekToastTimerRef.current !== null) {
+                        window.clearTimeout(seekToastTimerRef.current);
+                      }
+                      seekToastTimerRef.current = window.setTimeout(() => setSeekToast(null), 1200);
+                    }}
+                    className={`py-1.5 rounded-lg text-[10px] font-bold cursor-pointer transition-colors ${
+                      eqPreset === preset.id
+                        ? 'bg-emerald-500 text-white'
+                        : 'bg-white/10 text-rose-100 hover:bg-white/20'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <div className="text-[11px] font-bold text-rose-200 mb-1.5">
+                Quality Display ({quality === 'Auto' ? `Auto · ${effectiveQuality}` : quality})
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
                 {QUALITIES.map((q) => (
                   <button
                     key={q}
                     type="button"
                     onClick={() => setQuality(q)}
-                    className={`py-1.5 rounded-lg font-mono-num text-xs font-bold cursor-pointer transition-colors ${
+                    className={`py-1.5 px-1 rounded-lg font-mono-num text-[10px] font-bold cursor-pointer transition-colors truncate ${
                       quality === q
                         ? 'bg-[#E11D48] text-white'
                         : 'bg-white/10 text-rose-100 hover:bg-white/20'
@@ -1533,18 +1646,6 @@ export function VideoPlayerSurface({
               </div>
 
               <div className="flex items-center gap-1.5">
-                {!compactControls && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setSpeedIdx((i) => (i + 1) % SPEEDS.length);
-                    }}
-                    className="px-2 py-1 rounded-md bg-white/15 hover:bg-white/25 font-mono-num text-[11px] font-bold cursor-pointer"
-                  >
-                    {playbackRate}x
-                  </button>
-                )}
                 {compactControls && supportsPiP && (
                   <button
                     type="button"
@@ -1560,6 +1661,21 @@ export function VideoPlayerSurface({
                   >
                     <PictureInPicture2 className="w-3.5 h-3.5" />
                     <span>Mini</span>
+                  </button>
+                )}
+                {compactControls && (
+                  <button
+                    type="button"
+                    data-interactive="true"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleFullscreen();
+                    }}
+                    aria-label={landscapeFullscreen ? 'Exit Full Screen' : 'Full Screen'}
+                    title={landscapeFullscreen ? 'Exit Full Screen' : 'Full Screen'}
+                    className="w-8 h-8 rounded-lg bg-white/15 hover:bg-[#ff5722] text-white flex items-center justify-center cursor-pointer transition-colors"
+                  >
+                    <FourCornerFullscreenIcon isFullscreen={landscapeFullscreen} />
                   </button>
                 )}
                 {!compactControls && supportsPiP && landscapeFullscreen && (
@@ -1668,7 +1784,7 @@ export function VideoPlayerSurface({
                     </button>
                   )}
 
-                  {isLongVideo && !landscapeFullscreen && (
+                  {!landscapeFullscreen && (
                     <button
                       type="button"
                       data-interactive="true"

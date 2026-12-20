@@ -123,6 +123,7 @@ import {
   isLegacyCopyrightedVideoId,
 } from './utils/copyrightGuard';
 import {
+  broadcastPushNotificationToAll,
   clearNotificationHistory,
   getNotificationHistory,
   getPerAppNotifPrefs,
@@ -458,8 +459,13 @@ export default function App() {
   const [likedIds, setLikedIds] = useState<Set<string>>(
     () => new Set(readJson<string[]>(STORAGE_KEYS.likes, []))
   );
+  const [dislikedIds, setDislikedIds] = useState<Set<string>>(() => new Set());
+  const [engagementVideos, setEngagementVideos] = useState<
+    Record<string, { views: number; likes: number; dislikes: number; comments: CommentItem[] }>
+  >({});
+  const [channelSubsMap, setChannelSubsMap] = useState<Record<string, number>>({});
   const [subscribedHandles, setSubscribedHandles] = useState<Set<string>>(
-    () => new Set(readJson<string[]>(STORAGE_KEYS.subs, ['@rohan_village']))
+    () => new Set(readJson<string[]>(STORAGE_KEYS.subs, []))
   );
   const [savedIds, setSavedIds] = useState<Set<string>>(
     () => new Set(readJson<string[]>(STORAGE_KEYS.saved, []))
@@ -1256,7 +1262,64 @@ export default function App() {
     completedAuth?.email,
   ]);
 
-  // Real-Time WebSocket Activity Listener across both apps
+  const voterId = useMemo(() => {
+    if (effectiveAuthUser?.uid) return effectiveAuthUser.uid;
+    try {
+      const key = 'dd_device_voter_id_v1';
+      const existing = window.localStorage.getItem(key);
+      if (existing) return existing;
+      const fresh = `dev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+      window.localStorage.setItem(key, fresh);
+      return fresh;
+    } catch {
+      return 'dev_guest';
+    }
+  }, [effectiveAuthUser?.uid]);
+
+  // Hydrate genuine real-time views, 1-vote likes/dislikes, subscribers & comments from server
+  useEffect(() => {
+    let cancelled = false;
+    void fetch(`/api/engagement?voterId=${encodeURIComponent(voterId)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (
+          data: {
+            ok?: boolean;
+            videos?: Record<
+              string,
+              { views: number; likes: number; dislikes: number; comments: CommentItem[] }
+            >;
+            channels?: Record<string, number>;
+            viewer?: {
+              likedIds?: string[];
+              dislikedIds?: string[];
+              subscribedHandles?: string[];
+            };
+          } | null
+        ) => {
+          if (cancelled || !data?.ok) return;
+          if (data.videos) setEngagementVideos(data.videos);
+          if (data.channels) setChannelSubsMap(data.channels);
+          if (data.viewer) {
+            if (Array.isArray(data.viewer.likedIds)) {
+              setLikedIds(new Set(data.viewer.likedIds));
+            }
+            if (Array.isArray(data.viewer.dislikedIds)) {
+              setDislikedIds(new Set(data.viewer.dislikedIds));
+            }
+            if (Array.isArray(data.viewer.subscribedHandles)) {
+              setSubscribedHandles(new Set(data.viewer.subscribedHandles));
+            }
+          }
+        }
+      )
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [voterId]);
+
+  // Real-Time WebSocket Activity & Engagement Listener across both apps
   useEffect(() => {
     let ws: WebSocket | null = null;
     let reconnectTimer: number | null = null;
@@ -1272,7 +1335,74 @@ export default function App() {
             const msg = JSON.parse(String(ev.data)) as {
               type?: string;
               activity?: AppActivityEvent;
+              kind?: 'view' | 'vote' | 'subscribe' | 'comment';
+              videoId?: string;
+              handle?: string;
+              views?: number;
+              likes?: number;
+              dislikes?: number;
+              subscribers?: number;
+              comment?: {
+                id: string;
+                author: string;
+                handle: string;
+                text: string;
+                time: string;
+                likes: number;
+                avatarBg: string;
+              };
             };
+            if (msg.type === 'engagement' && msg.kind) {
+              if (msg.kind === 'view' && msg.videoId && typeof msg.views === 'number') {
+                setEngagementVideos((prev) => {
+                  const cur = prev[msg.videoId!] ?? { views: 0, likes: 0, dislikes: 0, comments: [] };
+                  return { ...prev, [msg.videoId!]: { ...cur, views: msg.views! } };
+                });
+              } else if (
+                msg.kind === 'vote' &&
+                msg.videoId &&
+                typeof msg.likes === 'number' &&
+                typeof msg.dislikes === 'number'
+              ) {
+                setEngagementVideos((prev) => {
+                  const cur = prev[msg.videoId!] ?? { views: 0, likes: 0, dislikes: 0, comments: [] };
+                  return {
+                    ...prev,
+                    [msg.videoId!]: { ...cur, likes: msg.likes!, dislikes: msg.dislikes! },
+                  };
+                });
+              } else if (
+                msg.kind === 'subscribe' &&
+                msg.handle &&
+                typeof msg.subscribers === 'number'
+              ) {
+                setChannelSubsMap((prev) => ({
+                  ...prev,
+                  [msg.handle!.toLowerCase()]: msg.subscribers!,
+                }));
+              } else if (msg.kind === 'comment' && msg.videoId && msg.comment) {
+                const mapped: CommentItem = {
+                  id: msg.comment.id,
+                  author: msg.comment.author,
+                  handle: msg.comment.handle,
+                  text: msg.comment.text,
+                  timeAgo: msg.comment.time || 'Just now',
+                  likes: Math.max(0, Number(msg.comment.likes) || 0),
+                };
+                setEngagementVideos((prev) => {
+                  const cur = prev[msg.videoId!] ?? { views: 0, likes: 0, dislikes: 0, comments: [] };
+                  const mergedComments = [
+                    mapped,
+                    ...cur.comments.filter((c) => c.id !== mapped.id),
+                  ].slice(0, 200);
+                  return {
+                    ...prev,
+                    [msg.videoId!]: { ...cur, comments: mergedComments },
+                  };
+                });
+              }
+              return;
+            }
             if (msg.type === 'activity' && msg.activity) {
               const act = msg.activity;
               const isEntryEvent =
@@ -1824,9 +1954,25 @@ export default function App() {
       )
       .map((v) => {
         const musicOverride = videoAudioOverrides[v.id];
-        return musicOverride
+        const eng = engagementVideos[v.id];
+        const chSubs = channelSubsMap[(v.handle || '').toLowerCase()];
+        const mergedComments = eng?.comments
+          ? [
+              ...eng.comments,
+              ...(v.comments ?? []).filter((c) => !eng.comments.some((ec) => ec.id === c.id)),
+            ]
+          : v.comments ?? [];
+        const base = musicOverride
           ? { ...v, audioUrl: musicOverride.audioUrl, customMusicTitle: musicOverride.trackTitle }
           : v;
+        return {
+          ...base,
+          views: eng ? eng.views : 0,
+          likes: eng ? eng.likes : 0,
+          dislikes: eng ? eng.dislikes : 0,
+          subscribers: typeof chSubs === 'number' ? chSubs : 0,
+          comments: mergedComments,
+        };
       });
   }, [
     serverVideos,
@@ -1838,6 +1984,8 @@ export default function App() {
     cloudCommentsMap,
     publishedMediaUrls,
     videoAudioOverrides,
+    engagementVideos,
+    channelSubsMap,
   ]);
 
   // Merge Cloud + Local Channels (attach private email/phone ONLY to current user's channels)
@@ -1856,8 +2004,11 @@ export default function App() {
         mergedMap.set(ch.id, ch);
       }
     }
-    return Array.from(mergedMap.values());
-  }, [cloudChannels, localChannels, privateContacts]);
+    return Array.from(mergedMap.values()).map((ch) => ({
+      ...ch,
+      subscribers: channelSubsMap[(ch.handle || '').toLowerCase()] ?? 0,
+    }));
+  }, [cloudChannels, localChannels, privateContacts, channelSubsMap]);
 
   // Merge Cloud + Local Giveaways
   const giveawayHistory = useMemo(() => {
@@ -2265,12 +2416,37 @@ export default function App() {
   const handleToggleLike = useCallback(
     (videoId: string) => {
       const wasLiked = likedIds.has(videoId);
+      const nextVote: 'like' | 'none' = wasLiked ? 'none' : 'like';
       setLikedIds((prev) => {
         const next = new Set(prev);
-        if (next.has(videoId)) next.delete(videoId);
+        if (wasLiked) next.delete(videoId);
         else next.add(videoId);
         return next;
       });
+      if (!wasLiked) {
+        setDislikedIds((prev) => {
+          if (!prev.has(videoId)) return prev;
+          const next = new Set(prev);
+          next.delete(videoId);
+          return next;
+        });
+      }
+      void fetch('/api/engagement/vote', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ videoId, voterId, vote: nextVote }),
+      })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data: { ok?: boolean; likes?: number; dislikes?: number } | null) => {
+          if (data?.ok && typeof data.likes === 'number' && typeof data.dislikes === 'number') {
+            setEngagementVideos((prev) => {
+              const cur = prev[videoId] ?? { views: 0, likes: 0, dislikes: 0, comments: [] };
+              return { ...prev, [videoId]: { ...cur, likes: data.likes!, dislikes: data.dislikes! } };
+            });
+          }
+        })
+        .catch(() => {});
+
       if (authUser && cloudVideoIdSet.has(videoId)) {
         void updateVideoLikeInCloud(videoId, wasLiked ? -1 : 1);
       }
@@ -2295,7 +2471,7 @@ export default function App() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             app: 'darshandhana',
-            uid: effectiveAuthUser?.uid || 'member',
+            uid: voterId,
             userName: actorName,
             userEmail: effectiveAuthUser?.email || '',
             actionType: 'liked_video',
@@ -2308,7 +2484,44 @@ export default function App() {
         }).catch(() => {});
       }
     },
-    [likedIds, authUser, cloudVideoIdSet, videos, effectiveAuthUser]
+    [likedIds, voterId, authUser, cloudVideoIdSet, videos, effectiveAuthUser]
+  );
+
+  const handleToggleDislike = useCallback(
+    (videoId: string) => {
+      const wasDisliked = dislikedIds.has(videoId);
+      const nextVote: 'dislike' | 'none' = wasDisliked ? 'none' : 'dislike';
+      setDislikedIds((prev) => {
+        const next = new Set(prev);
+        if (wasDisliked) next.delete(videoId);
+        else next.add(videoId);
+        return next;
+      });
+      if (!wasDisliked) {
+        setLikedIds((prev) => {
+          if (!prev.has(videoId)) return prev;
+          const next = new Set(prev);
+          next.delete(videoId);
+          return next;
+        });
+      }
+      void fetch('/api/engagement/vote', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ videoId, voterId, vote: nextVote }),
+      })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data: { ok?: boolean; likes?: number; dislikes?: number } | null) => {
+          if (data?.ok && typeof data.likes === 'number' && typeof data.dislikes === 'number') {
+            setEngagementVideos((prev) => {
+              const cur = prev[videoId] ?? { views: 0, likes: 0, dislikes: 0, comments: [] };
+              return { ...prev, [videoId]: { ...cur, likes: data.likes!, dislikes: data.dislikes! } };
+            });
+          }
+        })
+        .catch(() => {});
+    },
+    [dislikedIds, voterId]
   );
 
   const handleToggleSubscribe = useCallback(
@@ -2325,6 +2538,22 @@ export default function App() {
         }
         return next;
       });
+
+      void fetch('/api/engagement/subscribe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ handle, voterId, subscribed: willSubscribe }),
+      })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data: { ok?: boolean; handle?: string; subscribers?: number } | null) => {
+          if (data?.ok && typeof data.subscribers === 'number') {
+            setChannelSubsMap((prev) => ({
+              ...prev,
+              [(data.handle || handle).toLowerCase()]: data.subscribers!,
+            }));
+          }
+        })
+        .catch(() => {});
 
       if (willSubscribe) {
         const actorName = effectiveAuthUser?.displayName || 'Member';
@@ -2344,7 +2573,7 @@ export default function App() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             app: 'darshandhana',
-            uid: effectiveAuthUser?.uid || 'member',
+            uid: voterId,
             userName: actorName,
             userEmail: effectiveAuthUser?.email || '',
             actionType: 'subscribed_creator',
@@ -2353,17 +2582,19 @@ export default function App() {
           }),
         }).catch(() => {});
 
+        void subscribeDeviceToWebPush();
         if (getSystemNotificationPermission() === 'default') {
           void requestSystemNotificationPermission().then(({ permission }) => {
             setNotifPermission(permission);
             if (permission === 'granted') {
               setNotifEnabled(true);
+              void subscribeDeviceToWebPush();
             }
           });
         }
       }
     },
-    [subscribedHandles, effectiveAuthUser, showToast]
+    [subscribedHandles, voterId, effectiveAuthUser, showToast]
   );
 
   const handleToggleSave = useCallback(
@@ -2405,10 +2636,40 @@ export default function App() {
         email: authorEmail || undefined,
         text,
         timeAgo: 'Just now',
-        likes: 1,
+        likes: 0,
       };
 
       knownCommentIdsRef.current.add(newComment.id);
+      setEngagementVideos((prev) => {
+        const cur = prev[videoId] ?? { views: 0, likes: 0, dislikes: 0, comments: [] };
+        return {
+          ...prev,
+          [videoId]: {
+            ...cur,
+            comments: [newComment, ...cur.comments.filter((c) => c.id !== newComment.id)].slice(
+              0,
+              200
+            ),
+          },
+        };
+      });
+      void fetch('/api/engagement/comment', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          videoId,
+          comment: {
+            id: newComment.id,
+            author: newComment.author,
+            handle: newComment.handle,
+            text: newComment.text,
+            time: 'Just now',
+            likes: 0,
+            avatarBg: '#E11D48',
+          },
+        }),
+      }).catch(() => {});
+
       const targetVideo = videos.find((v) => v.id === videoId);
       void sendSystemNotification({
         title: `💬 नया कमेंट · ${authorName} commented`,
@@ -2429,7 +2690,7 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           app: 'darshandhana',
-          uid: effectiveAuthUser?.uid || 'member',
+          uid: voterId,
           userName: authorName,
           userEmail: authorEmail,
           actionType: 'commented_video',
@@ -2443,24 +2704,24 @@ export default function App() {
 
       if (authUser && cloudVideoIdSet.has(videoId)) {
         void addCommentToCloud(authUser.uid, videoId, newComment)
-          .then(() => showToast('Comment saved to Firebase'))
-          .catch(() => showToast('Comment posted locally'));
+          .then(() => showToast('Comment saved live!'))
+          .catch(() => showToast('Comment posted live!'));
       } else if (videoId.startsWith('pxb-')) {
         setLiveNewsCommentsMap((prev) => ({
           ...prev,
           [videoId]: [newComment, ...(prev[videoId] ?? [])],
         }));
-        showToast('Comment posted');
+        showToast('Comment posted live!');
       } else {
         setLocalVideos((prev) =>
           prev.map((v) =>
             v.id === videoId ? { ...v, comments: [newComment, ...v.comments] } : v
           )
         );
-        showToast('Comment posted');
+        showToast('Comment posted live!');
       }
     },
-    [authUser, effectiveAuthUser, userChannels, activeChannelId, cloudVideoIdSet, videos, showToast]
+    [authUser, voterId, effectiveAuthUser, userChannels, activeChannelId, cloudVideoIdSet, videos, showToast]
   );
 
   const handleCoinEarned = useCallback(
@@ -2556,6 +2817,13 @@ export default function App() {
       }).catch(() => {});
 
       if (!isPendingApproval) {
+        void broadcastPushNotificationToAll({
+          title: `${enriched.channelName} • ${enriched.mediaKind === 'audio' ? 'New Audio' : enriched.format === 'short' ? 'New Short' : 'New Video'}`,
+          body: `${enriched.title} — Dekhne ke liye tap karein!`,
+          url: enriched.format === 'short' ? '/?tab=shorts' : `/?watch=${encodeURIComponent(enriched.id)}`,
+          tag: `dd-upload-${enriched.id}`,
+          image: enriched.thumbnail && /^https?:\/\//i.test(enriched.thumbnail) ? enriched.thumbnail : undefined,
+        });
         showToast('Original Video upload ho gaya — Home par live dikh gaya!');
       } else {
         showToast(
@@ -2892,8 +3160,9 @@ export default function App() {
         publishedAt: 'Just now',
         sceneTone: 'sunset',
         coinReward: 0,
-        views: 1,
+        views: 0,
         likes: 0,
+        dislikes: 0,
         subscribers: activeCh?.subscribers ?? 0,
         hashtags: ['#RoyalCard', '#DarshanDhana'],
         comments: [],
@@ -2905,6 +3174,12 @@ export default function App() {
       setLocalVideos((prev) => [newItem, ...prev]);
       setLatestPublishedId(newItem.id);
       void savePublishedVideoRecord(newItem, null);
+      void broadcastPushNotificationToAll({
+        title: `${newItem.channelName} • New Royal Card`,
+        body: `${newItem.title} — Card dekhne ke liye tap karein!`,
+        url: '/',
+        tag: `dd-card-${newItem.id}`,
+      });
       showToast('Royal Card DarshanDhana feed me upload ho gaya!');
     },
     [userChannels, activeChannelId, effectiveAuthUser, weather.city, showToast]
@@ -2946,8 +3221,9 @@ export default function App() {
         publishedAt: 'Just now',
         sceneTone: 'sunset',
         coinReward: 0,
-        views: 1,
+        views: 0,
         likes: 0,
+        dislikes: 0,
         subscribers: activeCh?.subscribers ?? 0,
         hashtags: ['#Moment', '#DarshanDhana'],
         comments: [],
@@ -2959,6 +3235,12 @@ export default function App() {
       setLocalVideos((prev) => [newItem, ...prev]);
       setLatestPublishedId(newItem.id);
       void savePublishedVideoRecord(newItem, null);
+      void broadcastPushNotificationToAll({
+        title: `${newItem.channelName} • New Moment`,
+        body: `${newItem.title} — Dekhne ke liye tap karein!`,
+        url: '/',
+        tag: `dd-moment-${newItem.id}`,
+      });
       showToast('Moment DarshanDhana feed me upload ho gaya!');
     },
     [userChannels, activeChannelId, effectiveAuthUser, weather.city, showToast]
@@ -3264,8 +3546,23 @@ export default function App() {
       setMiniPlayerVideo(null);
       setActiveTab('home');
       window.scrollTo({ top: 0, behavior: 'smooth' });
+      void fetch('/api/engagement/view', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ videoId: video.id, voterId }),
+      })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data: { ok?: boolean; views?: number } | null) => {
+          if (data?.ok && typeof data.views === 'number') {
+            setEngagementVideos((prev) => {
+              const cur = prev[video.id] ?? { views: 0, likes: 0, dislikes: 0, comments: [] };
+              return { ...prev, [video.id]: { ...cur, views: data.views! } };
+            });
+          }
+        })
+        .catch(() => {});
     },
-    [pushNavHistory]
+    [pushNavHistory, voterId]
   );
 
   const handleOpenChannel = useCallback(
@@ -3953,6 +4250,7 @@ export default function App() {
             city={weather.city}
             uiVisible={uiVisible}
             isLiked={likedIds.has(watchingVideo.id)}
+            isDisliked={dislikedIds.has(watchingVideo.id)}
             isSubscribed={subscribedHandles.has(watchingVideo.handle)}
             isSaved={savedIds.has(watchingVideo.id)}
             currentUserName={
@@ -3971,6 +4269,7 @@ export default function App() {
             onSelectVideo={handleWatchVideo}
             onOpenChannel={handleOpenChannel}
             onToggleLike={handleToggleLike}
+            onToggleDislike={handleToggleDislike}
             onToggleSubscribe={handleToggleSubscribe}
             onToggleSave={handleToggleSave}
             onAddComment={handleAddComment}

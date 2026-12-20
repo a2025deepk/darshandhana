@@ -12,6 +12,7 @@ interface WatchViewProps {
   city: string;
   uiVisible: boolean;
   isLiked: boolean;
+  isDisliked?: boolean;
   isSubscribed: boolean;
   isSaved: boolean;
   currentUserName?: string;
@@ -22,6 +23,7 @@ interface WatchViewProps {
   onSelectVideo: (video: VideoItem) => void;
   onOpenChannel: (handle: string) => void;
   onToggleLike: (videoId: string) => void;
+  onToggleDislike?: (videoId: string) => void;
   onToggleSubscribe: (handle: string) => void;
   onToggleSave: (videoId: string) => void;
   onAddComment: (videoId: string, text: string, authorName?: string, authorEmail?: string) => void;
@@ -40,6 +42,7 @@ export function WatchView({
   city,
   uiVisible,
   isLiked,
+  isDisliked = false,
   isSubscribed,
   isSaved,
   currentUserName,
@@ -50,6 +53,7 @@ export function WatchView({
   onSelectVideo,
   onOpenChannel,
   onToggleLike,
+  onToggleDislike,
   onToggleSubscribe,
   onToggleSave,
   onAddComment,
@@ -219,12 +223,14 @@ export function WatchView({
             subscribers={video.subscribers}
             views={video.views}
             likes={video.likes}
+            dislikes={video.dislikes ?? 0}
             publishedAt={video.publishedAt}
             caption={video.caption}
             hashtags={video.hashtags}
             category={video.category}
             locationText={locationText}
             isLiked={isLiked}
+            isDisliked={isDisliked}
             isSubscribed={isSubscribed}
             isSaved={isSaved}
             comments={video.comments}
@@ -232,6 +238,7 @@ export function WatchView({
             currentUserEmail={currentUserEmail}
             uiVisible={uiVisible}
             onToggleLike={() => onToggleLike(video.id)}
+            onToggleDislike={onToggleDislike ? () => onToggleDislike(video.id) : undefined}
             onToggleSubscribe={() => onToggleSubscribe(video.handle)}
             onToggleSave={() => onToggleSave(video.id)}
             onShare={() => onShare(video)}
@@ -242,7 +249,7 @@ export function WatchView({
           />
           {/* Mobile & Tablet Up Next inside same column so sticky video NEVER scrolls away while browsing videos below! */}
           <div className="xl:hidden space-y-3 pt-1">
-            <h2 className="font-display text-sm font-extrabold text-[#4C0519] px-1">
+            <h2 className="font-display text-sm font-extrabold text-white drop-shadow px-3 py-1 rounded-xl bg-[#4C0519]/90 border border-rose-300/30 inline-block">
               Up Next on DarshanDhana
             </h2>
             <div className="space-y-3">
@@ -304,7 +311,7 @@ export function WatchView({
 
         {/* Desktop Up Next Full Videos Sidebar (scrolls smoothly while playing video + ad stay fixed!) */}
         <aside className="hidden xl:block space-y-3">
-          <h2 className="font-display text-sm font-extrabold text-[#4C0519] px-1">
+          <h2 className="font-display text-sm font-extrabold text-white drop-shadow px-3 py-1 rounded-xl bg-[#4C0519]/90 border border-rose-300/30 inline-block">
             Up Next on DarshanDhana
           </h2>
           <div className="space-y-3">

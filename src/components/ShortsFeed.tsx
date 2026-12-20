@@ -386,7 +386,7 @@ export function ShortsFeed({
                           />
                         </span>
                         <span className="font-mono-num text-[11px] font-bold drop-shadow">
-                          {formatCompactCount(short.likes + (isLiked ? 1 : 0))}
+                          {formatCompactCount(Math.max(0, short.likes))}
                         </span>
                       </button>
 

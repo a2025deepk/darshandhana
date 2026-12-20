@@ -1057,8 +1057,8 @@ function createDefaultSamvadState(): StoredSamvadState {
           'DarshanSamvad 24-Hr Moments me swagat hai! Apna Original vichar ya photo dalein aur community ke sath surakshit tarike se judein.',
         mediaType: 'text_card',
         bgGradient: 'linear-gradient(135deg, #BE123C 0%, #E11D48 50%, #F59E0B 100%)',
-        views: 184,
-        likes: 24,
+        views: 0,
+        likes: 0,
         shagunCoins: 0,
         status: 'approved',
         createdAt: 'Today',
@@ -1074,8 +1074,8 @@ function createDefaultSamvadState(): StoredSamvadState {
           'Aaj ka Suvichar: "Kisi ki copy karne se pehchan nahi banti, apni original mehnat aur sachai hi asli safalta dilati hai."',
         mediaType: 'text_card',
         bgGradient: 'linear-gradient(135deg, #0F766E 0%, #059669 55%, #10B981 100%)',
-        views: 142,
-        likes: 19,
+        views: 0,
+        likes: 0,
         shagunCoins: 0,
         status: 'approved',
         createdAt: 'Today',
@@ -1091,8 +1091,8 @@ function createDefaultSamvadState(): StoredSamvadState {
           'Private Secret Room banaye sirf 1 click me! 6-digit code apne parivar ya doston ko bhejein — 100% bina phone number leak kiye safe baatcheet.',
         mediaType: 'text_card',
         bgGradient: 'linear-gradient(135deg, #4C0519 0%, #7C3AED 55%, #2563EB 100%)',
-        views: 118,
-        likes: 15,
+        views: 0,
+        likes: 0,
         shagunCoins: 0,
         status: 'approved',
         createdAt: 'Today',
@@ -1331,10 +1331,26 @@ async function startServer() {
   });
 
   const broadcastSamvadEvent = (payload: {
-    type: 'sync' | 'message' | 'activity';
+    type: 'sync' | 'message' | 'activity' | 'engagement';
     circleId?: string;
     message?: StoredSamvadMessage;
     activity?: StoredTelemetryActivity;
+    kind?: 'view' | 'vote' | 'subscribe' | 'comment';
+    videoId?: string;
+    handle?: string;
+    views?: number;
+    likes?: number;
+    dislikes?: number;
+    subscribers?: number;
+    comment?: {
+      id: string;
+      author: string;
+      handle: string;
+      text: string;
+      time: string;
+      likes: number;
+      avatarBg: string;
+    };
   }) => {
     const serialized = JSON.stringify(payload);
     samvadClients.forEach((client) => {
@@ -1346,6 +1362,87 @@ async function startServer() {
         }
       }
     });
+  };
+
+  let pushBroadcastFn:
+    | ((payload: {
+        title: string;
+        body: string;
+        url?: string;
+        tag?: string;
+        image?: string;
+      }) => Promise<number>)
+    | null = null;
+
+  interface StoredRealComment {
+    id: string;
+    author: string;
+    handle: string;
+    text: string;
+    time: string;
+    likes: number;
+    avatarBg: string;
+  }
+
+  interface StoredRealVideoEngagement {
+    viewers: string[];
+    likers: string[];
+    dislikers: string[];
+    comments: StoredRealComment[];
+  }
+
+  interface StoredRealEngagementState {
+    videos: Record<string, StoredRealVideoEngagement>;
+    channels: Record<string, { subscribers: string[] }>;
+  }
+
+  const REAL_ENGAGEMENT_JSON_PATH = path.join(DATA_DIR, 'real-engagement.json');
+
+  const sanitizeKey = (raw: unknown, maxLen = 120): string =>
+    String(raw || '')
+      .trim()
+      .replace(/[^a-zA-Z0-9_@.:-]/g, '_')
+      .slice(0, maxLen);
+
+  const readRealEngagement = (): StoredRealEngagementState => {
+    try {
+      if (!fs.existsSync(REAL_ENGAGEMENT_JSON_PATH)) {
+        return { videos: {}, channels: {} };
+      }
+      const parsed = JSON.parse(
+        fs.readFileSync(REAL_ENGAGEMENT_JSON_PATH, 'utf8')
+      ) as Partial<StoredRealEngagementState>;
+      return {
+        videos: parsed && typeof parsed.videos === 'object' && parsed.videos ? parsed.videos : {},
+        channels:
+          parsed && typeof parsed.channels === 'object' && parsed.channels ? parsed.channels : {},
+      };
+    } catch {
+      return { videos: {}, channels: {} };
+    }
+  };
+
+  const writeRealEngagement = (state: StoredRealEngagementState) => {
+    try {
+      fs.writeFileSync(REAL_ENGAGEMENT_JSON_PATH, JSON.stringify(state, null, 2), 'utf8');
+    } catch (err) {
+      console.error('Failed to write real-engagement.json:', err);
+    }
+  };
+
+  const ensureVideoEngagement = (
+    state: StoredRealEngagementState,
+    videoId: string
+  ): StoredRealVideoEngagement => {
+    if (!state.videos[videoId]) {
+      state.videos[videoId] = { viewers: [], likers: [], dislikers: [], comments: [] };
+    }
+    const entry = state.videos[videoId];
+    if (!Array.isArray(entry.viewers)) entry.viewers = [];
+    if (!Array.isArray(entry.likers)) entry.likers = [];
+    if (!Array.isArray(entry.dislikers)) entry.dislikers = [];
+    if (!Array.isArray(entry.comments)) entry.comments = [];
+    return entry;
   };
 
   app.use(express.json({ limit: '25mb' }));
@@ -1517,8 +1614,8 @@ async function startServer() {
         category: String(incoming.category || 'Village Life').trim().slice(0, 48),
         durationSec: Math.max(1, Math.round(Number(incoming.durationSec) || 30)),
         durationLabel: String(incoming.durationLabel || '0:30').slice(0, 16),
-        views: Math.max(1, Number(incoming.views) || 1),
-        likes: Math.max(0, Number(incoming.likes) || 1),
+        views: Math.max(0, Number(incoming.views) || 0),
+        likes: Math.max(0, Number(incoming.likes) || 0),
         thumbnail: safeThumb,
         avatarBg: String(incoming.avatarBg || '#E11D48').slice(0, 20),
         avatarInitials: String(incoming.avatarInitials || 'DD').slice(0, 4),
@@ -1567,6 +1664,23 @@ async function startServer() {
         broadcastSamvadEvent({ type: 'activity', activity: sanitizeActivityForPublicWs(act) });
       } catch {
         // non-blocking telemetry
+      }
+
+      if (!existing && pushBroadcastFn) {
+        const incomingKind = (incoming as { mediaKind?: string }).mediaKind;
+        const mediaLabel =
+          incomingKind === 'audio'
+            ? 'New Audio'
+            : record.format === 'short'
+              ? 'New Short Video'
+              : 'New Video';
+        void pushBroadcastFn({
+          title: `${record.channelName} • ${mediaLabel}`,
+          body: `${record.title} — Dekhne ke liye tap karein!`,
+          url: record.format === 'short' ? `/?tab=shorts` : `/?watch=${encodeURIComponent(record.id)}`,
+          tag: `dd-upload-${record.id}`,
+          image: record.thumbnail && /^https?:\/\//i.test(record.thumbnail) ? record.thumbnail : undefined,
+        }).catch(() => {});
       }
 
       res.json({ ok: true, video: record });
@@ -2789,7 +2903,7 @@ async function startServer() {
           body?.bgGradient || 'linear-gradient(135deg, #BE123C 0%, #E11D48 55%, #F59E0B 100%)'
         ).slice(0, 180),
         originalFileName: originalFileName || undefined,
-        views: 1,
+        views: 0,
         likes: 0,
         shagunCoins: 0,
         reportCount: 0,
@@ -2821,6 +2935,14 @@ async function startServer() {
         mediaType: moment.mediaType === 'photo' ? 'photo' : 'text',
       });
       broadcastSamvadEvent({ type: 'activity', activity: sanitizeActivityForPublicWs(act) });
+      if (moment.status === 'approved' && pushBroadcastFn) {
+        void pushBroadcastFn({
+          title: `${moment.authorName} • New Moment`,
+          body: (moment.caption || 'Naya photo/status moment upload hua hai!').slice(0, 140),
+          url: '/?tab=samvad',
+          tag: `dd-moment-${moment.id}`,
+        }).catch(() => {});
+      }
       res.json({ ok: true, moment: sanitizeMomentForPublic(moment) });
     } catch (err) {
       console.error('Create moment failed:', err);
@@ -2859,6 +2981,15 @@ async function startServer() {
         rejectionReason: status === 'rejected' ? rejectionReason || 'Rejected by Admin' : undefined,
       };
       writeSamvadState(state);
+      if (status === 'approved' && pushBroadcastFn) {
+        const approvedMom = state.moments[idx];
+        void pushBroadcastFn({
+          title: `${approvedMom.authorName} • New Moment`,
+          body: (approvedMom.caption || 'Naya moment live ho gaya hai!').slice(0, 140),
+          url: '/?tab=samvad',
+          tag: `dd-moment-${approvedMom.id}`,
+        }).catch(() => {});
+      }
       res.json({ ok: true, moment: sanitizeMomentForPublic(state.moments[idx]) });
     } catch {
       res.status(500).json({ error: 'Moment moderation failed' });
@@ -5602,7 +5733,7 @@ async function startServer() {
 
   const sendWebPushToSubs = async (
     targets: StoredPushSub[],
-    payload: { title: string; body: string; url?: string; tag?: string }
+    payload: { title: string; body: string; url?: string; tag?: string; image?: string }
   ): Promise<number> => {
     let sent = 0;
     const deadEndpoints = new Set<string>();
@@ -5613,6 +5744,7 @@ async function startServer() {
       tag: payload.tag || `dd-push-${Date.now()}`,
       icon: '/assets/darshandhana-logo-512.png?v=2',
       badge: '/assets/darshandhana-logo-512.png?v=2',
+      ...(payload.image ? { image: payload.image } : {}),
     });
 
     await Promise.all(
@@ -5643,6 +5775,189 @@ async function startServer() {
     }
     return sent;
   };
+
+  pushBroadcastFn = (payload) => sendWebPushToSubs(loadPushSubs(), payload);
+
+  // ── Real-Time Genuine Public Engagement API (Views, 1-Vote Like/Dislike, Subscribe, Comments) ──
+  app.get('/api/engagement', (req: Request, res: Response) => {
+    const voterId = sanitizeKey(req.query.voterId, 96);
+    const state = readRealEngagement();
+    const videosOut: Record<
+      string,
+      { views: number; likes: number; dislikes: number; comments: StoredRealComment[] }
+    > = {};
+    const likedIds: string[] = [];
+    const dislikedIds: string[] = [];
+    for (const [vid, entry] of Object.entries(state.videos)) {
+      const viewers = Array.isArray(entry.viewers) ? entry.viewers : [];
+      const likers = Array.isArray(entry.likers) ? entry.likers : [];
+      const dislikers = Array.isArray(entry.dislikers) ? entry.dislikers : [];
+      const comments = Array.isArray(entry.comments) ? entry.comments : [];
+      videosOut[vid] = {
+        views: viewers.length,
+        likes: likers.length,
+        dislikes: dislikers.length,
+        comments,
+      };
+      if (voterId && likers.includes(voterId)) likedIds.push(vid);
+      if (voterId && dislikers.includes(voterId)) dislikedIds.push(vid);
+    }
+    const channelsOut: Record<string, number> = {};
+    const subscribedHandles: string[] = [];
+    for (const [handle, ch] of Object.entries(state.channels)) {
+      const subs = Array.isArray(ch.subscribers) ? ch.subscribers : [];
+      channelsOut[handle] = subs.length;
+      if (voterId && subs.includes(voterId)) subscribedHandles.push(handle);
+    }
+    res.json({
+      ok: true,
+      videos: videosOut,
+      channels: channelsOut,
+      viewer: { likedIds, dislikedIds, subscribedHandles },
+    });
+  });
+
+  app.post('/api/engagement/view', (req: Request, res: Response) => {
+    const body = req.body as { videoId?: string; voterId?: string };
+    const videoId = sanitizeKey(body?.videoId, 120);
+    const voterId = sanitizeKey(body?.voterId, 96);
+    if (!videoId || !voterId) {
+      res.status(400).json({ error: 'videoId and voterId required' });
+      return;
+    }
+    const state = readRealEngagement();
+    const entry = ensureVideoEngagement(state, videoId);
+    if (!entry.viewers.includes(voterId)) {
+      entry.viewers.push(voterId);
+      if (entry.viewers.length > 50000) entry.viewers.shift();
+      writeRealEngagement(state);
+      broadcastSamvadEvent({
+        type: 'engagement',
+        kind: 'view',
+        videoId,
+        views: entry.viewers.length,
+      });
+    }
+    res.json({ ok: true, videoId, views: entry.viewers.length });
+  });
+
+  app.post('/api/engagement/vote', (req: Request, res: Response) => {
+    const body = req.body as { videoId?: string; voterId?: string; vote?: string };
+    const videoId = sanitizeKey(body?.videoId, 120);
+    const voterId = sanitizeKey(body?.voterId, 96);
+    const vote = body?.vote;
+    if (!videoId || !voterId || (vote !== 'like' && vote !== 'dislike' && vote !== 'none')) {
+      res.status(400).json({ error: 'Invalid vote payload' });
+      return;
+    }
+    const state = readRealEngagement();
+    const entry = ensureVideoEngagement(state, videoId);
+    entry.likers = entry.likers.filter((id) => id !== voterId);
+    entry.dislikers = entry.dislikers.filter((id) => id !== voterId);
+    if (vote === 'like') {
+      entry.likers.push(voterId);
+    } else if (vote === 'dislike') {
+      entry.dislikers.push(voterId);
+    }
+    writeRealEngagement(state);
+    const payload = {
+      videoId,
+      likes: entry.likers.length,
+      dislikes: entry.dislikers.length,
+    };
+    broadcastSamvadEvent({ type: 'engagement', kind: 'vote', ...payload });
+    res.json({ ok: true, ...payload, vote });
+  });
+
+  app.post('/api/engagement/subscribe', (req: Request, res: Response) => {
+    const body = req.body as { handle?: string; voterId?: string; subscribed?: boolean };
+    const rawHandle = String(body?.handle || '').trim().toLowerCase().slice(0, 80);
+    const voterId = sanitizeKey(body?.voterId, 96);
+    if (!rawHandle || !voterId) {
+      res.status(400).json({ error: 'handle and voterId required' });
+      return;
+    }
+    const state = readRealEngagement();
+    if (!state.channels[rawHandle]) {
+      state.channels[rawHandle] = { subscribers: [] };
+    }
+    let subs = Array.isArray(state.channels[rawHandle].subscribers)
+      ? state.channels[rawHandle].subscribers
+      : [];
+    if (body.subscribed) {
+      if (!subs.includes(voterId)) subs.push(voterId);
+    } else {
+      subs = subs.filter((id) => id !== voterId);
+    }
+    state.channels[rawHandle].subscribers = subs.slice(-50000);
+    writeRealEngagement(state);
+    const count = state.channels[rawHandle].subscribers.length;
+    broadcastSamvadEvent({
+      type: 'engagement',
+      kind: 'subscribe',
+      handle: rawHandle,
+      subscribers: count,
+    });
+    res.json({ ok: true, handle: rawHandle, subscribers: count, subscribed: Boolean(body.subscribed) });
+  });
+
+  app.post('/api/engagement/comment', (req: Request, res: Response) => {
+    const body = req.body as {
+      videoId?: string;
+      comment?: Partial<StoredRealComment>;
+    };
+    const videoId = sanitizeKey(body?.videoId, 120);
+    const c = body?.comment;
+    const text = String(c?.text || '').trim().slice(0, 500);
+    if (!videoId || !text) {
+      res.status(400).json({ error: 'videoId and comment text required' });
+      return;
+    }
+    const comment: StoredRealComment = {
+      id: sanitizeKey(c?.id || `c-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, 64),
+      author: String(c?.author || 'DarshanDhana Viewer').trim().slice(0, 60),
+      handle: String(c?.handle || '@viewer').trim().slice(0, 60),
+      text,
+      time: String(c?.time || 'Just now').trim().slice(0, 40),
+      likes: 0,
+      avatarBg: String(c?.avatarBg || '#E11D48').trim().slice(0, 20),
+    };
+    const state = readRealEngagement();
+    const entry = ensureVideoEngagement(state, videoId);
+    entry.comments = [comment, ...entry.comments.filter((existing) => existing.id !== comment.id)].slice(
+      0,
+      200
+    );
+    writeRealEngagement(state);
+    broadcastSamvadEvent({ type: 'engagement', kind: 'comment', videoId, comment });
+    res.json({ ok: true, videoId, comment });
+  });
+
+  // ── Public Broadcast Push Endpoint (notifies ALL subscribed public devices on new upload) ──
+  app.post('/api/push/broadcast', async (req: Request, res: Response) => {
+    const body = req.body as {
+      title?: string;
+      body?: string;
+      url?: string;
+      tag?: string;
+      image?: string;
+    };
+    const title = String(body?.title || 'DarshanDhana Update').trim().slice(0, 90);
+    const message = String(body?.body || 'Naya content upload hua hai — dekhein!').trim().slice(0, 220);
+    const url = String(body?.url || '/').trim().slice(0, 200);
+    const tag = sanitizeKey(body?.tag || `dd-bcast-${Date.now()}`, 80);
+    const image =
+      typeof body?.image === 'string' && /^https?:\/\//i.test(body.image)
+        ? body.image.slice(0, 500)
+        : undefined;
+    const allSubs = loadPushSubs();
+    if (allSubs.length === 0) {
+      res.json({ ok: false, sent: 0, targetCount: 0, reason: 'no_subscriptions' });
+      return;
+    }
+    const sent = await sendWebPushToSubs(allSubs, { title, body: message, url, tag, image });
+    res.json({ ok: sent > 0, sent, targetCount: allSubs.length });
+  });
 
   app.get('/api/push/public-key', (_req: Request, res: Response) => {
     res.json({ publicKey: vapidKeys.publicKey });
