@@ -12,10 +12,14 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { RealTimeEngagementBar } from './RealTimeEngagementBar';
 
 interface WallpapersViewProps {
   externalSearchQuery?: string;
   initialMode?: 'wallpapers' | 'quotes';
+  currentUserUid?: string;
+  currentUserName?: string;
+  currentUserEmail?: string;
   onToast?: (msg: string) => void;
 }
 
@@ -286,6 +290,9 @@ function wrapCanvasText(
 export function WallpapersView({
   externalSearchQuery = '',
   initialMode = 'wallpapers',
+  currentUserUid,
+  currentUserName,
+  currentUserEmail,
   onToast,
 }: WallpapersViewProps) {
   const [viewMode, setViewMode] = useState<ViewMode>(initialMode);
@@ -726,6 +733,20 @@ export function WallpapersView({
                     )}
                   </button>
                 </div>
+                <div className="px-2 pb-2 bg-[#1B1620]">
+                  <RealTimeEngagementBar
+                    contentId={`wallpaper:${item.id}`}
+                    channelHandle={`@legend-${item.id}`}
+                    channelName={item.name}
+                    contentTitle={`${item.name} Wallpaper`}
+                    voterId={currentUserUid}
+                    currentUserName={currentUserName}
+                    currentUserEmail={currentUserEmail}
+                    compact
+                    dark
+                    onToast={onToast}
+                  />
+                </div>
               </article>
             );
           })}
@@ -808,6 +829,20 @@ export function WallpapersView({
                   {previewItem.era} · {previewItem.role}
                 </p>
               </div>
+            </div>
+
+            <div className="px-3.5 py-2.5 bg-[#120E16] border-t border-white/10">
+              <RealTimeEngagementBar
+                contentId={`wallpaper:${previewItem.id}`}
+                channelHandle={`@legend-${previewItem.id}`}
+                channelName={previewItem.name}
+                contentTitle={`${previewItem.name} Wallpaper`}
+                voterId={currentUserUid}
+                currentUserName={currentUserName}
+                currentUserEmail={currentUserEmail}
+                dark
+                onToast={onToast}
+              />
             </div>
 
             <div className="p-3.5 flex items-center gap-2 bg-[#1A1420] border-t border-white/10">

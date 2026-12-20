@@ -11,6 +11,7 @@ import {
   Plus,
   Share2,
   ShieldCheck,
+  ThumbsDown,
   UserPlus,
 } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -31,12 +32,14 @@ interface ShortsFeedProps {
   city: string;
   uiVisible: boolean;
   likedIds: Set<string>;
+  dislikedIds?: Set<string>;
   subscribedHandles: Set<string>;
   isLoadingMore?: boolean;
   onLoadMore?: () => void;
   onAddFreeMusic?: (video: VideoItem) => void;
   onUseFreeSound?: (track: FreeSoundTrack) => void;
   onToggleLike: (videoId: string) => void;
+  onToggleDislike?: (videoId: string) => void;
   onToggleSubscribe: (handle: string) => void;
   onOpenComments: (video: VideoItem) => void;
   onOpenChannel: (handle: string) => void;
@@ -51,12 +54,14 @@ export function ShortsFeed({
   city,
   uiVisible,
   likedIds,
+  dislikedIds,
   subscribedHandles,
   isLoadingMore = false,
   onLoadMore,
   onAddFreeMusic,
   onUseFreeSound,
   onToggleLike,
+  onToggleDislike,
   onToggleSubscribe,
   onOpenComments,
   onOpenChannel,
@@ -224,6 +229,7 @@ export function ShortsFeed({
           {shorts.map((short, idx) => {
             const isActive = idx === safeIndex;
             const isLiked = likedIds.has(short.id);
+            const isDisliked = Boolean(dislikedIds?.has(short.id));
             const isSubscribed = subscribedHandles.has(short.handle);
             const showAdAfter = ads.length > 0 && (idx + 1) % 4 === 0;
             const slotAd = showAdAfter ? ads[Math.floor(idx / 4) % ads.length] : null;
@@ -389,6 +395,31 @@ export function ShortsFeed({
                           {formatCompactCount(Math.max(0, short.likes))}
                         </span>
                       </button>
+
+                      {/* Dislike Button */}
+                      {onToggleDislike && (
+                        <button
+                          type="button"
+                          onClick={() => onToggleDislike(short.id)}
+                          aria-label={isDisliked ? 'Remove dislike' : 'Dislike short'}
+                          className="flex flex-col items-center gap-0.5 min-w-[44px] justify-center text-white cursor-pointer"
+                        >
+                          <span
+                            className={`w-10 h-10 rounded-full backdrop-blur-md border flex items-center justify-center ${
+                              isDisliked
+                                ? 'bg-rose-600/90 border-rose-300'
+                                : 'bg-black/55 border-white/15'
+                            }`}
+                          >
+                            <ThumbsDown
+                              className={`w-4.5 h-4.5 ${isDisliked ? 'fill-white text-white' : 'text-white'}`}
+                            />
+                          </span>
+                          <span className="font-mono-num text-[11px] font-bold drop-shadow">
+                            {formatCompactCount(Math.max(0, short.dislikes || 0))}
+                          </span>
+                        </button>
+                      )}
 
                       {/* Comment Button */}
                       <button

@@ -42,6 +42,11 @@ export interface SongItem {
   mood: SongMood;
   watchUrl: string;
   license?: string;
+  isUserUpload?: boolean;
+  ownerUid?: string;
+  ownerName?: string;
+  ownerHandle?: string;
+  language?: string;
 }
 
 export type LiveMatchFilter = 'all' | 'india' | 't20' | 'highlights';

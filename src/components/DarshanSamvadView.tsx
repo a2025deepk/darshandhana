@@ -63,6 +63,7 @@ import {
   UNIFIED_NOTIF_CHANGE_EVENT,
 } from '../services/pushNotifications';
 import { SamvadSectionId } from '../types';
+import { RealTimeEngagementBar } from './RealTimeEngagementBar';
 import {
   auditUploadForCopyright,
   COPYRIGHT_REJECT_BANNER,
@@ -5442,6 +5443,25 @@ export function DarshanSamvadView({
                         </button>
                       ))}
                   </div>
+                </div>
+                <div className="px-3.5 pb-3 pt-2 bg-[#FFF8F9] border-t border-[#FFE4E8]">
+                  <RealTimeEngagementBar
+                    contentId={`moment:${m.id}`}
+                    channelHandle={
+                      m.authorHandle ||
+                      `@${(m.authorName || 'member')
+                        .toLowerCase()
+                        .replace(/[^a-z0-9]/g, '')
+                        .slice(0, 18) || 'member'}`
+                    }
+                    channelName={m.authorName || 'DarshanSamvad Member'}
+                    contentTitle={getMomentCaption(m) || 'Original Moment'}
+                    voterId={myUid}
+                    currentUserName={authUser?.displayName || undefined}
+                    currentUserEmail={authUser?.email || undefined}
+                    compact
+                    onToast={onToast}
+                  />
                 </div>
               </div>
             ))}

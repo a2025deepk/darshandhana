@@ -10,6 +10,7 @@ import {
   Play,
   Search,
   Share2,
+  ThumbsDown,
   Trash2,
   Trophy,
   UserPlus,
@@ -193,6 +194,7 @@ interface HomeFeedProps {
   selectedCategory: string;
   onSelectCategory: (cat: string) => void;
   likedIds: Set<string>;
+  dislikedIds?: Set<string>;
   subscribedHandles: Set<string>;
   savedIds: Set<string>;
   currentUserUid?: string;
@@ -201,6 +203,7 @@ interface HomeFeedProps {
   uiVisible: boolean;
   onWatchVideo: (video: VideoItem) => void;
   onToggleLike: (videoId: string) => void;
+  onToggleDislike?: (videoId: string) => void;
   onToggleSubscribe: (handle: string) => void;
   onToggleSave: (videoId: string) => void;
   onAddComment: (videoId: string, text: string, authorName?: string, authorEmail?: string) => void;
@@ -241,12 +244,14 @@ export function HomeFeed({
   selectedCategory,
   onSelectCategory,
   likedIds,
+  dislikedIds,
   subscribedHandles,
   savedIds,
   currentUserUid,
   uiVisible,
   onWatchVideo,
   onToggleLike,
+  onToggleDislike,
   onToggleSubscribe,
   onOpenComments,
   onShareVideo,
@@ -557,7 +562,9 @@ export function HomeFeed({
           </div>
           {publishedTopVideos.map((video) => {
             const isLiked = likedIds.has(video.id);
+            const isDisliked = Boolean(dislikedIds?.has(video.id));
             const displayLikes = Math.max(0, video.likes);
+            const displayDislikes = Math.max(0, video.dislikes || 0);
             const isAutoPreview = autoPlayPreviewId === video.id && Boolean(video.videoUrl);
 
             return (
@@ -712,6 +719,23 @@ export function HomeFeed({
                         {formatCompactCount(displayLikes)}
                       </span>
                     </button>
+                    {onToggleDislike && (
+                      <button
+                        type="button"
+                        onClick={() => onToggleDislike(video.id)}
+                        aria-label={isDisliked ? 'Remove dislike' : 'Dislike video'}
+                        className="flex flex-col items-center gap-0.5 min-w-[44px] min-h-[38px] justify-center text-white cursor-pointer"
+                      >
+                        <ThumbsDown
+                          className={`w-5 h-5 drop-shadow ${
+                            isDisliked ? 'fill-rose-400 text-rose-400' : 'text-white'
+                          }`}
+                        />
+                        <span className="font-mono-num text-[10px] font-bold drop-shadow">
+                          {formatCompactCount(displayDislikes)}
+                        </span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => onOpenComments(video)}
@@ -926,7 +950,9 @@ export function HomeFeed({
                 <Fragment key={pair[0]?.id ?? pairIdx}>
                   {pair.map((video) => {
                     const isLiked = likedIds.has(video.id);
+                    const isDisliked = Boolean(dislikedIds?.has(video.id));
                     const displayLikes = Math.max(0, video.likes);
+                    const displayDislikes = Math.max(0, video.dislikes || 0);
                     const isAutoPreview = autoPlayPreviewId === video.id && Boolean(video.videoUrl);
 
                     return (
@@ -1200,6 +1226,24 @@ export function HomeFeed({
                                   {formatCompactCount(displayLikes)}
                                 </span>
                               </button>
+
+                              {onToggleDislike && (
+                                <button
+                                  type="button"
+                                  onClick={() => onToggleDislike(video.id)}
+                                  aria-label={isDisliked ? 'Remove dislike' : 'Dislike video'}
+                                  className="flex flex-col items-center gap-0.5 min-w-[44px] min-h-[38px] justify-center text-white cursor-pointer"
+                                >
+                                  <ThumbsDown
+                                    className={`w-5 h-5 drop-shadow ${
+                                      isDisliked ? 'fill-rose-400 text-rose-400' : 'text-white'
+                                    }`}
+                                  />
+                                  <span className="font-mono-num text-[10px] font-bold drop-shadow">
+                                    {formatCompactCount(displayDislikes)}
+                                  </span>
+                                </button>
+                              )}
 
                               <button
                                 type="button"

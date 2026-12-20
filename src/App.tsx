@@ -145,6 +145,7 @@ import {
   SystemNotifPermission,
   UNIFIED_NOTIF_CHANGE_EVENT,
 } from './services/pushNotifications';
+import { ENGAGEMENT_WS_EVENT } from './utils/engagementClient';
 import { initMobileVolumeUnlock } from './utils/voiceSound';
 import {
   LegalPageId,
@@ -178,6 +179,7 @@ const STORAGE_KEYS = {
   weather: 'darshandhana_weather_v2',
   coins: 'darshandhana_coins_v2',
   likes: 'darshandhana_likes_v2',
+  dislikes: 'darshandhana_dislikes_v1',
   subs: 'darshandhana_subs_v2',
   saved: 'darshandhana_saved_v2',
   claimed: 'darshandhana_claimed_v2',
@@ -351,6 +353,7 @@ export default function App() {
   const [samvadSection, setSamvadSection] = useState<SamvadSectionId>('chats');
   const [accountSidebarOpen, setAccountSidebarOpen] = useState(false);
   const [liveBannerAlert, setLiveBannerAlert] = useState<InAppBannerAlert | null>(null);
+  const [pushPromptDismissed, setPushPromptDismissed] = useState(false);
   const [isSteppingBack, setIsSteppingBack] = useState(false);
   const stepBackTimerRef = useRef<number | null>(null);
   const telemetrySessionIdRef = useRef<string>(getOrCreateTelemetrySessionId());
@@ -397,7 +400,10 @@ export default function App() {
         v.videoUrl,
       ]);
 
-    const savedUploads = readJson<VideoItem[]>(STORAGE_KEYS.uploadedVideos, []).filter(isSafe);
+    // Always preserve user-published `upload-` videos across updates (copyright check runs at upload time)
+    const savedUploads = readJson<VideoItem[]>(STORAGE_KEYS.uploadedVideos, []).filter(
+      (v) => Boolean(v && v.id) && (v.id.startsWith('upload-') || isSafe(v))
+    );
     const seen = new Set(savedUploads.map((v) => v.id));
     return [
       ...savedUploads,
@@ -459,7 +465,9 @@ export default function App() {
   const [likedIds, setLikedIds] = useState<Set<string>>(
     () => new Set(readJson<string[]>(STORAGE_KEYS.likes, []))
   );
-  const [dislikedIds, setDislikedIds] = useState<Set<string>>(() => new Set());
+  const [dislikedIds, setDislikedIds] = useState<Set<string>>(
+    () => new Set(readJson<string[]>(STORAGE_KEYS.dislikes, []))
+  );
   const [engagementVideos, setEngagementVideos] = useState<
     Record<string, { views: number; likes: number; dislikes: number; comments: CommentItem[] }>
   >({});
@@ -490,72 +498,116 @@ export default function App() {
   const localBlobUrlsRef = useRef<Map<string, string>>(new Map());
   const skipNextProfileSyncRef = useRef<boolean>(false);
   const profileHydratedRef = useRef<boolean>(false);
+  const uploadsHydratedRef = useRef<boolean>(false);
+  const resyncedIdsRef = useRef<Set<string>>(new Set());
 
-  // Hydrate phone-uploaded videos & Jharkhand shop ads from free built-in server + IndexedDB on load
+  // Hydrate phone-uploaded videos & Jharkhand shop ads from server + IndexedDB on load,
+  // and automatically re-sync any local upload missing on the server after an app update!
   useEffect(() => {
     let active = true;
+    try {
+      if (typeof navigator !== 'undefined' && navigator.storage?.persist) {
+        void navigator.storage.persist().catch(() => {});
+      }
+    } catch {
+      // ignore storage persist errors
+    }
+
     void fetchServerShopAds().then((remoteShops) => {
       if (!active || remoteShops.length === 0) return;
       setServerShopAds(remoteShops);
     });
-    void fetchServerPublishedVideos().then((remoteList) => {
+
+    const serverPromise = fetchServerPublishedVideos();
+    const idbPromise = Promise.all([loadAllPublishedMediaUrls(), loadAllPublishedVideoRecords()]);
+
+    void serverPromise.then((remoteList) => {
       if (!active || remoteList.length === 0) return;
       setServerVideos(remoteList);
     });
-    void Promise.all([loadAllPublishedMediaUrls(), loadAllPublishedVideoRecords()]).then(
-      ([urlMap, records]) => {
-        if (!active) return;
-        const mergedUrls: Record<string, string> = { ...urlMap };
-        const idbVideos: VideoItem[] = [];
-        for (const rec of records) {
-          idbVideos.push(rec.video);
-          if (rec.blobUrl) {
-            mergedUrls[rec.video.id] = rec.blobUrl;
-          }
-        }
-        Object.entries(mergedUrls).forEach(([id, url]) => {
-          if (!localBlobUrlsRef.current.has(id)) {
-            localBlobUrlsRef.current.set(id, url);
-          }
-        });
-        setPublishedMediaUrls((prev) => ({ ...mergedUrls, ...prev }));
-        if (idbVideos.length > 0) {
-          setLocalVideos((prev) => {
-            const byId = new Map<string, VideoItem>();
-            for (const v of prev) byId.set(v.id, v);
-            let changed = false;
-            const restored: VideoItem[] = [];
-            for (const idbVid of idbVideos) {
-              const existing = byId.get(idbVid.id);
-              if (!existing) {
-                restored.push(idbVid);
-                changed = true;
-              } else {
-                const nextThumb = existing.thumbnail || idbVid.thumbnail || '';
-                const nextAudio = existing.audioUrl || idbVid.audioUrl;
-                const nextVideo = existing.videoUrl || idbVid.videoUrl;
-                if (
-                  nextThumb !== existing.thumbnail ||
-                  nextAudio !== existing.audioUrl ||
-                  nextVideo !== existing.videoUrl
-                ) {
-                  byId.set(idbVid.id, {
-                    ...idbVid,
-                    ...existing,
-                    thumbnail: nextThumb,
-                    audioUrl: nextAudio,
-                    videoUrl: nextVideo,
-                  });
-                  changed = true;
-                }
-              }
-            }
-            if (!changed) return prev;
-            return [...restored, ...prev.map((v) => byId.get(v.id) ?? v)];
-          });
+
+    void Promise.all([serverPromise, idbPromise]).then(([remoteList, [urlMap, records]]) => {
+      if (!active) return;
+      const remoteIdSet = new Set(remoteList.map((v) => v.id));
+      const mergedUrls: Record<string, string> = { ...urlMap };
+      const idbVideos: VideoItem[] = [];
+      for (const rec of records) {
+        idbVideos.push(rec.video);
+        if (rec.blobUrl) {
+          mergedUrls[rec.video.id] = rec.blobUrl;
         }
       }
-    );
+      Object.entries(mergedUrls).forEach(([id, url]) => {
+        if (!localBlobUrlsRef.current.has(id)) {
+          localBlobUrlsRef.current.set(id, url);
+        }
+      });
+      setPublishedMediaUrls((prev) => ({ ...mergedUrls, ...prev }));
+      if (idbVideos.length > 0) {
+        setLocalVideos((prev) => {
+          const byId = new Map<string, VideoItem>();
+          for (const v of prev) byId.set(v.id, v);
+          let changed = false;
+          const restored: VideoItem[] = [];
+          for (const idbVid of idbVideos) {
+            const existing = byId.get(idbVid.id);
+            if (!existing) {
+              restored.push(idbVid);
+              changed = true;
+            } else {
+              const nextThumb = existing.thumbnail || idbVid.thumbnail || '';
+              const nextAudio = existing.audioUrl || idbVid.audioUrl;
+              const nextVideo = existing.videoUrl || idbVid.videoUrl;
+              if (
+                nextThumb !== existing.thumbnail ||
+                nextAudio !== existing.audioUrl ||
+                nextVideo !== existing.videoUrl
+              ) {
+                byId.set(idbVid.id, {
+                  ...idbVid,
+                  ...existing,
+                  thumbnail: nextThumb,
+                  audioUrl: nextAudio,
+                  videoUrl: nextVideo,
+                });
+                changed = true;
+              }
+            }
+          }
+          if (!changed) return prev;
+          return [...restored, ...prev.map((v) => byId.get(v.id) ?? v)];
+        });
+      }
+      uploadsHydratedRef.current = true;
+
+      // Auto-heal: if server lost an upload after an update/restart, restore it quietly from device backup
+      for (const vid of idbVideos) {
+        if (
+          !vid?.id?.startsWith('upload-') ||
+          remoteIdSet.has(vid.id) ||
+          resyncedIdsRef.current.has(vid.id)
+        ) {
+          continue;
+        }
+        resyncedIdsRef.current.add(vid.id);
+        void (async () => {
+          try {
+            let blobToUpload: Blob | null = null;
+            const bUrl = mergedUrls[vid.id];
+            if (bUrl && bUrl.startsWith('blob:')) {
+              const r = await fetch(bUrl);
+              if (r.ok) blobToUpload = await r.blob();
+            }
+            const restored = await saveVideoPermanentlyToServer(vid, blobToUpload);
+            if (restored && active) {
+              setServerVideos((prev) => [restored, ...prev.filter((x) => x.id !== restored.id)]);
+            }
+          } catch {
+            // non-blocking auto-heal
+          }
+        })();
+      }
+    });
     return () => {
       active = false;
     };
@@ -730,8 +782,12 @@ export default function App() {
     initMobileVolumeUnlock();
 
     const syncPerm = () => {
-      setNotifPermission(getSystemNotificationPermission());
+      const p = getSystemNotificationPermission();
+      setNotifPermission(p);
       setNotifEnabled(isSystemNotificationPrefEnabled());
+      if (p === 'granted') {
+        void subscribeDeviceToWebPush();
+      }
     };
     window.addEventListener('focus', syncPerm);
     document.addEventListener('visibilitychange', syncPerm);
@@ -1301,14 +1357,29 @@ export default function App() {
           if (data.videos) setEngagementVideos(data.videos);
           if (data.channels) setChannelSubsMap(data.channels);
           if (data.viewer) {
-            if (Array.isArray(data.viewer.likedIds)) {
-              setLikedIds(new Set(data.viewer.likedIds));
+            if (Array.isArray(data.viewer.likedIds) && data.viewer.likedIds.length > 0) {
+              setLikedIds((prev) => {
+                const next = new Set(prev);
+                data.viewer!.likedIds!.forEach((id) => next.add(id));
+                return next;
+              });
             }
-            if (Array.isArray(data.viewer.dislikedIds)) {
-              setDislikedIds(new Set(data.viewer.dislikedIds));
+            if (Array.isArray(data.viewer.dislikedIds) && data.viewer.dislikedIds.length > 0) {
+              setDislikedIds((prev) => {
+                const next = new Set(prev);
+                data.viewer!.dislikedIds!.forEach((id) => next.add(id));
+                return next;
+              });
             }
-            if (Array.isArray(data.viewer.subscribedHandles)) {
-              setSubscribedHandles(new Set(data.viewer.subscribedHandles));
+            if (
+              Array.isArray(data.viewer.subscribedHandles) &&
+              data.viewer.subscribedHandles.length > 0
+            ) {
+              setSubscribedHandles((prev) => {
+                const next = new Set(prev);
+                data.viewer!.subscribedHandles!.forEach((h) => next.add(h));
+                return next;
+              });
             }
           }
         }
@@ -1351,8 +1422,68 @@ export default function App() {
                 likes: number;
                 avatarBg: string;
               };
+              action?: 'upsert' | 'delete';
+              song?: unknown;
+              deletedSongId?: string;
+              alert?: {
+                id: string;
+                title: string;
+                body: string;
+                url: string;
+                tag: string;
+                image?: string;
+                channelName?: string;
+                mediaKind?: 'video' | 'photo' | 'audio' | 'text' | 'poll';
+                source?: 'darshandhana' | 'samvad';
+                createdAtMs: number;
+              };
             };
+            if (msg.type === 'push_alert' && msg.alert) {
+              const a = msg.alert;
+              const targetApp: AppSectionKey =
+                a.source === 'samvad' || a.url?.includes('samvad') ? 'samvad' : 'darshandhana';
+              void sendSystemNotification({
+                title: a.title,
+                body: a.body,
+                url: a.url || '/?tab=notifications',
+                tag: a.tag || `dd-live-${a.createdAtMs}`,
+                image: a.image,
+                mediaPreview: a.image,
+                mediaKind: a.mediaKind,
+                channelLabel: a.channelName,
+                source: targetApp,
+                actionType: 'upload',
+                force: true,
+              });
+              return;
+            }
+            if (msg.type === 'songs_updated') {
+              window.dispatchEvent(
+                new CustomEvent('darshandhana_songs_updated', {
+                  detail: {
+                    action: msg.action,
+                    song: msg.song,
+                    deletedSongId: msg.deletedSongId,
+                  },
+                })
+              );
+              return;
+            }
             if (msg.type === 'engagement' && msg.kind) {
+              window.dispatchEvent(
+                new CustomEvent(ENGAGEMENT_WS_EVENT, {
+                  detail: {
+                    kind: msg.kind,
+                    videoId: msg.videoId,
+                    handle: msg.handle,
+                    views: msg.views,
+                    likes: msg.likes,
+                    dislikes: msg.dislikes,
+                    subscribers: msg.subscribers,
+                    comment: msg.comment,
+                  },
+                })
+              );
               if (msg.kind === 'view' && msg.videoId && typeof msg.views === 'number') {
                 setEngagementVideos((prev) => {
                   const cur = prev[msg.videoId!] ?? { views: 0, likes: 0, dislikes: 0, comments: [] };
@@ -1650,13 +1781,13 @@ export default function App() {
       (profile) => {
         if (profile) {
           skipNextProfileSyncRef.current = true;
-          setCoins(profile.coins);
+          setCoins((prev) => Math.max(prev, profile.coins || 0));
           if (profile.weather?.city) {
             setWeather(profile.weather);
           }
-          setLikedIds(new Set(profile.likedVideoIds));
-          setSavedIds(new Set(profile.savedVideoIds));
-          setSubscribedHandles(new Set(profile.subscribedHandles));
+          setLikedIds((prev) => new Set([...prev, ...(profile.likedVideoIds || [])]));
+          setSavedIds((prev) => new Set([...prev, ...(profile.savedVideoIds || [])]));
+          setSubscribedHandles((prev) => new Set([...prev, ...(profile.subscribedHandles || [])]));
         }
         profileHydratedRef.current = true;
       },
@@ -1765,12 +1896,13 @@ export default function App() {
     return unsub;
   }, [authReady, firestoreOnline, activeCommentVideoId, cloudVideoIdSet]);
 
-  // Persist user preferences + uploaded video records across refreshes
+  // Persist user preferences + uploaded video records across refreshes & app updates
   useEffect(() => {
     try {
       window.localStorage.setItem(STORAGE_KEYS.weather, JSON.stringify(weather));
       window.localStorage.setItem(STORAGE_KEYS.coins, JSON.stringify(coins));
       window.localStorage.setItem(STORAGE_KEYS.likes, JSON.stringify(Array.from(likedIds)));
+      window.localStorage.setItem(STORAGE_KEYS.dislikes, JSON.stringify(Array.from(dislikedIds)));
       window.localStorage.setItem(
         STORAGE_KEYS.subs,
         JSON.stringify(Array.from(subscribedHandles))
@@ -1784,6 +1916,7 @@ export default function App() {
     } catch {
       // Ignore storage quota errors
     }
+    if (!uploadsHydratedRef.current) return;
     try {
       const userUploadsToSave = localVideos
         .filter((v) => v.id.startsWith('upload-'))
@@ -1808,6 +1941,7 @@ export default function App() {
     weather,
     coins,
     likedIds,
+    dislikedIds,
     subscribedHandles,
     savedIds,
     claimedOffers,
@@ -4062,12 +4196,60 @@ export default function App() {
         onOpenGuide={() => handleSelectTab('guide')}
       />
 
-      {/* Unified Mobile-Safe Rich Notification Banner (shows Channel ID & Video/Image Preview across both apps) */}
+      {/* One-Tap Phone Push Notification Enable Bar (populates real Web Push subscriptions for alerts outside app) */}
+      {notifPermission === 'default' && !pushPromptDismissed && !liveBannerAlert && (
+        <div className="fixed top-[68px] left-3 right-3 z-[9960] flex justify-center pointer-events-none">
+          <div className="pointer-events-auto w-full max-w-md rounded-2xl bg-[#18181B]/95 border border-emerald-400/50 text-white shadow-2xl px-3 py-2 flex items-center gap-2.5 backdrop-blur-md">
+            <img
+              src="/assets/darshandhana-logo-512.png?v=2"
+              alt="DarshanDhana"
+              className="w-8 h-8 rounded-lg object-cover bg-white shrink-0"
+            />
+            <div className="min-w-0 flex-1">
+              <div className="text-[11px] font-extrabold text-emerald-300 leading-tight">
+                Push Notifications ON karein
+              </div>
+              <div className="text-[10px] text-white/80 leading-tight truncate">
+                Video, Song, Image upload hone par phone par alert payein
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                void requestSystemNotificationPermission().then(({ permission }) => {
+                  setNotifPermission(permission);
+                  if (permission === 'granted') {
+                    setSystemNotificationPrefEnabled(true);
+                    setNotifEnabled(true);
+                    void subscribeDeviceToWebPush();
+                    showToast('Push Notifications ON! Ab har naye upload ka alert phone par aayega.');
+                  } else if (permission === 'denied') {
+                    showToast('Browser settings me Notifications Allow karein.');
+                  }
+                });
+              }}
+              className="h-8 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#052E16] text-[11px] font-extrabold shrink-0 cursor-pointer"
+            >
+              Allow
+            </button>
+            <button
+              type="button"
+              onClick={() => setPushPromptDismissed(true)}
+              aria-label="Hide notification prompt"
+              className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 text-white/80 flex items-center justify-center shrink-0 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* WhatsApp-Style Rich Android Notification Heads-Up Card (shows app logo, channel name, timestamp, preview & right-side thumbnail) */}
       {liveBannerAlert && (
         <div
           role="status"
           aria-live="polite"
-          className="fixed top-[68px] left-3 right-3 z-[9970] flex justify-center pointer-events-none"
+          className="fixed top-[66px] left-3 right-3 z-[9970] flex justify-center pointer-events-none"
         >
           <div
             onClick={() => {
@@ -4077,60 +4259,68 @@ export default function App() {
                 target.source === 'samvad' ? 'samvad' : 'notifications';
               handleNavigateNotificationDeepLink(target.url, fallbackTab);
             }}
-            className={`pointer-events-auto cursor-pointer w-full max-w-md rounded-2xl text-white shadow-2xl px-3.5 py-2.5 flex items-start gap-2.5 backdrop-blur-md border ${
-              liveBannerAlert.source === 'samvad'
-                ? 'bg-[#032119]/95 border-emerald-400/60'
-                : 'bg-[#1C040B]/95 border-amber-400/50'
-            }`}
+            className="pointer-events-auto cursor-pointer w-full max-w-md rounded-3xl bg-[#1F1F23]/96 text-white shadow-[0_14px_40px_rgba(0,0,0,0.55)] px-3.5 py-3 backdrop-blur-xl border border-white/15 space-y-1.5"
           >
-            <span
-              className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
-                liveBannerAlert.source === 'samvad'
-                  ? 'bg-emerald-600 text-white'
-                  : 'bg-[#E11D48] text-white'
-              }`}
-            >
-              <BellRing className="w-4 h-4" />
-            </span>
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <div className="font-display text-xs font-extrabold text-amber-200 truncate">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <img
+                  src="/assets/darshandhana-logo-512.png?v=2"
+                  alt="DarshanDhana"
+                  className="w-4 h-4 rounded-sm bg-white object-cover shrink-0"
+                />
+                <span
+                  className={`text-[11px] font-bold truncate ${
+                    liveBannerAlert.source === 'samvad' ? 'text-emerald-400' : 'text-rose-300'
+                  }`}
+                >
+                  {liveBannerAlert.source === 'samvad' ? 'DarshanSamvad' : 'DarshanDhana'}
+                </span>
+                <span className="text-[10px] text-white/50">•</span>
+                <span className="text-[10px] text-white/60 shrink-0">
+                  {liveBannerAlert.createdAtLabel || 'Just now'}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setLiveBannerAlert(null);
+                }}
+                aria-label="Dismiss notification"
+                className="w-6 h-6 rounded-full bg-white/10 hover:bg-white/20 text-white/80 flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+
+            <div className="flex items-start gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="font-display text-[13px] font-extrabold text-white leading-snug truncate">
                   {liveBannerAlert.title}
                 </div>
                 {liveBannerAlert.channelLabel && (
-                  <span className="px-1.5 py-0.5 rounded-md bg-white/15 text-[9px] font-mono font-bold text-amber-100">
+                  <div className="text-[10px] font-semibold text-emerald-300/95 truncate mt-0.5">
                     {liveBannerAlert.channelLabel}
-                  </span>
+                  </div>
                 )}
+                <p className="text-[12px] text-white/85 leading-snug line-clamp-2 mt-0.5">
+                  {liveBannerAlert.body}
+                </p>
               </div>
-              <p className="text-[11px] text-white/90 leading-snug line-clamp-2 mt-0.5">
-                {liveBannerAlert.body}
-              </p>
+              {liveBannerAlert.mediaPreview &&
+                (/\.(mp4|webm|mov)(\?|$)/i.test(liveBannerAlert.mediaPreview) ? (
+                  <span className="w-12 h-12 rounded-xl bg-white/10 border border-white/20 flex flex-col items-center justify-center shrink-0 text-[9px] font-bold text-amber-200">
+                    <Film className="w-4 h-4 mb-0.5" />
+                    <span>Video</span>
+                  </span>
+                ) : (
+                  <img
+                    src={liveBannerAlert.mediaPreview}
+                    alt="Notification media"
+                    className="w-12 h-12 rounded-xl object-cover border border-white/20 shrink-0 bg-black/40"
+                  />
+                ))}
             </div>
-            {liveBannerAlert.mediaPreview &&
-              (/\.(mp4|webm|mov)(\?|$)/i.test(liveBannerAlert.mediaPreview) ? (
-                <span className="w-11 h-11 rounded-lg bg-white/10 border border-amber-400/40 flex flex-col items-center justify-center shrink-0 text-[9px] font-bold text-amber-200">
-                  <Film className="w-4 h-4 mb-0.5" />
-                  <span>Video</span>
-                </span>
-              ) : (
-                <img
-                  src={liveBannerAlert.mediaPreview}
-                  alt="Activity preview"
-                  className="w-11 h-11 rounded-lg object-cover border border-white/25 shrink-0"
-                />
-              ))}
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setLiveBannerAlert(null);
-              }}
-              aria-label="Dismiss notification"
-              className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center shrink-0 cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
           </div>
         </div>
       )}
@@ -4328,6 +4518,7 @@ export default function App() {
               }
             }}
             likedIds={likedIds}
+            dislikedIds={dislikedIds}
             subscribedHandles={subscribedHandles}
             savedIds={savedIds}
             currentUserUid={effectiveAuthUser?.uid}
@@ -4347,6 +4538,7 @@ export default function App() {
               handleWatchVideo(vid);
             }}
             onToggleLike={handleToggleLike}
+            onToggleDislike={handleToggleDislike}
             onToggleSubscribe={handleToggleSubscribe}
             onToggleSave={handleToggleSave}
             onAddComment={handleAddComment}
@@ -4379,6 +4571,7 @@ export default function App() {
             city={weather.city}
             uiVisible={uiVisible}
             likedIds={likedIds}
+            dislikedIds={dislikedIds}
             subscribedHandles={subscribedHandles}
             isLoadingMore={isLoadingMoreShorts}
             onLoadMore={() => void handleLoadMoreShorts()}
@@ -4389,6 +4582,7 @@ export default function App() {
               showToast(`Copyright-Free Sound ready: ${track.title}`);
             }}
             onToggleLike={handleToggleLike}
+            onToggleDislike={handleToggleDislike}
             onToggleSubscribe={handleToggleSubscribe}
             onOpenComments={(v) => setCommentVideoId(v.id)}
             onOpenChannel={handleOpenChannel}
@@ -4397,7 +4591,12 @@ export default function App() {
             onCoinEarned={handleCoinEarned}
           />
         ) : activeTab === 'songs' ? (
-          <SongsView externalSearchQuery={searchQuery} onToast={showToast} />
+          <SongsView
+            externalSearchQuery={searchQuery}
+            authUser={effectiveAuthUser}
+            onRequestSignIn={handleSignIn}
+            onToast={showToast}
+          />
         ) : activeTab === 'news' ? (
           <NewsView externalSearchQuery={searchQuery} onToast={showToast} />
         ) : activeTab === 'kids' ? (
@@ -4471,7 +4670,13 @@ export default function App() {
             onNavigateTab={(tab) => handleSelectTab(tab)}
           />
         ) : activeTab === 'wallpapers' ? (
-          <WallpapersView externalSearchQuery={searchQuery} onToast={showToast} />
+          <WallpapersView
+            externalSearchQuery={searchQuery}
+            currentUserUid={effectiveAuthUser?.uid}
+            currentUserName={effectiveAuthUser?.displayName || undefined}
+            currentUserEmail={effectiveAuthUser?.email || undefined}
+            onToast={showToast}
+          />
         ) : activeTab === 'create' ? (
           <CreateView
             userChannels={userChannels}

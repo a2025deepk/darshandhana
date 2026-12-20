@@ -24,6 +24,21 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+function resolveNotifAssetUrl(raw) {
+  if (!raw || typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.startsWith('blob:') || trimmed.startsWith('data:')) return undefined;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (trimmed.startsWith('/')) {
+    try {
+      return new URL(trimmed, self.location.origin).toString();
+    } catch {
+      return trimmed;
+    }
+  }
+  return undefined;
+}
+
 // Handle incoming Web Push events (when app is backgrounded or closed)
 self.addEventListener('push', (event) => {
   let payload = {
@@ -47,9 +62,9 @@ self.addEventListener('push', (event) => {
         ...parsed,
         title: notif.title || dataObj.title || parsed.title || payload.title,
         body: notif.body || dataObj.body || parsed.body || payload.body,
-        icon: notif.icon || parsed.icon || DEFAULT_ICON,
-        badge: notif.badge || parsed.badge || DEFAULT_ICON,
-        image: notif.image || parsed.image,
+        icon: resolveNotifAssetUrl(notif.icon || parsed.icon) || DEFAULT_ICON,
+        badge: resolveNotifAssetUrl(notif.badge || parsed.badge) || DEFAULT_ICON,
+        image: resolveNotifAssetUrl(notif.image || dataObj.image || parsed.image),
         url: dataObj.url || parsed.url || '/?tab=notifications',
         tag: parsed.tag || payload.tag,
       };
@@ -63,8 +78,8 @@ self.addEventListener('push', (event) => {
     body: payload.body,
     icon: payload.icon || DEFAULT_ICON,
     badge: payload.badge || DEFAULT_ICON,
-    image: payload.image,
-    tag: payload.tag || 'darshandhana-push',
+    ...(payload.image ? { image: payload.image } : {}),
+    tag: payload.tag || `darshandhana-push-${Date.now()}`,
     timestamp: Date.now(),
     renotify: true,
     requireInteraction: false,
@@ -129,10 +144,12 @@ self.addEventListener('message', (event) => {
   if (!data || data.type !== 'DD_SCHEDULE_NOTIFICATION') return;
   const delayMs = Math.max(0, Math.min(15000, Number(data.delayMs || 0)));
   const title = data.title || 'DarshanDhana';
+  const image = resolveNotifAssetUrl(data.image);
   const options = {
     body: data.body || 'New alert from DarshanDhana!',
-    icon: data.icon || DEFAULT_ICON,
-    badge: data.badge || DEFAULT_ICON,
+    icon: resolveNotifAssetUrl(data.icon) || DEFAULT_ICON,
+    badge: resolveNotifAssetUrl(data.badge) || DEFAULT_ICON,
+    ...(image ? { image } : {}),
     tag: data.tag || `dd-sw-${Date.now()}`,
     renotify: true,
     requireInteraction: false,

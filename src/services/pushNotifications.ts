@@ -29,6 +29,8 @@ export interface InAppBannerAlert {
   mediaPreview?: string;
   mediaKind?: 'video' | 'photo' | 'audio' | 'text' | 'poll';
   url?: string;
+  createdAtMs?: number;
+  createdAtLabel?: string;
 }
 
 const DEFAULT_PER_APP_PREFS: PerAppNotifPrefs = {
@@ -258,10 +260,11 @@ export function dispatchInAppNotificationBanner(
 ): void {
   if (typeof window === 'undefined') return;
   try {
+    const now = Date.now();
     window.dispatchEvent(
       new CustomEvent<InAppBannerAlert>(IN_APP_NOTIF_BANNER_EVENT, {
         detail: {
-          id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          id: `notif-${now}-${Math.random().toString(36).slice(2, 6)}`,
           title,
           body,
           source,
@@ -269,6 +272,8 @@ export function dispatchInAppNotificationBanner(
           mediaPreview: extra?.mediaPreview,
           mediaKind: extra?.mediaKind,
           url: extra?.url,
+          createdAtMs: now,
+          createdAtLabel: 'Just now',
         },
       })
     );
@@ -510,10 +515,18 @@ export async function sendSystemNotification(
   }
 
   const iconUrl = darshanDualAppLogo;
-  const safeImage =
-    preview && !preview.startsWith('blob:') && !preview.startsWith('data:')
-      ? preview
-      : undefined;
+  let safeImage: string | undefined;
+  if (preview && !preview.startsWith('blob:') && !preview.startsWith('data:')) {
+    if (/^https?:\/\//i.test(preview)) {
+      safeImage = preview;
+    } else if (preview.startsWith('/')) {
+      try {
+        safeImage = new URL(preview, window.location.origin).toString();
+      } catch {
+        safeImage = preview;
+      }
+    }
+  }
 
   const notifOptions: NotificationOptions & {
     vibrate?: number[];
@@ -591,6 +604,8 @@ export async function broadcastPushNotificationToAll(payload: {
   url?: string;
   tag?: string;
   image?: string;
+  channelName?: string;
+  mediaKind?: 'video' | 'photo' | 'audio' | 'text' | 'poll';
 }): Promise<boolean> {
   try {
     const res = await fetch('/api/push/broadcast', {
@@ -599,8 +614,8 @@ export async function broadcastPushNotificationToAll(payload: {
       body: JSON.stringify(payload),
     });
     if (!res.ok) return false;
-    const data = (await res.json()) as { ok?: boolean };
-    return Boolean(data.ok);
+    const data = (await res.json()) as { ok?: boolean; deliveredRealtime?: boolean };
+    return Boolean(data.ok || data.deliveredRealtime);
   } catch {
     return false;
   }
