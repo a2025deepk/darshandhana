@@ -104,6 +104,8 @@ export function VideoPlayerSurface({
   const [volumeBoost, setVolumeBoost] = useState<number>(() => getSavedVolumeBoost());
   const [showVolumeSlider, setShowVolumeSlider] = useState(false);
   const [isVoiceSpeaking, setIsVoiceSpeaking] = useState(false);
+  const [autoplayBlockedMuted, setAutoplayBlockedMuted] = useState(false);
+  const [bgAudioFailed, setBgAudioFailed] = useState(false);
   const [seekToast, setSeekToast] = useState<string | null>(null);
   const seekToastTimerRef = useRef<number | null>(null);
 
@@ -254,6 +256,10 @@ export function VideoPlayerSurface({
 
   // Main video sound MUST pause/mute while the short video ad plays, while main video keeps playing!
   const effectiveMainMuted = isMuted || adPlaying;
+  const shouldUseBgAudio = Boolean(externalAudioLink) && !bgAudioFailed && !video.spokenAudioText;
+  const videoElementMuted =
+    effectiveMainMuted || autoplayBlockedMuted || Boolean(video.spokenAudioText) || shouldUseBgAudio;
+  const bgAudioElementMuted = effectiveMainMuted || autoplayBlockedMuted || Boolean(video.spokenAudioText);
 
   useEffect(() => {
     setCurrentTime(0);
@@ -266,6 +272,8 @@ export function VideoPlayerSurface({
     setExtraHeightPx(0);
     setActiveMidRollAd(null);
     setAdRemainingSec(0);
+    setAutoplayBlockedMuted(false);
+    setBgAudioFailed(false);
     lastTriggeredBucketRef.current = 0;
     resetPinchZoom();
   }, [video.id, autoPlay, resetPinchZoom]);
@@ -359,43 +367,60 @@ export function VideoPlayerSurface({
     return stopAdAudio;
   }, [adPlaying]);
 
+  // Lightweight volume & playback-rate sync (does NOT interrupt or restart play()!)
+  useEffect(() => {
+    const el = videoElRef.current;
+    const bgAudio = bgAudioRef.current;
+    const safeVol = volumeBoost <= 0.001 ? 0 : Math.min(1, volumeBoost);
+    if (el) {
+      el.playbackRate = playbackRate;
+      el.volume = safeVol;
+      el.muted = videoElementMuted;
+      attachMediaVolumeBoost(el, volumeBoost, { preserveMuted: true });
+    }
+    if (bgAudio) {
+      bgAudio.playbackRate = playbackRate;
+      bgAudio.volume = safeVol;
+      bgAudio.muted = bgAudioElementMuted;
+      attachMediaVolumeBoost(bgAudio, volumeBoost, { preserveMuted: true });
+    }
+  }, [volumeBoost, playbackRate, videoElementMuted, bgAudioElementMuted, externalVideoLink, externalAudioLink]);
+
   // Real HTML5 video + optional royalty-free background music synchronization (Sound ON by default!)
   useEffect(() => {
     const el = videoElRef.current;
     const bgAudio = bgAudioRef.current;
     if (!el || !externalVideoLink) return;
+    let cancelled = false;
     let cleanupUnlock: (() => void) | null = null;
 
-    // If a dedicated royalty-free audio track is paired with a silent stock video, mute the video element & drive sound through bgAudio
-    el.muted = externalAudioLink || Boolean(video.spokenAudioText) ? true : effectiveMainMuted;
-    el.volume = 1;
+    el.muted = videoElementMuted;
+    el.volume = volumeBoost <= 0.001 ? 0 : Math.min(1, volumeBoost);
     el.playbackRate = playbackRate;
-    attachMediaVolumeBoost(el, volumeBoost);
 
     if (bgAudio && externalAudioLink) {
-      bgAudio.muted = Boolean(video.spokenAudioText) ? true : effectiveMainMuted;
-      bgAudio.volume = 1;
+      bgAudio.muted = bgAudioElementMuted;
+      bgAudio.volume = volumeBoost <= 0.001 ? 0 : Math.min(1, volumeBoost);
       bgAudio.playbackRate = playbackRate;
-      attachMediaVolumeBoost(bgAudio, volumeBoost);
     }
 
     const attachAudioUnlock = () => {
+      if (cleanupUnlock) return;
       const unlockAudio = () => {
-        if (videoElRef.current && !externalAudioLink && !video.spokenAudioText) {
+        ensureMobileAudioSession();
+        setAutoplayBlockedMuted(false);
+        if (videoElRef.current && !effectiveMainMuted && !video.spokenAudioText && !shouldUseBgAudio) {
           videoElRef.current.muted = false;
-          videoElRef.current.volume = 1;
-          attachMediaVolumeBoost(videoElRef.current, volumeBoost);
+          videoElRef.current.volume = Math.min(1, Math.max(0.1, volumeBoost || 1));
           videoElRef.current.play().catch(() => {});
         }
-        if (bgAudioRef.current && externalAudioLink && !video.spokenAudioText && !effectiveMainMuted) {
+        if (bgAudioRef.current && shouldUseBgAudio && !effectiveMainMuted) {
           bgAudioRef.current.muted = false;
-          bgAudioRef.current.volume = 1;
-          attachMediaVolumeBoost(bgAudioRef.current, volumeBoost);
+          bgAudioRef.current.volume = Math.min(1, Math.max(0.1, volumeBoost || 1));
           bgAudioRef.current.play().catch(() => {});
         }
-        window.removeEventListener('pointerdown', unlockAudio);
-        window.removeEventListener('touchstart', unlockAudio);
-        window.removeEventListener('click', unlockAudio);
+        cleanupUnlock?.();
+        cleanupUnlock = null;
       };
       window.addEventListener('pointerdown', unlockAudio, { once: true, passive: true });
       window.addEventListener('touchstart', unlockAudio, { once: true, passive: true });
@@ -408,17 +433,29 @@ export function VideoPlayerSurface({
     };
 
     if (isPlaying) {
-      el.play().catch(() => {
-        if (!effectiveMainMuted) {
-          el.muted = true;
-          el.play().catch(() => {});
-          attachAudioUnlock();
-        }
-      });
-      if (bgAudio && externalAudioLink && !video.spokenAudioText && !effectiveMainMuted) {
-        bgAudio.play().catch(() => {
-          attachAudioUnlock();
+      const videoPlayPromise = el.play();
+      if (videoPlayPromise && typeof videoPlayPromise.catch === 'function') {
+        videoPlayPromise.catch(() => {
+          if (cancelled) return;
+          if (!effectiveMainMuted && !shouldUseBgAudio && !video.spokenAudioText) {
+            setAutoplayBlockedMuted(true);
+            el.muted = true;
+            el.play().catch(() => {});
+            attachAudioUnlock();
+          }
         });
+      }
+      if (bgAudio && shouldUseBgAudio && !effectiveMainMuted && !autoplayBlockedMuted) {
+        const audioPlayPromise = bgAudio.play();
+        if (audioPlayPromise && typeof audioPlayPromise.catch === 'function') {
+          audioPlayPromise.catch(() => {
+            if (cancelled) return;
+            setAutoplayBlockedMuted(true);
+            attachAudioUnlock();
+          });
+        }
+      } else if (bgAudio && (!shouldUseBgAudio || effectiveMainMuted)) {
+        bgAudio.pause();
       }
     } else {
       el.pause();
@@ -426,10 +463,22 @@ export function VideoPlayerSurface({
     }
 
     return () => {
+      cancelled = true;
       cleanupUnlock?.();
       if (bgAudio) bgAudio.pause();
     };
-  }, [isPlaying, effectiveMainMuted, playbackRate, externalVideoLink, externalAudioLink, volumeBoost, video.spokenAudioText]);
+  }, [
+    video.id,
+    isPlaying,
+    effectiveMainMuted,
+    autoplayBlockedMuted,
+    shouldUseBgAudio,
+    videoElementMuted,
+    bgAudioElementMuted,
+    externalVideoLink,
+    externalAudioLink,
+    video.spokenAudioText,
+  ]);
 
   // Enable Auto Picture-in-Picture + MediaSession when user presses mobile Home/Menu button
   useEffect(() => {
@@ -593,6 +642,9 @@ export function VideoPlayerSurface({
     setCurrentTime(clamped);
     if (videoElRef.current && externalVideoLink) {
       videoElRef.current.currentTime = clamped;
+    }
+    if (bgAudioRef.current && externalAudioLink && Number.isFinite(bgAudioRef.current.duration) && bgAudioRef.current.duration > 0) {
+      bgAudioRef.current.currentTime = clamped % bgAudioRef.current.duration;
     }
     if (toastLabel) {
       setSeekToast(toastLabel);
@@ -840,14 +892,20 @@ export function VideoPlayerSurface({
           {externalAudioLink && (
             <audio
               ref={bgAudioRef}
-              key={externalAudioLink}
+              key={`${video.id}-audio-${externalAudioLink}`}
               src={externalAudioLink}
+              muted={bgAudioElementMuted}
               loop
               preload="auto"
+              onError={() => {
+                // If paired background MP3 fails, automatically fall back to original video audio!
+                setBgAudioFailed(true);
+              }}
               className="hidden"
             />
           )}
           <video
+            key={`${video.id}-video-${externalVideoLink}`}
             ref={videoElRef}
             src={externalVideoLink}
             poster={
@@ -857,7 +915,7 @@ export function VideoPlayerSurface({
             }
             preload="auto"
             autoPlay={autoPlay}
-            muted={effectiveMainMuted}
+            muted={videoElementMuted}
             loop
             playsInline
             disableRemotePlayback
@@ -879,6 +937,7 @@ export function VideoPlayerSurface({
               if (Number.isFinite(dur) && dur > 0) {
                 setMediaDuration(dur);
               }
+              e.currentTarget.volume = volumeBoost <= 0.001 ? 0 : Math.min(1, volumeBoost);
             }}
             onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
             className={`block w-full h-full ${
@@ -888,6 +947,37 @@ export function VideoPlayerSurface({
             } object-center origin-center bg-black transition-transform duration-150 ${qualityFilterClass}`}
             style={mediaTransform ? { transform: mediaTransform } : undefined}
           />
+          {autoplayBlockedMuted && !effectiveMainMuted && isPlaying && (
+            <button
+              type="button"
+              data-interactive="true"
+              onClick={(e) => {
+                e.stopPropagation();
+                ensureMobileAudioSession();
+                setAutoplayBlockedMuted(false);
+                setIsMuted(false);
+                const nextBoost = volumeBoost <= 0.05 ? 1 : volumeBoost;
+                if (volumeBoost <= 0.05) {
+                  setVolumeBoost(1);
+                  saveVolumeBoost(1);
+                }
+                if (videoElRef.current && !shouldUseBgAudio && !video.spokenAudioText) {
+                  videoElRef.current.muted = false;
+                  videoElRef.current.volume = Math.min(1, nextBoost);
+                  videoElRef.current.play().catch(() => {});
+                }
+                if (bgAudioRef.current && shouldUseBgAudio) {
+                  bgAudioRef.current.muted = false;
+                  bgAudioRef.current.volume = Math.min(1, nextBoost);
+                  bgAudioRef.current.play().catch(() => {});
+                }
+              }}
+              className="absolute bottom-14 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-full bg-[#E11D48] hover:bg-[#BE123C] text-white text-xs font-extrabold flex items-center gap-2 shadow-2xl border-2 border-white animate-pulse cursor-pointer whitespace-nowrap"
+            >
+              <Volume2 className="w-4 h-4 shrink-0" />
+              <span>आवाज़ चालू करें · Tap for Sound</span>
+            </button>
+          )}
           </>
         ) : video.mediaKind === 'moment' || video.mediaKind === 'card' ? (
           /* 2a) Uploaded Royal Card or Moment — ALWAYS show crisp full-screen image & caption, NEVER blank! */
@@ -1313,13 +1403,35 @@ export function VideoPlayerSurface({
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    setIsMuted((m) => !m);
+                    ensureMobileAudioSession();
+                    setAutoplayBlockedMuted(false);
+                    setIsMuted((m) => {
+                      const nextMuted = !m;
+                      const safeVol = volumeBoost <= 0.05 ? 1 : Math.min(1, volumeBoost);
+                      if (!nextMuted && volumeBoost <= 0.05) {
+                        setVolumeBoost(1);
+                        saveVolumeBoost(1);
+                      }
+                      if (videoElRef.current) {
+                        videoElRef.current.muted = nextMuted || Boolean(video.spokenAudioText) || shouldUseBgAudio;
+                        videoElRef.current.volume = safeVol;
+                        if (!nextMuted && isPlaying) videoElRef.current.play().catch(() => {});
+                      }
+                      if (bgAudioRef.current) {
+                        bgAudioRef.current.muted = nextMuted || Boolean(video.spokenAudioText);
+                        bgAudioRef.current.volume = safeVol;
+                        if (!nextMuted && shouldUseBgAudio && isPlaying) {
+                          bgAudioRef.current.play().catch(() => {});
+                        }
+                      }
+                      return nextMuted;
+                    });
                   }}
-                  aria-label={effectiveMainMuted ? 'Unmute audio' : 'Mute audio'}
+                  aria-label={effectiveMainMuted || autoplayBlockedMuted ? 'Unmute audio' : 'Mute audio'}
                   className="w-7 h-7 rounded-lg hover:bg-white/15 flex items-center justify-center cursor-pointer"
                 >
-                  {effectiveMainMuted ? (
-                    <VolumeX className="w-4 h-4" />
+                  {effectiveMainMuted || autoplayBlockedMuted ? (
+                    <VolumeX className="w-4 h-4 text-amber-300" />
                   ) : (
                     <Volume2 className="w-4 h-4" />
                   )}
@@ -1331,11 +1443,12 @@ export function VideoPlayerSurface({
                     onClick={(e) => {
                       e.stopPropagation();
                       ensureMobileAudioSession();
+                      setAutoplayBlockedMuted(false);
                       const next = getNextVolumeBoost(volumeBoost);
                       setVolumeBoost(next);
                       saveVolumeBoost(next);
-                      attachMediaVolumeBoost(videoElRef.current, next);
-                      attachMediaVolumeBoost(bgAudioRef.current, next);
+                      attachMediaVolumeBoost(videoElRef.current, next, { preserveMuted: true });
+                      attachMediaVolumeBoost(bgAudioRef.current, next, { preserveMuted: true });
                       setIsMuted(false);
                       setShowVolumeSlider((v) => !v);
                       setSeekToast(`Volume Boost ${Math.round(next * 100)}%`);
@@ -1369,12 +1482,13 @@ export function VideoPlayerSurface({
                         aria-label="Player volume boost slider"
                         onChange={(e) => {
                           ensureMobileAudioSession();
+                          setAutoplayBlockedMuted(false);
                           const val = Number(e.target.value);
                           setVolumeBoost(val);
                           saveVolumeBoost(val);
                           setIsMuted(val <= 0.001);
-                          attachMediaVolumeBoost(videoElRef.current, val);
-                          attachMediaVolumeBoost(bgAudioRef.current, val);
+                          attachMediaVolumeBoost(videoElRef.current, val, { preserveMuted: true });
+                          attachMediaVolumeBoost(bgAudioRef.current, val, { preserveMuted: true });
                         }}
                         className="flex-1 accent-amber-400 cursor-pointer"
                       />

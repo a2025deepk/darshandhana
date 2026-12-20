@@ -37,6 +37,142 @@ import { SevenWondersBanner } from './SevenWondersBanner';
 import { AllJharkhandShopsShowcase } from './ShopView';
 import { AllDiscoverNewsShowcase } from './NewsView';
 import { KidsSubSection } from './KidsZoneView';
+import { ensureMobileAudioSession } from '../utils/voiceSound';
+
+interface HomeAutoPreviewMediaProps {
+  video: VideoItem;
+  muted: boolean;
+  fitClass: string;
+  onAutoplayBlocked: () => void;
+  onRequestUnmute: () => void;
+}
+
+function HomeAutoPreviewMedia({
+  video,
+  muted,
+  fitClass,
+  onAutoplayBlocked,
+  onRequestUnmute,
+}: HomeAutoPreviewMediaProps) {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const onBlockedRef = useRef(onAutoplayBlocked);
+  onBlockedRef.current = onAutoplayBlocked;
+  const [bgAudioFailed, setBgAudioFailed] = useState(false);
+
+  const hasPairedAudio =
+    Boolean(video.audioUrl) &&
+    /^(https?:|blob:|data:audio|\/uploads\/)/i.test((video.audioUrl || '').trim()) &&
+    !bgAudioFailed;
+
+  const videoMuted = muted || hasPairedAudio;
+  const audioMuted = muted || !hasPairedAudio;
+
+  useEffect(() => {
+    setBgAudioFailed(false);
+  }, [video.id, video.audioUrl]);
+
+  useEffect(() => {
+    const v = videoRef.current;
+    const a = audioRef.current;
+    let cancelled = false;
+
+    if (v) {
+      v.muted = videoMuted;
+      v.volume = 1;
+      const vp = v.play();
+      if (vp && typeof vp.catch === 'function') {
+        vp.catch(() => {
+          if (cancelled) return;
+          if (!videoMuted) {
+            v.muted = true;
+            v.play().catch(() => {});
+            onBlockedRef.current();
+          }
+        });
+      }
+    }
+
+    if (a && hasPairedAudio) {
+      a.muted = audioMuted;
+      a.volume = 1;
+      if (!audioMuted) {
+        const ap = a.play();
+        if (ap && typeof ap.catch === 'function') {
+          ap.catch(() => {
+            if (cancelled) return;
+            onBlockedRef.current();
+          });
+        }
+      } else {
+        a.pause();
+      }
+    } else if (a) {
+      a.pause();
+    }
+
+    return () => {
+      cancelled = true;
+      if (a) a.pause();
+    };
+  }, [video.id, videoMuted, audioMuted, hasPairedAudio]);
+
+  return (
+    <>
+      {hasPairedAudio && video.audioUrl && (
+        <audio
+          ref={audioRef}
+          key={`${video.id}-preview-audio-${video.audioUrl}`}
+          src={video.audioUrl}
+          muted={audioMuted}
+          loop
+          preload="auto"
+          onError={() => setBgAudioFailed(true)}
+          className="hidden"
+        />
+      )}
+      <video
+        ref={videoRef}
+        key={`${video.id}-preview-video-${video.videoUrl}`}
+        src={video.videoUrl}
+        poster={video.thumbnail && !video.thumbnail.includes('video_village_dance') ? video.thumbnail : undefined}
+        autoPlay
+        muted={videoMuted}
+        loop
+        playsInline
+        controlsList="nodownload"
+        disablePictureInPicture
+        onContextMenu={(e) => e.preventDefault()}
+        className={`w-full h-full ${fitClass} bg-black`}
+      />
+      {muted && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            ensureMobileAudioSession();
+            // Synchronous unmute & play directly inside user tap gesture (guaranteed on Android & iOS!)
+            if (videoRef.current && !hasPairedAudio) {
+              videoRef.current.muted = false;
+              videoRef.current.volume = 1;
+              videoRef.current.play().catch(() => {});
+            }
+            if (audioRef.current && hasPairedAudio) {
+              audioRef.current.muted = false;
+              audioRef.current.volume = 1;
+              audioRef.current.play().catch(() => {});
+            }
+            onRequestUnmute();
+          }}
+          className="absolute bottom-3 right-14 z-20 px-3 py-1.5 rounded-full bg-[#E11D48]/95 hover:bg-[#BE123C] text-white text-[11px] font-extrabold flex items-center gap-1.5 shadow-xl border border-white/80 cursor-pointer whitespace-nowrap"
+        >
+          <Volume2 className="w-3.5 h-3.5 shrink-0" />
+          <span>आवाज़ चालू करें</span>
+        </button>
+      )}
+    </>
+  );
+}
 
 interface HomeFeedProps {
   videos: VideoItem[];
@@ -131,11 +267,29 @@ export function HomeFeed({
 }: HomeFeedProps) {
   const [sortMode, setSortMode] = useState<'top' | 'latest'>('top');
   const [activeHubSection, setActiveHubSection] = useState<HubSectionChoice>('none');
-  // YouTube-style Home Feed: whichever video card scrolls to the top/upper viewport auto-plays silently inline!
+  // YouTube-style Home Feed: whichever video card scrolls to the top/upper viewport auto-plays inline WITH sound after first tap!
   // Touching any video immediately opens Fixed Play Mode (WatchView) so scrolling never gets blocked.
   const [autoPlayPreviewId, setAutoPlayPreviewId] = useState<string | null>(null);
   const [previewMuted, setPreviewMuted] = useState<boolean>(true);
+  const userManuallyMutedRef = useRef<boolean>(false);
   const feedContainerRef = useRef<HTMLDivElement | null>(null);
+
+  // Automatically unlock & unmute auto-play preview on the user's first tap/click anywhere (unless user explicitly tapped Mute)
+  useEffect(() => {
+    const unlockPreviewSound = (ev: Event) => {
+      if (userManuallyMutedRef.current) return;
+      const target = ev.target as HTMLElement | null;
+      if (target?.closest('[data-preview-mute-toggle="true"]')) return;
+      ensureMobileAudioSession();
+      setPreviewMuted(false);
+    };
+    window.addEventListener('pointerdown', unlockPreviewSound, { passive: true });
+    window.addEventListener('touchstart', unlockPreviewSound, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlockPreviewSound);
+      window.removeEventListener('touchstart', unlockPreviewSound);
+    };
+  }, []);
 
   // Keep Home 4-section buttons synced with Home category chips
   useEffect(() => {
@@ -417,17 +571,15 @@ export function HomeFeed({
                   className="relative min-h-[280px] sm:min-h-[420px] aspect-[4/3] sm:aspect-video w-full m-0 p-0 rounded-none overflow-hidden bg-black group cursor-pointer"
                 >
                   {isAutoPreview && video.videoUrl ? (
-                    <video
-                      src={video.videoUrl}
-                      poster={video.thumbnail || undefined}
-                      autoPlay
+                    <HomeAutoPreviewMedia
+                      video={video}
                       muted={previewMuted}
-                      loop
-                      playsInline
-                      controlsList="nodownload"
-                      disablePictureInPicture
-                      onContextMenu={(e) => e.preventDefault()}
-                      className="w-full h-full object-contain bg-black"
+                      fitClass="object-contain"
+                      onAutoplayBlocked={() => setPreviewMuted(true)}
+                      onRequestUnmute={() => {
+                        userManuallyMutedRef.current = false;
+                        setPreviewMuted(false);
+                      }}
                     />
                   ) : video.thumbnail && !video.thumbnail.includes('video_village_dance') ? (
                     <img
@@ -470,9 +622,15 @@ export function HomeFeed({
                       {isAutoPreview && (
                         <button
                           type="button"
+                          data-preview-mute-toggle="true"
                           onClick={(e) => {
                             e.stopPropagation();
-                            setPreviewMuted((m) => !m);
+                            ensureMobileAudioSession();
+                            setPreviewMuted((m) => {
+                              const next = !m;
+                              userManuallyMutedRef.current = next;
+                              return next;
+                            });
                           }}
                           aria-label={previewMuted ? 'Unmute preview' : 'Mute preview'}
                           className="w-8 h-8 rounded-lg bg-black/75 hover:bg-black text-white flex items-center justify-center cursor-pointer"
@@ -766,17 +924,15 @@ export function HomeFeed({
                           className="relative min-h-[280px] sm:min-h-[420px] aspect-[4/3] sm:aspect-video w-full m-0 p-0 rounded-none overflow-hidden bg-black group cursor-pointer"
                         >
                             {isAutoPreview && video.videoUrl ? (
-                              <video
-                                src={video.videoUrl}
-                                poster={video.thumbnail}
-                                autoPlay
+                              <HomeAutoPreviewMedia
+                                video={video}
                                 muted={previewMuted}
-                                loop
-                                playsInline
-                                controlsList="nodownload"
-                                disablePictureInPicture
-                                onContextMenu={(e) => e.preventDefault()}
-                                className="w-full h-full object-cover bg-black"
+                                fitClass="object-cover"
+                                onAutoplayBlocked={() => setPreviewMuted(true)}
+                                onRequestUnmute={() => {
+                                  userManuallyMutedRef.current = false;
+                                  setPreviewMuted(false);
+                                }}
                               />
                             ) : video.thumbnail ? (
                               <img
@@ -890,9 +1046,15 @@ export function HomeFeed({
                                 {isAutoPreview && (
                                   <button
                                     type="button"
+                                    data-preview-mute-toggle="true"
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      setPreviewMuted((m) => !m);
+                                      ensureMobileAudioSession();
+                                      setPreviewMuted((m) => {
+                                        const next = !m;
+                                        userManuallyMutedRef.current = next;
+                                        return next;
+                                      });
                                     }}
                                     aria-label={previewMuted ? 'Unmute preview' : 'Mute preview'}
                                     className="w-8 h-8 rounded-lg bg-black/75 hover:bg-black text-white flex items-center justify-center cursor-pointer"

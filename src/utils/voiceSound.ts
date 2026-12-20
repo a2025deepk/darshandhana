@@ -2,7 +2,7 @@ import { VideoItem } from '../types';
 
 export type VoiceLang = 'hi' | 'en';
 export const VOLUME_BOOST_STEPS = [1, 1.5, 2, 2.5, 3] as const;
-const BOOST_STORAGE_KEY = 'darshandhana_volume_boost_v2';
+const BOOST_STORAGE_KEY = 'darshandhana_volume_boost_v3';
 
 let activeLoopTimer: number | null = null;
 let activeSpeechToken = 0;
@@ -12,13 +12,15 @@ let unlockListenersInstalled = false;
 export function getSavedVolumeBoost(): number {
   try {
     const raw = window.localStorage.getItem(BOOST_STORAGE_KEY);
-    const num = Number(raw);
-    if (Number.isFinite(num) && num >= 0 && num <= 3) return num;
+    if (raw !== null && raw !== '') {
+      const num = Number(raw);
+      if (Number.isFinite(num) && num >= 0 && num <= 3) return num;
+    }
   } catch {
     // Ignore storage errors
   }
-  // Extra loud, distortion-free mobile default (250% GainNode boost with compressor limiter!)
-  return 2.5;
+  // Crisp, un-crushed 100% native hardware media volume default (zero Web Audio silence or ducking)
+  return 1;
 }
 
 export function saveVolumeBoost(level: number): void {
@@ -29,7 +31,7 @@ export function saveVolumeBoost(level: number): void {
     // Ignore storage errors
   }
   if (sharedVoiceAudioEl) {
-    attachMediaVolumeBoost(sharedVoiceAudioEl, safe);
+    attachMediaVolumeBoost(sharedVoiceAudioEl, safe, { preserveMuted: false });
   }
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('darshandhana_volume_boost_changed', { detail: { level: safe } }));
@@ -55,9 +57,8 @@ export function ensureMobileAudioSession(): void {
   } catch {
     // Ignore on browsers without AudioSession API
   }
-  const ctx = ensureBoostContext();
-  if (ctx && ctx.state === 'suspended') {
-    ctx.resume().catch(() => {});
+  if (sharedBoostCtx && sharedBoostCtx.state === 'suspended') {
+    sharedBoostCtx.resume().catch(() => {});
   }
 }
 
@@ -101,55 +102,74 @@ export function initMobileVolumeUnlock(): void {
   window.addEventListener('touchstart', unlock, { passive: true });
 }
 
-/**
- * Safely boosts HTML <video>/<audio> loudness up to 300% via Web Audio GainNode +
- * DynamicsCompressor limiter so mobile hardware volume keys scale a genuinely LOUD, crisp signal.
- * Falls back cleanly to native `el.volume` (0..1) on cross-origin CORS-restricted URLs.
- */
-export function attachMediaVolumeBoost(el: HTMLMediaElement | null, boostLevel: number): void {
-  if (!el) return;
-  const safeBoost = Math.max(0, Math.min(3, boostLevel));
-  // For native element: full 1.0 when boost >= 1, proportional when muted/lowered below 100%
-  el.volume = Math.min(1, safeBoost);
-  el.muted = safeBoost <= 0.001;
-
-  // Never hijack cross-origin URLs without CORS headers (prevents silenced tainted streams)
+function isCrossOriginWithoutCors(el: HTMLMediaElement): boolean {
   const src = el.currentSrc || el.getAttribute('src') || '';
-  if (src && /^https?:\/\//i.test(src)) {
+  if (!src) return false;
+  if (/^(blob:|data:)/i.test(src)) return false;
+  if (/^https?:\/\//i.test(src)) {
     try {
       const url = new URL(src, window.location.href);
-      if (url.origin !== window.location.origin && !el.crossOrigin) {
-        return;
-      }
+      return url.origin !== window.location.origin && !el.crossOrigin;
     } catch {
-      return;
+      return true;
     }
+  }
+  return false;
+}
+
+/**
+ * Keeps HTML <video>/<audio> routed NATIVELY to the phone's hardware Media Volume stream at full 1.0
+ * whenever boost <= 100% or AudioContext is not yet running — preventing silence/suppression on mobile.
+ * Only attaches Web Audio GainNode boost when the user explicitly boosts > 100% on a CORS-safe stream
+ * with a running AudioContext and a transparent ceiling limiter (never crushes dialogue or music).
+ */
+export function attachMediaVolumeBoost(
+  el: HTMLMediaElement | null,
+  boostLevel: number,
+  options?: { preserveMuted?: boolean }
+): void {
+  if (!el) return;
+  const safeBoost = Math.max(0, Math.min(3, boostLevel));
+  el.volume = safeBoost <= 0.001 ? 0 : Math.min(1, safeBoost);
+  if (!options?.preserveMuted) {
+    el.muted = safeBoost <= 0.001;
+  }
+
+  const existing = mediaBoostMap.get(el);
+  if (existing) {
+    if (existing.ctx.state === 'suspended') {
+      existing.ctx.resume().catch(() => {});
+    }
+    existing.gain.gain.value = safeBoost <= 0.001 ? 0 : Math.max(1, safeBoost);
+    return;
+  }
+
+  // Do NOT hijack native media elements when at/below 100% volume (prevents mobile WebView silence!)
+  if (safeBoost <= 1.05) {
+    return;
+  }
+
+  // Never hijack cross-origin URLs without CORS headers (prevents tainted zero-output silence)
+  if (isCrossOriginWithoutCors(el)) {
+    return;
   }
 
   try {
-    const existing = mediaBoostMap.get(el);
-    if (existing) {
-      if (existing.ctx.state === 'suspended') {
-        existing.ctx.resume().catch(() => {});
-      }
-      existing.gain.gain.value = safeBoost <= 0.001 ? 0 : Math.max(1, safeBoost);
-      return;
-    }
-
     const ctx = ensureBoostContext();
-    if (!ctx) return;
+    // Critical safety check: NEVER call createMediaElementSource while AudioContext is suspended
+    if (!ctx || ctx.state !== 'running') return;
 
     const source = ctx.createMediaElementSource(el);
     const gain = ctx.createGain();
-    gain.gain.value = safeBoost <= 0.001 ? 0 : Math.max(1, safeBoost);
+    gain.gain.value = safeBoost;
 
-    // Punchy mobile loudspeaker limiter (loud headroom without harsh clipping)
+    // Gentle transparent ceiling limiter (prevents clipping without squashing/ducking voices)
     const compressor = ctx.createDynamicsCompressor();
-    compressor.threshold.value = -14;
-    compressor.knee.value = 14;
-    compressor.ratio.value = 10;
-    compressor.attack.value = 0.003;
-    compressor.release.value = 0.1;
+    compressor.threshold.value = -1.5;
+    compressor.knee.value = 6;
+    compressor.ratio.value = 4;
+    compressor.attack.value = 0.002;
+    compressor.release.value = 0.08;
 
     source.connect(gain);
     gain.connect(compressor);
@@ -157,7 +177,7 @@ export function attachMediaVolumeBoost(el: HTMLMediaElement | null, boostLevel: 
 
     mediaBoostMap.set(el, { ctx, gain });
   } catch {
-    el.volume = Math.min(1, safeBoost);
+    el.volume = safeBoost <= 0.001 ? 0 : Math.min(1, safeBoost);
   }
 }
 
