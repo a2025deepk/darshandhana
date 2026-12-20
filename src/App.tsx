@@ -13,6 +13,8 @@ import { HomeFeed } from './components/HomeFeed';
 import { youtubeSectionItemToVideoItem } from './components/HomeYouTubeHub';
 import { NavigationChrome } from './components/NavigationChrome';
 import { NewsView } from './components/NewsView';
+import { SevaHubToolsView } from './components/SevaHubToolsView';
+import { GlobalAlarmWatcher } from './components/tools/AlarmClockView';
 import { NotificationCenterView } from './components/NotificationCenterView';
 import {
   KidsLockState,
@@ -28,11 +30,9 @@ import {
 } from './components/MandatoryAuthGateModal';
 import { WallpapersView } from './components/WallpapersView';
 import { OwnerPanel } from './components/OwnerPanel';
-import { ProfileView } from './components/ProfileView';
 import { ShareModal } from './components/ShareModal';
 import { ShopView } from './components/ShopView';
 import { ShortsFeed } from './components/ShortsFeed';
-import { SongsView } from './components/SongsView';
 import { TopBar } from './components/TopBar';
 import { WatchView } from './components/WatchView';
 import { WeatherModal } from './components/WeatherModal';
@@ -66,7 +66,6 @@ import { useImmersiveTouch } from './hooks/useImmersiveTouch';
 import { DEFAULT_JHARKHAND_SHOP_ADS } from './data/jharkhandShops';
 import {
   addCommentToCloud,
-  createChannelInCloud,
   deleteShopAdFromCloud,
   deleteVideoInCloud,
   moderateVideoInCloud,
@@ -98,7 +97,6 @@ import {
   fetchLiveWeatherByCoords,
 } from './services/liveWeatherApi';
 import { fetchLiveNews } from './services/liveNewsApi';
-import { searchLiveSongs } from './services/liveSongsApi';
 import { fetchYouTubeSection } from './services/youtubeSectionsApi';
 import {
   hasCopyrightRisk,
@@ -313,12 +311,11 @@ export default function App() {
         tabParam === 'notifications' ||
         tabParam === 'guide' ||
         tabParam === 'shorts' ||
-        tabParam === 'songs' ||
         tabParam === 'news' ||
         tabParam === 'kids' ||
         tabParam === 'wallpapers' ||
         tabParam === 'shop' ||
-        tabParam === 'profile'
+        tabParam === 'tools'
       ) {
         return tabParam;
       }
@@ -385,7 +382,6 @@ export default function App() {
     return INITIAL_VIDEOS.filter((v) => isSafe(v));
   });
   const [cloudVideos, setCloudVideos] = useState<VideoItem[]>([]);
-  const [liveSongVideos, setLiveSongVideos] = useState<VideoItem[]>([]);
   const [homeDiscoverNews, setHomeDiscoverNews] = useState<NewsArticle[]>([]);
   const [homeDiscoverNewsUpdatedAt, setHomeDiscoverNewsUpdatedAt] = useState<string>('Live');
   const [ytSectionsMap, setYtSectionsMap] = useState<
@@ -587,7 +583,11 @@ export default function App() {
     (authUser && !authUser.isAnonymous && authUser.email) || completedAuth
   );
   const isMandatoryAuthGateOpen =
-    authReady && splashPhase === 'done' && !kidsLockState.locked && !hasVerifiedSession;
+    authReady &&
+    splashPhase === 'done' &&
+    !kidsLockState.locked &&
+    activeTab !== 'tools' &&
+    !hasVerifiedSession;
 
   const modalOpen =
     weatherModalOpen ||
@@ -697,77 +697,6 @@ export default function App() {
       active = false;
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisibility);
-    };
-  }, []);
-
-  // Load 100% Copyright-Free Creative Commons music so it also plays inside Home -> All
-  useEffect(() => {
-    let active = true;
-
-    const loadHomeSongs = async () => {
-      try {
-        const res = await searchLiveSongs({ mood: 'trending' });
-        if (!active || res.songs.length === 0) return;
-
-        const mapped: VideoItem[] = res.songs
-          .filter((song) => !hasCopyrightRisk([song.title, song.artist]))
-          .slice(0, 14)
-          .map((song) => {
-            const cleanArtist = song.artist.trim() || 'Free Music Creator';
-            const handleSlug = cleanArtist
-              .toLowerCase()
-              .replace(/[^a-z0-9]+/g, '')
-              .slice(0, 18);
-            const initials = cleanArtist
-              .split(/\s+/)
-              .filter(Boolean)
-              .slice(0, 2)
-              .map((w) => w[0]?.toUpperCase() || '')
-              .join('') || 'FM';
-
-            return {
-              id: `pxb-song-${song.videoId}`,
-              format: 'full',
-              title: song.title,
-              handle: `@${handleSlug || 'freemusic'}`,
-              channelName: cleanArtist,
-              subscribers: 0,
-              caption: `${song.title} — ${cleanArtist} (100% Pixabay · Free Audio)`,
-              hashtags: ['#Pixabay', '#FreeMusic', '#NoCopyright'],
-              category: 'Free Songs',
-              durationSec: 210,
-              durationLabel: song.durationLabel || 'Free Audio',
-              views: 0,
-              likes: 0,
-              comments: [],
-              thumbnail: song.thumbnail,
-              videoUrl: song.videoUrl,
-              audioUrl: song.audioUrl,
-              avatarBg: '#9333EA',
-              avatarInitials: initials,
-              publishedAt: song.timeAgo || 'Pixabay · Free',
-              sceneTone: 'sunset',
-              coinReward: 0,
-              moderationStatus: 'approved',
-            };
-          });
-
-        setLiveSongVideos(mapped);
-      } catch {
-        // Silently skip if offline; Songs tab has manual Refresh
-      }
-    };
-
-    void loadHomeSongs();
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        void loadHomeSongs();
-      }
-    }, 10 * 60 * 1000);
-
-    return () => {
-      active = false;
-      window.clearInterval(timer);
     };
   }, []);
 
@@ -1843,7 +1772,6 @@ export default function App() {
 
     const pools = [
       motivationalStockVideos,
-      liveSongVideos,
       freeCinemaVideos,
       shortSectionVideos,
       natureTechVideos,
@@ -1905,7 +1833,6 @@ export default function App() {
     cloudVideos,
     localVideos,
     ytSectionsMap,
-    liveSongVideos,
     liveNewsCommentsMap,
     cloudCommentsMap,
     videoAudioOverrides,
@@ -2664,45 +2591,6 @@ export default function App() {
     [showToast]
   );
 
-  const handleCreateChannel = useCallback(
-    (channel: CreatorChannel) => {
-      const enriched: CreatorChannel = {
-        ...channel,
-        ownerUid: authUser?.uid,
-        isUserOwned: true,
-      };
-      setLocalChannels((prev) => [enriched, ...prev]);
-      setActiveChannelId(channel.id);
-      setViewingChannelHandle(null);
-
-      void fetch('/api/telemetry/event', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          app: 'darshandhana',
-          uid: effectiveAuthUser?.uid || 'creator',
-          userName: effectiveAuthUser?.displayName || channel.name,
-          userEmail: effectiveAuthUser?.email || channel.email || '',
-          actionType: 'created_channel',
-          summary: `Created Creator Channel "${channel.name}" (${channel.handle})`,
-          channelId: channel.id,
-          channelName: channel.name,
-          channelHandle: channel.handle,
-        }),
-      }).catch(() => {});
-
-      if (authUser) {
-        void createChannelInCloud(authUser.uid, enriched)
-          .then(() => showToast(`Channel "${channel.name}" saved to Firebase!`))
-          .catch(() => showToast(`Channel "${channel.name}" created locally!`));
-      } else {
-        showToast(`Separate channel "${channel.name}" created! Sign in to sync.`);
-      }
-    },
-    [authUser, effectiveAuthUser, showToast]
-  );
-
   const handleModerateVideo = useCallback(
     (videoId: string, status: ModerationStatus, reason?: string) => {
       const target = videos.find((v) => v.id === videoId);
@@ -3209,26 +3097,12 @@ export default function App() {
     [pushNavHistory, voterId]
   );
 
-  const handleOpenChannel = useCallback(
-    (handle: string) => {
-      pushNavHistory();
-      setViewingChannelHandle(handle);
-      setWatchingVideoId(null);
-      setActiveTab('profile');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    },
-    [pushNavHistory]
-  );
+  const handleOpenChannel = useCallback((_handle: string) => {
+    // Channel/Profile view has been removed.
+  }, []);
 
   const handleSelectCategory = useCallback(
     (cat: string) => {
-      if (cat === 'Songs') {
-        pushNavHistory();
-        setWatchingVideoId(null);
-        setActiveTab('songs');
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-        return;
-      }
       if (cat !== selectedCategory) {
         pushNavHistory();
         setSelectedCategory(cat);
@@ -3255,7 +3129,7 @@ export default function App() {
       }
       setActiveTab(tab);
       setWatchingVideoId(null);
-      if (tab !== 'profile') setViewingChannelHandle(null);
+      setViewingChannelHandle(null);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     },
     [
@@ -3276,10 +3150,21 @@ export default function App() {
           const parsed = new URL(url, window.location.origin);
           if (parsed.origin === window.location.origin) {
             const rawTab = parsed.searchParams.get('tab');
-            if (rawTab === 'vajrasetu') {
-              targetTab = 'home';
+            if (
+              rawTab === 'home' ||
+              rawTab === 'samvad' ||
+              rawTab === 'shorts' ||
+              rawTab === 'news' ||
+              rawTab === 'kids' ||
+              rawTab === 'wallpapers' ||
+              rawTab === 'shop' ||
+              rawTab === 'tools' ||
+              rawTab === 'notifications' ||
+              rawTab === 'guide'
+            ) {
+              targetTab = rawTab;
             } else if (rawTab) {
-              targetTab = rawTab as TabId;
+              targetTab = 'home';
             }
           }
         } catch {
@@ -3676,7 +3561,7 @@ export default function App() {
             : null
         }
         onSignIn={handleSignIn}
-        onOpenProfile={() => handleSelectTab('profile')}
+        onOpenProfile={() => setAccountSidebarOpen(true)}
         onOpenAccountSidebar={() => setAccountSidebarOpen(true)}
         onSearchChange={(q) => {
           setSearchQuery(q);
@@ -3685,7 +3570,7 @@ export default function App() {
         onSearchSubmit={(q) => {
           setSearchQuery(q);
           if (watchingVideoId) setWatchingVideoId(null);
-          if (activeTab !== 'home' && activeTab !== 'songs' && activeTab !== 'news') {
+          if (activeTab !== 'home' && activeTab !== 'news') {
             handleSelectTab('home');
           }
           void runLiveSearch(q);
@@ -4093,13 +3978,6 @@ export default function App() {
             onAdAction={handleAdAction}
             onCoinEarned={handleCoinEarned}
           />
-        ) : activeTab === 'songs' ? (
-          <SongsView
-            externalSearchQuery={searchQuery}
-            authUser={effectiveAuthUser}
-            onRequestSignIn={handleSignIn}
-            onToast={showToast}
-          />
         ) : activeTab === 'news' ? (
           <NewsView externalSearchQuery={searchQuery} onToast={showToast} />
         ) : activeTab === 'kids' ? (
@@ -4170,6 +4048,8 @@ export default function App() {
             }
             onNavigateTab={(tab) => handleSelectTab(tab)}
           />
+        ) : activeTab === 'tools' ? (
+          <SevaHubToolsView onToast={showToast} />
         ) : activeTab === 'wallpapers' ? (
           <WallpapersView
             externalSearchQuery={searchQuery}
@@ -4228,45 +4108,10 @@ export default function App() {
             onDeclareMonthlyGiveaway={handleDeclareMonthlyGiveaway}
             onToast={showToast}
           />
-        ) : (
-          <ProfileView
-            coins={coins}
-            weather={weather}
-            channels={channels}
-            activeChannelId={activeChannelId}
-            viewingChannelHandle={viewingChannelHandle}
-            videos={approvedVideos}
-            likedIds={likedIds}
-            savedIds={savedIds}
-            subscribedHandles={subscribedHandles}
-            authUser={
-              effectiveAuthUser
-                ? {
-                    uid: effectiveAuthUser.uid,
-                    displayName: effectiveAuthUser.displayName,
-                    email: effectiveAuthUser.email,
-                    photoURL: effectiveAuthUser.photoURL,
-                  }
-                : null
-            }
-            isOwnerAuthenticated={isOwnerAuthenticated}
-            onSignIn={handleSignIn}
-            onSignOut={handleSignOut}
-            onSelectActiveChannel={setActiveChannelId}
-            onCreateChannel={handleCreateChannel}
-            onClearViewingChannel={() => setViewingChannelHandle(null)}
-            onToggleSubscribe={handleToggleSubscribe}
-            onWatchVideo={handleWatchVideo}
-            onOpenWeather={() => setWeatherModalOpen(true)}
-            onOpenOwner={() => handleSelectTab('owner')}
-            onEditOwnVideo={handleOpenEditOwnVideo}
-            onDeleteOwnVideo={handleDeleteOwnVideo}
-            onToast={showToast}
-          />
-        )}
+        ) : null}
 
         {!watchingVideo &&
-          (activeTab === 'home' || activeTab === 'guide' || activeTab === 'profile') && (
+          (activeTab === 'home' || activeTab === 'guide') && (
             <UsefulContentSection onOpenLegalPage={setActiveLegalPage} />
           )}
 
@@ -4394,7 +4239,7 @@ export default function App() {
         notifPermission={notifPermission}
         onSignIn={handleSignIn}
         onSignOut={() => void handleSignOut()}
-        onOpenProfile={() => handleSelectTab('profile')}
+        onOpenProfile={() => {}}
         onOpenNotifications={() => handleSelectTab('notifications')}
         onOpenGuide={() => handleSelectTab('guide')}
         onToggleNotifications={() => void handleToggleNotifications()}
@@ -4408,10 +4253,14 @@ export default function App() {
       {/* One-Time Public Sign In & Sign Up Gate (Owner stays strictly inside hidden Owner Panel) */}
       <MandatoryAuthGateModal
         open={isMandatoryAuthGateOpen}
+        onOpenFreeTools={() => handleSelectTab('tools')}
         onGoogleAuth={handleGateGoogleAuth}
         onCompleteSignup={handleCompleteGateSignup}
         onToast={showToast}
       />
+
+      {/* Global Bhakti Alarm Clock Watcher (rings on time on any screen!) */}
+      <GlobalAlarmWatcher />
 
       {/* Small Gentle Bottom Back Button (dheere-dheere step-by-step back navigation) */}
       {canGoBack && (

@@ -12,13 +12,12 @@ import {
   Image as ImageIcon,
   Layers,
   MessageSquare,
-  Music,
   Newspaper,
-  PlusSquare,
   ShieldCheck,
   Sparkles,
   Store,
   UserCheck,
+  Wrench,
   XCircle,
 } from 'lucide-react';
 import { useAppLanguage } from '../context/LanguageContext';
@@ -51,11 +50,11 @@ export const AppGuideNoticeView: React.FC<AppGuideNoticeViewProps> = ({
       titleHi: '1 · दर्शनधना (वीडियो और शॉर्ट्स)',
       titleEn: '1 · DarshanDhana (Videos & Shorts)',
       purposeHi:
-        'YouTube जैसा 100% कॉपीराइट-मुक्त वीडियो व शॉर्ट्स प्लेटफॉर्म — फुल वीडियो अपलोड करें, लाइक, सब्सक्राइब, कमेंट करें और संगीत, समाचार, किड्स व वॉलपेपर देखें।',
+        'YouTube जैसा 100% कॉपीराइट-मुक्त वीडियो व शॉर्ट्स प्लेटफॉर्म — फ्री वीडियो देखें, लाइक, सब्सक्राइब, कमेंट करें और समाचार, किड्स व वॉलपेपर एक्सप्लोर करें।',
       purposeEn:
-        '100% Copyright-Free Global Video & Shorts Platform — upload original full videos & shorts, like, subscribe, comment, and explore Music, News, Kids & Wallpapers.',
+        '100% Copyright-Free Global Video & Shorts Platform — watch free videos & shorts, like, subscribe, comment, and explore News, Kids & Wallpapers.',
       features: [
-        t('ऑरिजिनल वीडियो व शॉर्ट्स अपलोड', 'Upload Original Video & Shorts'),
+        t('फ्री वीडियो व शॉर्ट्स देखें', 'Watch Free Videos & Shorts'),
         t('लाइक · सब्सक्राइब · कमेंट', 'Like · Subscribe · Comment'),
         t('ऑनर Approve / Reject / Delete', 'Owner Approve / Reject / Delete'),
       ],
@@ -110,16 +109,6 @@ export const AppGuideNoticeView: React.FC<AppGuideNoticeViewProps> = ({
       accent: 'text-orange-700 bg-orange-100',
     },
     {
-      tab: 'songs',
-      appTag: 'App 1',
-      titleHi: 'रॉयल संगीत और भजन',
-      titleEn: 'Royal Music & Bhakti',
-      descHi: 'कॉपीराइट-मुक्त बांसुरी, लोकगीत, लोफी और भक्ति संगीत।',
-      descEn: 'Royalty-free Flute, Folk, Lo-Fi and Devotional tracks.',
-      icon: <Music className="h-4 w-4" />,
-      accent: 'text-pink-700 bg-pink-100',
-    },
-    {
       tab: 'news',
       appTag: 'App 1',
       titleHi: 'लाइव न्यूज़ व वेदर',
@@ -160,6 +149,16 @@ export const AppGuideNoticeView: React.FC<AppGuideNoticeViewProps> = ({
       accent: 'text-amber-800 bg-amber-100',
     },
     {
+      tab: 'tools',
+      appTag: 'Free Tools',
+      titleHi: 'सेवाहब फ्री टूल्स (GST बिल, QR, रिसाइज़र, क्विज़)',
+      titleEn: 'SevaHub Free Tools (GST Bill, QR, Resizer, Quiz)',
+      descHi: '100% फ्री डाउनलोड व शेयर — फोटो रिसाइज़र, UPI QR, EMI/GST, रिज्यूमे, दुकान बिल व मॉक टेस्ट।',
+      descEn: '100% free download & share — Photo Resizer, UPI QR, EMI/GST, Resume, Shop GST Bill & Mock Quiz.',
+      icon: <Wrench className="h-4 w-4" />,
+      accent: 'text-emerald-800 bg-emerald-100',
+    },
+    {
       tab: 'samvad',
       appTag: 'App 2',
       titleHi: '2 · दर्शनसंवाद (चैट + मोमेंट्स + कार्ड्स)',
@@ -178,16 +177,6 @@ export const AppGuideNoticeView: React.FC<AppGuideNoticeViewProps> = ({
       descEn: 'Live stacked alerts for every action across both apps.',
       icon: <BellRing className="h-4 w-4" />,
       accent: 'text-rose-700 bg-rose-100',
-    },
-    {
-      tab: 'profile',
-      appTag: 'Account',
-      titleHi: 'मेरा चैनल और प्रोफाइल',
-      titleEn: 'My Channel & Profile',
-      descHi: 'लॉगिन समय, मेरी चैनल ID, अपलोड किए वीडियो और सेव कॉपी।',
-      descEn: 'Login timestamp, Channel ID, uploaded videos & account controls.',
-      icon: <UserCheck className="h-4 w-4" />,
-      accent: 'text-teal-700 bg-teal-100',
     },
   ];
 
@@ -272,8 +261,8 @@ export const AppGuideNoticeView: React.FC<AppGuideNoticeViewProps> = ({
               </p>
               <p className="text-[11px] font-bold text-emerald-200">
                 {t(
-                  'वीडियो अपलोड · चैट · चैनल · लाइक/सब्सक्राइब/कमेंट ✓',
-                  'Upload · Chat · Channel · Like/Subscribe/Comment ✓'
+                  'वीडियो · चैट · लाइक/सब्सक्राइब/कमेंट ✓',
+                  'Videos · Chat · Like/Subscribe/Comment ✓'
                 )}
               </p>
             </div>
@@ -345,8 +334,7 @@ export const AppGuideNoticeView: React.FC<AppGuideNoticeViewProps> = ({
             </h3>
           </div>
           <ul className="space-y-2 text-xs font-bold text-emerald-900">
-            <li>• {t('अपना बनाया हुआ 100% ओरिजिनल वीडियो, शॉर्ट और थंबनेल अपलोड करें।', 'Upload your own 100% original videos, shorts & thumbnails.')}</li>
-            <li>• {t('दोहरी भाषा (हिन्दी + English) में टाइटल, चैट और चैनल पोस्ट लिखें।', 'Write titles, chats & channel posts in Dual Language for global clarity.')}</li>
+            <li>• {t('दोहरी भाषा (हिन्दी + English) में कमेंट और चैट लिखें।', 'Write comments & chats in Dual Language for global clarity.')}</li>
             <li>• {t('हर वीडियो और चैट पोस्ट पर लाइक, सब्सक्राइब और कमेंट करें।', 'Engage freely with Like, Subscribe & Comments across both apps.')}</li>
             <li>• {t('सुरक्षित चैट के लिए फोन नंबर छिपाकर @handle और सर्कल का उपयोग करें।', 'Use safe @handles and Circles without leaking personal phone numbers.')}</li>
           </ul>

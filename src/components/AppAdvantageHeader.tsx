@@ -26,7 +26,7 @@ export type AdvantageActionTarget =
   | { type: 'kids'; sub: KidsSubSection }
   | {
       type: 'tab';
-      tab: 'samvad' | 'news' | 'shop' | 'songs' | 'wallpapers' | 'shorts';
+      tab: 'samvad' | 'news' | 'shop' | 'wallpapers' | 'shorts';
     }
   | { type: 'category'; category: string };
 
@@ -47,8 +47,8 @@ const ADVANTAGE_SLIDES: AdvantageSlide[] = [
     fitClass: 'object-cover object-center',
     bgFallbackClass: 'from-[#FF7A00] via-[#E11D48] to-[#7C3AED]',
     headline: {
-      hi: 'DarshanDhana — सब कुछ एक ऐप में: किड्स, शॉर्ट्स, संवाद और वीडियो',
-      en: 'DarshanDhana — All in One App: Kids, Shorts, Samvad & Create Video',
+      hi: 'DarshanDhana — सब कुछ एक ऐप में: किड्स, शॉर्ट्स, संवाद और न्यूज़',
+      en: 'DarshanDhana — All in One App: Kids, Shorts, Samvad & Live News',
     },
     ctaLabel: { hi: 'संवाद खोलें', en: 'Explore DarshanDhana' },
     action: { type: 'tab', tab: 'samvad' },
@@ -107,11 +107,11 @@ const ADVANTAGE_SLIDES: AdvantageSlide[] = [
     fitClass: 'object-contain object-center',
     bgFallbackClass: 'from-[#FF7A00] via-[#F43F5E] to-[#7C3AED]',
     headline: {
-      hi: 'फ्री गीत, शॉर्ट्स, HD वॉलपेपर और लाइव मौसम',
-      en: 'Songs & Shorts — Free Music, Wallpapers & Weather',
+      hi: 'शॉर्ट्स, HD वॉलपेपर और लाइव मौसम',
+      en: 'Shorts, HD Wallpapers & Live Weather',
     },
-    ctaLabel: { hi: 'फ्री गीत सुनें', en: 'Play Free Songs' },
-    action: { type: 'tab', tab: 'songs' },
+    ctaLabel: { hi: 'वॉलपेपर देखें', en: 'Explore Wallpapers' },
+    action: { type: 'tab', tab: 'wallpapers' },
   },
 ];
 
@@ -187,8 +187,8 @@ const MARQUEE_FEATURES: MarqueeFeatureItem[] = [
   {
     id: 'm-music',
     label: {
-      hi: 'फ्री गीत, शॉर्ट्स और HD वॉलपेपर (जीरो कॉपीराइट)',
-      en: 'Free Songs, Shorts & HD Wallpapers (Zero Copyright)',
+      hi: 'शॉर्ट्स और HD वॉलपेपर (जीरो कॉपीराइट)',
+      en: 'Shorts & HD Wallpapers (Zero Copyright)',
     },
     colorClass: 'bg-white/95 text-[#9333EA] ring-1 ring-white/80',
     icon: ImageIcon,

@@ -2,14 +2,13 @@ export type TabId =
   | 'home'
   | 'samvad'
   | 'shorts'
-  | 'songs'
   | 'news'
   | 'kids'
   | 'wallpapers'
   | 'shop'
+  | 'tools'
   | 'notifications'
   | 'guide'
-  | 'profile'
   | 'owner';
 
 export type AppSectionKey = 'darshandhana' | 'samvad';

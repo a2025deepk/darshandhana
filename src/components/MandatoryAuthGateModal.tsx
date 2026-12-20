@@ -6,6 +6,7 @@ import {
   Sparkles,
   UserCheck,
   UserPlus,
+  Wrench,
   XCircle,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -70,6 +71,7 @@ interface MandatoryAuthGateModalProps {
   open: boolean;
   onGoogleAuth: () => Promise<{ ok: boolean; error?: string }>;
   onCompleteSignup: (record: CompletedAuthRecord) => void | Promise<void>;
+  onOpenFreeTools?: () => void;
   onToast: (msg: string) => void;
 }
 
@@ -77,6 +79,7 @@ export function MandatoryAuthGateModal({
   open,
   onGoogleAuth,
   onCompleteSignup,
+  onOpenFreeTools,
   onToast,
 }: MandatoryAuthGateModalProps) {
   const { lang, setLang, t } = useAppLanguage();
@@ -595,6 +598,22 @@ export function MandatoryAuthGateModal({
               </span>
             </button>
           </form>
+
+          {onOpenFreeTools && (
+            <button
+              type="button"
+              onClick={onOpenFreeTools}
+              className="w-full min-h-[44px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+            >
+              <Wrench className="w-4 h-4 text-emerald-200 shrink-0" />
+              <span>
+                {t(
+                  'बिना लॉगिन 26 फ्री टूल्स खोलें (No Login/Signup)',
+                  'Open 26 Free Tools Without Login'
+                )}
+              </span>
+            </button>
+          )}
 
           {/* Clear Do's & Don'ts Rules Notice */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[10px] font-bold">

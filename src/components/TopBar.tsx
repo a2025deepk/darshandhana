@@ -168,8 +168,8 @@ export function TopBar({
                 value={searchQuery}
                 onChange={(e) => onSearchChange(e.target.value)}
                 placeholder={t(
-                  'कॉपीराइट-फ्री वीडियो, संगीत, शायरी या न्यूज़ खोजें...',
-                  'Search copyright-free videos, music, shayari, news...'
+                  'कॉपीराइट-फ्री वीडियो, शायरी या न्यूज़ खोजें...',
+                  'Search copyright-free videos, shayari, news...'
                 )}
                 className="w-full h-10 pl-9 pr-8 rounded-xl bg-white border border-[#FDA4AF] text-sm text-[#4C0519] placeholder:text-[#9F1239]/60 focus:outline-none focus:ring-2 focus:ring-[#E11D48]"
               />

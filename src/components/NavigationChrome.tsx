@@ -11,11 +11,10 @@ import {
   KeyRound,
   Lock,
   MessageCircleHeart,
-  Music,
   Newspaper,
   ShoppingBag,
   Sparkles,
-  User,
+  Wrench,
 } from 'lucide-react';
 const darshanDualAppLogo = '/assets/darshandhana-logo-512.png?v=2';
 import { useAppLanguage } from '../context/LanguageContext';
@@ -43,13 +42,12 @@ const HOME_NAV_ITEMS: Array<{
   { id: 'samvad', hiLabel: '2 · संवाद', enLabel: '2 · Samvad', icon: MessageCircleHeart },
   { id: 'kids', hiLabel: 'किड्स', enLabel: 'Kids', icon: Baby },
   { id: 'shorts', hiLabel: 'शॉर्ट्स', enLabel: 'Shorts', icon: Clapperboard },
-  { id: 'songs', hiLabel: 'गीत', enLabel: 'Songs', icon: Music },
   { id: 'news', hiLabel: 'न्यूज़', enLabel: 'News', icon: Newspaper },
   { id: 'wallpapers', hiLabel: 'वॉलपेपर', enLabel: 'Wallpapers', icon: ImageIcon },
   { id: 'shop', hiLabel: 'दुकान', enLabel: 'Shop', icon: ShoppingBag },
+  { id: 'tools', hiLabel: 'सेवा टूल्स', enLabel: 'Free Tools', icon: Wrench },
   { id: 'notifications', hiLabel: 'अलर्ट्स', enLabel: 'Alerts', icon: Bell },
   { id: 'guide', hiLabel: 'गाइड / नियम', enLabel: 'App Guide', icon: BookOpenCheck },
-  { id: 'profile', hiLabel: 'चैनल', enLabel: 'Channel', icon: User },
 ];
 
 const SAMVAD_NAV_ITEMS: Array<{

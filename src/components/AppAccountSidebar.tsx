@@ -14,7 +14,6 @@ import {
   PlaySquare,
   ShieldCheck,
   Sparkles,
-  UserCircle2,
   X,
 } from 'lucide-react';
 import { useState } from 'react';
@@ -68,7 +67,6 @@ export function AppAccountSidebar({
   notifPermission,
   onSignIn,
   onSignOut,
-  onOpenProfile,
   onOpenNotifications,
   onOpenGuide,
   onToggleNotifications,
@@ -214,30 +212,17 @@ export function AppAccountSidebar({
                   </button>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onClose();
-                      onOpenProfile();
-                    }}
-                    className="min-h-[42px] px-3 rounded-xl bg-[#4C0519] hover:bg-[#3A0413] text-white text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <UserCircle2 className="w-4 h-4 text-[#FDE047] shrink-0" />
-                    <span className="truncate">{t('मेरी प्रोफ़ाइल ID', 'Open My Profile')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onClose();
-                      onSignOut();
-                    }}
-                    className="min-h-[42px] px-3 rounded-xl bg-white hover:bg-red-50 border border-red-200 text-red-700 text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <LogOut className="w-4 h-4 shrink-0" />
-                    <span>{t('लॉगआउट', 'Sign Out')}</span>
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onSignOut();
+                  }}
+                  className="w-full min-h-[42px] px-3 rounded-xl bg-white hover:bg-red-50 border border-red-200 text-red-700 text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <LogOut className="w-4 h-4 shrink-0" />
+                  <span>{t('लॉगआउट', 'Sign Out')}</span>
+                </button>
               </>
             ) : (
               <div className="space-y-3">

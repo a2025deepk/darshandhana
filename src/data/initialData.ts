@@ -59,7 +59,6 @@ export const VIDEO_CATEGORIES = [
   'Short Video',
   'Free Cinema',
   'Poet / Shayari',
-  'Free Songs',
   'Wildlife',
   'Sea Animals',
   'Village Life',
